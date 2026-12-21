@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { startFixture } from "./fixture.mjs";
+const { baseURL, stop, accounts } = await startFixture();
+const android = process.platform === "android";
+// Playwright's registry doesn't recognize Termux. Launch the system Chromium binary.
+if (android) Object.defineProperty(process, "platform", { value: "linux" });
+const { chromium } = await import("playwright-core");
+const path =
+  process.env.CHROMIUM_PATH ??
+  (android ? process.env.PREFIX + "/bin/chromium-browser" : undefined);
+if (path)
+  assert.ok(existsSync(path), "Set CHROMIUM_PATH to the Chromium executable");
+const browser = await chromium.launch({
+  executablePath: path,
+  args: android ? ["--disable-gpu", "--no-sandbox"] : [],
+});
+
+const errors = [];
+const input = (p) => p.getByLabel("Message", { exact: true });
+const button = (p, label) =>
+  p.getByRole("button", { name: label, exact: true });
+async function nav(p, title) {
+  if (await p.locator(".mobile-menu").isVisible())
+    await p.locator(".mobile-menu").click();
+  await p.getByTitle(title, { exact: true }).click();
+}
+async function check(p) {
+  const metrics = await p.evaluate(() =>
+    [
+      document.documentElement,
+      ...document.querySelectorAll(
+        ".app-content,.auth-main,.composer,.app-top",
+      ),
+    ].map((e) => [e.className, e.scrollWidth - e.clientWidth]),
+  );
+  assert.ok(
+    metrics.every(([, w]) => w <= 1),
+    p.url() + " overflow " + JSON.stringify(metrics),
+  );
+}
+async function send(p, text) {
+  await input(p).fill(text);
+  await button(p, "Send message").click();
+}
+const ready = async (p) => {
+  await p.goto("/workspace");
+  await input(p).waitFor();
+};
+async function login(p, email) {
+  await p.goto("/auth");
+  await p.locator('[name="email"]').fill(email);
+  await p.locator('[name="password"]').fill("fixture-only");
+  await button(p, "Sign in").click();
+  await input(p).waitFor();
+}
+try {
+  for (const width of [390, 768, 1440]) {
+    const context = await browser.newContext({
+      baseURL,
+      viewport: { width, height: width === 390 ? 844 : 960 },
+    });
+    context.setDefaultTimeout(10000);
+    const p = await context.newPage();
+    p.on("pageerror", (err) => errors.push(err.message));
+    await p.goto("/");
+    await check(p);
+    const animation = () =>
+      p
+        .locator(".hero")
+        .evaluate((e) => getComputedStyle(e, "::before").animationName);
+    assert.equal(await animation(), "hero-breathe");
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await animation(), "none");
+    if (width < 1024) {
+      await p.locator(".landing-menu-button").click();
+      await p.locator(".landing-mobile-nav").waitFor();
+      await check(p);
+    }
+    await p.goto("/workspace");
+    await p.waitForURL("**/auth");
+    await check(p);
+    await p.goto("/auth?mode=register");
+    await p.getByText("Create your account", { exact: true }).waitFor();
+    await check(p);
+    const email = "fixture" + width + "@example.com";
+    await login(p, email);
+    const user = accounts.get(email).id;
+    assert.ok(
+      (await context.cookies()).some(
+        (c) => c.httpOnly && c.name.startsWith("sb-"),
+      ),
+    );
+    assert.equal(
+      (
+        await context.request.get("/api/admin", {
+          headers: { "x-forge-user": user },
+        })
+      ).status(),
+      403,
+    );
+    assert.equal(
+      (
+        await context.request.get("/api/workspace", {
+          headers: { "x-forge-user": crypto.randomUUID() },
+        })
+      ).status(),
+      412,
+    );
+    await check(p);
+    assert.equal(
+      await button(p, "Send message").evaluate(
+        (e) => getComputedStyle(e).paddingLeft,
+      ),
+      "12px",
+    );
+    await button(p, "Toggle theme").click();
+    await nav(p, "Forge AI Agent");
+    await send(p, "First plan");
+    await p.getByText(/authorized AI runtime/).waitFor();
+    await p.reload();
+    await input(p).waitFor();
+    assert.match(await input(p).getAttribute("placeholder"), /task/);
+    await p.locator("html.dark").waitFor();
+    await input(p).fill("draft A");
+    await p
+      .locator("input[type=file]")
+      .setInputFiles({
+        name: "note.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("local"),
+      });
+    await nav(p, "Forge AI Assistant");
+    assert.equal(await input(p).inputValue(), "");
+    assert.equal(await p.locator(".attachment").count(), 0);
+    await nav(p, "First plan");
+    assert.equal(await input(p).inputValue(), "draft A");
+    assert.equal(await p.locator(".attachment").textContent(), "note.txt");
+    await check(p);
+    await nav(p, "Forge Dev Team");
+    await check(p);
+    await nav(p, "Intelligence Lab");
+    await check(p);
+    await nav(p, "Autonomous Operations");
+    await check(p);
+    if (width === 1440) {
+      const q = await context.newPage();
+      await ready(q);
+      await nav(p, "Forge Dev Team");
+      await p.locator('input[type="checkbox"]').first().click();
+      await p.getByText("Cloud", { exact: true }).waitFor();
+      await nav(q, "Forge AI Assistant");
+      await send(q, "From tab B");
+      await q.getByText(/authorized AI runtime/).waitFor();
+      await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await p.getByTitle("From tab B", { exact: true }).waitFor();
+      await nav(q, "Forge Dev Team");
+      assert.equal(
+        await q.locator('input[type="checkbox"]').first().isChecked(),
+        false,
+      );
+      await button(p, "Profile").click();
+      await button(p, "Sign out").click();
+      await p.waitForURL("**/auth");
+      assert.equal(
+        (
+          await context.request.get("/api/workspace", {
+            headers: { "x-forge-user": user },
+          })
+        ).status(),
+        401,
+      );
+      await login(p, "other@example.com");
+      assert.equal(
+        await p.getByTitle("First plan", { exact: true }).count(),
+        0,
+      );
+      console.log(
+        "PASS mocked Auth, session cookies, logout, admin denial, account isolation and two-tab SQL sync",
+      );
+    }
+    await context.close();
+    console.log("PASS production browser with local fixture", width);
+  }
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+  await stop();
+}

@@ -1,36 +1,29 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Forge AI Web
 
-## Getting Started
+Independent Next.js web application for the Supabase project `forge-ai-web` (`xmcbdyslpsnjkkqphpvx`). The web app uses email and password authentication, PostgreSQL, a private attachment bucket and authenticated Realtime.
 
-First, run the development server:
+## Local configuration
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Keep the real values in Git-ignored `.env.local`. Use [.env.example](.env.example) as a reference. Preserve unrelated variables. Only the project URL and publishable key use the `NEXT_PUBLIC_` prefix. Restart Next.js after changing environment variables. Public variables are embedded at build time.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Use `http://localhost:3000` consistently in this setup. The origin of a state-changing request must match `APP_ORIGIN`. Production requires an HTTPS origin without a trailing slash. Update the Auth redirect allowlist separately before using a new origin.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+After hosted setup and permission to start the service, use the existing pnpm installation and `pnpm dev`. The production commands are `pnpm build` and `pnpm start`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Web project only
 
-## Learn More
+- [Supabase configuration](supabase/config.toml) names the web remote and records the intended local Auth settings. The CLI's local project reference is ignored by Git. No login or remote link is performed by loading this file.
+- [Codex MCP configuration](.codex/config.toml) scopes the server URL to the web reference. MCP authorization and CLI authorization are separate. Never commit personal access tokens, account passwords, database passwords or privileged keys.
+- [Hosted proposal](supabase/APPROVAL.md) covers the pending migration, Edge Function and dashboard settings. Configuration files do not imply remote deployment. Do not push the local configuration wholesale to a hosted project.
 
-To learn more about Next.js, take a look at the following resources:
+## Application behavior
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `/` is public. `/auth` handles registration, email sign-in and recovery. Open the verification or recovery link in the browser that started the flow so the PKCE verifier is present.
+- `/workspace` requires a verified email. Supabase SSR manages HttpOnly session cookies. The Realtime client uses a short-lived user access token kept in memory. Session refresh credentials stay in HttpOnly cookies.
+- A workspace save uses an expected revision. Concurrent edits are replayed against the latest cloud snapshot. Profile changes, conversations, preferences and assignments share a revision. Legacy browser data is imported only through Settings with confirmation. The existing local copy remains intact. Unsaved edits, drafts and unsubmitted files are temporary.
+- Private uploads accept up to three UTF-8 TXT, MD or CSV files per message, each at most 64 KiB. The server validates names and content. Settings provides previews, downloads and deletion. Only a bounded excerpt of each attached file goes to an approved AI runtime.
+- Settings contains data export, import and history controls. Profile includes sign-out and permanent account deletion. Deletion requires a recent authenticated session and explicit confirmation. Export first. Cloud account deletion does not erase an old local workspace.
+- The Next.js app needs no secret key for ordinary signed-in workspace access. File mutations and permanent account deletion use the separately deployed web Edge Function. Its elevated client uses the project runtime's server-only environment.
+- `/admin` requires an explicit server-side user UUID allowlist. Administration and inference metering require server-only `SUPABASE_SECRET_KEY`. Runtime configuration remains server-only and disabled without an approved endpoint. No agent executes code or performs external actions. Agent, Dev Team and approved workflow runs generate text only.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+No hosted settings, schema changes or verification are implied by this local source.

@@ -1,0 +1,37 @@
+project_id = "forge-ai-web"
+
+[remotes.web]
+project_id = "xmcbdyslpsnjkkqphpvx"
+
+[api]
+enabled = true
+schemas = ["public", "graphql_public"]
+
+[db.migrations]
+enabled = true
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000/auth/callback", "http://localhost:3000/auth/callback?recovery=1"]
+enable_signup = true
+enable_anonymous_sign_ins = false
+minimum_password_length = 8
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+double_confirm_changes = true
+
+[realtime]
+enabled = true
+
+[storage]
+enabled = true
+
+[functions.forge-private]
+enabled = true
+# The function authenticates the bearer token with Auth.getUser before any operation.
+# This also works for asymmetric Auth signing keys.
+verify_jwt = false
+entrypoint = "./functions/forge-private/index.ts"

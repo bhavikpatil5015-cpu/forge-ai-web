@@ -1,0 +1,213 @@
+import { decode, storageKey } from "./storage.ts";
+import { initialState, type ForgeState } from "./workspace.ts";
+
+export async function api(
+  user: string,
+  path: string,
+  method = "GET",
+  data?: unknown,
+  headers: Record<string, string> = {},
+) {
+  const response = await fetch("/api/" + path, {
+    method,
+    cache: "no-store",
+    headers: {
+      "x-forge-user": user,
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  if (response.status === 401 || response.status === 412)
+    window.location.replace("/auth");
+  const result = await response.json();
+  if (!response.ok)
+    throw Object.assign(new Error(result.error || "Request failed."), {
+      status: response.status,
+    });
+  return result;
+}
+type Edit = (state: ForgeState) => ForgeState;
+type Remote = { state: ForgeState; revision: number; imported: boolean };
+export class CloudStore {
+  private user: string;
+  private listeners = new Set<() => void>();
+  private edits: Edit[] = [];
+  private saving?: Promise<void>;
+  private loaded = false;
+  private reading?: Promise<void>;
+  private invalidated = false;
+  private importing = false;
+  private remote: Remote = {
+    state: initialState,
+    revision: -1,
+    imported: false,
+  };
+  private snapshot = {
+    state: initialState,
+    warning: "",
+    ready: false,
+    saving: false,
+    imported: false,
+  };
+  constructor(user: string) {
+    this.user = user;
+  }
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+  read = () => this.snapshot;
+  private publish(warning = "") {
+    this.snapshot = {
+      state: this.edits.reduce((s, edit) => edit(s), this.remote.state),
+      ready: this.loaded,
+      warning,
+      saving: !!this.edits.length,
+      imported: this.remote.imported,
+    };
+    this.listeners.forEach((fn) => fn());
+  }
+  refresh = async (): Promise<void> => {
+    if (this.saving || this.edits.length || this.reading) {
+      this.invalidated = true;
+      return this.reading;
+    }
+    this.invalidated = false;
+    this.reading = this.pull().finally(() => {
+      this.reading = undefined;
+      if (this.invalidated && !this.edits.length) void this.refresh();
+    });
+    return this.reading;
+  };
+  private async pull() {
+    try {
+      const next: Remote = await api(
+        this.user,
+        "workspace?revision=" + this.remote.revision,
+      );
+      if (
+        next.state &&
+        next.revision > this.remote.revision &&
+        !this.edits.length
+      ) {
+        this.remote = next;
+        this.loaded = true;
+        this.publish();
+      }
+      if (
+        next.revision === this.remote.revision &&
+        this.snapshot.warning.startsWith("Cloud sync")
+      )
+        this.publish();
+    } catch {
+      this.publish("Cloud sync unavailable. Retry when connected.");
+    }
+  }
+  update = (edit: Edit) => {
+    if (!this.loaded) return Promise.resolve();
+    this.edits.push(edit);
+    this.publish();
+    return this.flush();
+  };
+  importLegacy = async () => {
+    if (
+      this.remote.imported ||
+      this.importing ||
+      !this.loaded ||
+      this.edits.length
+    )
+      return;
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) throw Error();
+      const legacy = decode(raw).state;
+      this.importing = true;
+      await this.update((s) => ({
+        ...s,
+        ...(this.remote.revision === 0
+          ? { theme: legacy.theme, name: legacy.name }
+          : {}),
+        conversations: [
+          ...s.conversations,
+          ...legacy.conversations.filter(
+            (c) => !s.conversations.some((x) => x.id === c.id),
+          ),
+        ],
+        tasks:
+          this.remote.revision === 0
+            ? legacy.tasks
+            : [
+                ...s.tasks,
+                ...legacy.tasks.filter(
+                  (t) => !s.tasks.some((x) => x.id === t.id),
+                ),
+              ],
+      }));
+    } catch {
+      this.publish(
+        "No readable local workspace found. Existing data was left untouched.",
+      );
+    }
+  };
+  flush = (): Promise<void> => {
+    if (!this.saving)
+      this.saving = this.save().finally(() => {
+        this.saving = undefined;
+        if (this.invalidated && !this.edits.length) void this.refresh();
+      });
+    return this.saving;
+  };
+  private async save() {
+    // Coalesce rapid preference edits before serializing the workspace.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    let conflicts = 0,
+      skipped = false;
+    try {
+      while (this.edits.length) {
+        const batch = this.edits.slice();
+        const state = batch.reduce((s, edit) => {
+          const value = edit(s);
+          if (value === s) skipped = true;
+          return value;
+        }, this.remote.state);
+        try {
+          const { revision } = await api(this.user, "workspace", "PUT", {
+            revision: this.remote.revision,
+            state,
+            importing: this.importing,
+          });
+          this.remote = {
+            state,
+            revision,
+            imported: this.remote.imported || this.importing,
+          };
+          this.importing = false;
+          this.edits.splice(0, batch.length);
+          this.publish(
+            skipped
+              ? "A newer change was kept. Review the item before retrying."
+              : "",
+          );
+        } catch (error) {
+          if ((error as { status?: number }).status !== 409 || ++conflicts > 3)
+            throw error;
+          const latest: Remote = await api(this.user, "workspace");
+          if (this.importing && latest.imported) {
+            this.edits.shift();
+            this.importing = false;
+          }
+          this.remote = latest;
+          this.publish();
+        }
+      }
+    } catch (error) {
+      this.publish(
+        "Unsaved changes. Keep this tab open and retry. " +
+          (error instanceof Error ? error.message : ""),
+      );
+    }
+  }
+}

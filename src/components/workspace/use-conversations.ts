@@ -1,0 +1,261 @@
+import { makeId } from "@/lib/workspace";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { generateText, upload, type Progress } from "@/lib/forge-service";
+import {
+  Pending,
+  addPrompt,
+  deliver,
+  draftKey,
+  promptFor,
+  type Message,
+  type Draft,
+  type Conversation,
+  type Mode,
+  type ForgeState,
+} from "@/lib/workspace";
+
+export function useConversations(
+  conversations: Conversation[],
+  current: Conversation | undefined,
+  mode: Mode,
+  update: (edit: (s: ForgeState) => ForgeState) => Promise<void>,
+  userId: string,
+  select: (id: string) => void,
+) {
+  const [streams, setStreams] = useState<Record<string, Progress>>({});
+  const [structured, setStructured] = useState(false);
+  const [pending] = useState(() => new Pending());
+  const [busy, setBusy] = useState<Set<string>>(() => new Set());
+  const [drafts, setDrafts] = useState(() => new Map<string, Draft>());
+  const [notice, setNotice] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const mounted = useRef(false);
+  const key = draftKey(current?.id ?? null, mode);
+  const draft = drafts.get(key) ?? { text: "", files: [] };
+  const flash = useCallback((text: string) => {
+    if (!mounted.current) return;
+    clearTimeout(timer.current);
+    setNotice(text);
+    timer.current = setTimeout(() => setNotice(""), 3000);
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(timer.current);
+      pending.cancelMissing(new Set());
+    };
+  }, [pending]);
+  useEffect(() => {
+    const ids = new Set(conversations.map((c) => c.id));
+    pending.cancelMissing(ids);
+  }, [conversations, pending]);
+  function edit(change: Partial<Draft>) {
+    setDrafts((previous) =>
+      new Map(previous).set(key, { ...draft, ...change }),
+    );
+  }
+  const discard = useCallback((id: string) => {
+    setDrafts((previous) => {
+      const next = new Map(previous);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+  const generate = useCallback(
+    async function generate(
+      id: string,
+      prompt: Message,
+      signal: AbortSignal,
+      original?: Message,
+      files: File[] = [],
+      saved?: Promise<void>,
+    ) {
+      setBusy((s) => new Set(s).add(id));
+      try {
+        const report = (status: Progress) => {
+          if (!signal.aborted) setStreams((old) => ({ ...old, [id]: status }));
+        };
+        await saved;
+        signal.throwIfAborted();
+        const fileIds = prompt.fileIds?.slice() ?? [];
+        for (const file of files) {
+          const fileId = await upload(userId, file, signal, (percent) =>
+            report({
+              stage: "Uploading " + file.name + " · " + percent + "%",
+              content: "",
+            }),
+          );
+          fileIds.push(fileId);
+          const uploaded = [...fileIds];
+          await update((s) => ({
+            ...s,
+            conversations: s.conversations.map((c) =>
+              c.id === id
+                ? {
+                    ...c,
+                    messages: c.messages.map((m) =>
+                      m.id === prompt.id ? { ...m, fileIds: uploaded } : m,
+                    ),
+                  }
+                : c,
+            ),
+          }));
+        }
+        const content = await generateText(
+          userId,
+          {
+            kind: current?.mode ?? mode,
+            prompt: prompt.content,
+            conversation: id,
+            promptId: prompt.id,
+            files: fileIds,
+            structured,
+          },
+          signal,
+          report,
+        );
+        if (signal.aborted) return;
+        const answer: Message = {
+          id: makeId(),
+          role: "assistant",
+          content,
+          createdAt: Date.now(),
+          replyTo: prompt.id,
+        };
+        update((state) => deliver(state, id, answer, original));
+      } catch (error) {
+        if (!signal.aborted)
+          flash(
+            (original ? "Original response preserved. " : "") +
+              (error instanceof Error ? error.message : "Response failed."),
+          );
+      } finally {
+        pending.finish(id, signal);
+        if (mounted.current)
+          setStreams((old) => {
+            const next = { ...old };
+            delete next[id];
+            return next;
+          });
+        if (mounted.current)
+          setBusy((s) => {
+            const next = new Set(s);
+            next.delete(id);
+            return next;
+          });
+      }
+    },
+    [current?.mode, mode, update, flash, pending, userId, structured],
+  );
+  const submitting = useRef(false);
+  function handleSend(text = draft.text) {
+    const content = text.trim();
+    if (!content || submitting.current) return;
+    if (content.length > 12000 || draft.files.length > 3)
+      return flash("Use at most 12,000 characters and three attachments.");
+    if (
+      draft.files.some(
+        (file) =>
+          !file.size ||
+          file.size > 65536 ||
+          !/^([\p{L}\p{N}_ -]{1,100})\.(txt|csv|md)$/iu.test(file.name),
+      )
+    )
+      return flash(
+        "Choose nonempty TXT, MD or CSV files with simple names up to 64 KiB.",
+      );
+    const id = current?.id ?? makeId();
+    const signal = pending.begin(id);
+    if (!signal) return;
+    submitting.current = true;
+    queueMicrotask(() => {
+      submitting.current = false;
+    });
+    const prompt: Message = {
+      id: makeId(),
+      role: "user",
+      content,
+      createdAt: Date.now(),
+      attachments: draft.files.map((f) => f.name),
+    };
+    const saved = update((s) => addPrompt(s, id, mode, prompt, !current));
+    select(id);
+    discard(key);
+    void generate(id, prompt, signal, undefined, draft.files, saved);
+  }
+  const regenerate = useCallback(
+    (response: Message) => {
+      if (!current) return;
+      const prompt = promptFor(current.messages, response);
+      if (!prompt) return flash("The original prompt is unavailable.");
+      const signal = pending.begin(current.id);
+      if (signal) void generate(current.id, prompt, signal, response);
+    },
+    [current, pending, flash, generate],
+  );
+  const retry = useCallback(
+    (prompt: Message, edit = false) => {
+      if (!current) return;
+      const index = current.messages.findIndex((m) => m.id === prompt.id);
+      if (index < 0) return;
+      const content = edit
+        ? window.prompt("Edit message", prompt.content)?.trim()
+        : prompt.content;
+      if (!content || content.length > 12000) return;
+      if (
+        index < current.messages.length - 1 &&
+        !window.confirm("Replace this message and its later replies?")
+      )
+        return;
+      const signal = pending.begin(current.id);
+      if (!signal) return;
+      const replacement = {
+        ...prompt,
+        content,
+        id: makeId(),
+        createdAt: Date.now(),
+      };
+      const saved = update((s) => {
+        const latest = s.conversations.find((c) => c.id === current.id);
+        if (
+          JSON.stringify(latest?.messages) !== JSON.stringify(current.messages)
+        )
+          return s;
+        return {
+          ...s,
+          conversations: s.conversations.map((c) =>
+            c.id === current.id
+              ? {
+                  ...c,
+                  messages: [...c.messages.slice(0, index), replacement],
+                  updatedAt: replacement.createdAt,
+                }
+              : c,
+          ),
+        };
+      });
+      void generate(current.id, replacement, signal, undefined, [], saved);
+    },
+    [current, pending, generate, update],
+  );
+  return {
+    progress: current ? streams[current.id] : undefined,
+    stop: () => {
+      if (current) pending.stop(current.id);
+    },
+    retry,
+    structured,
+    setStructured,
+    draft,
+    edit,
+    discard,
+    clearDrafts: () => setDrafts(new Map()),
+    handleSend,
+    regenerate,
+    busy: !!current && busy.has(current.id),
+    notice,
+    flash,
+  };
+}
+export type Chat = ReturnType<typeof useConversations>;

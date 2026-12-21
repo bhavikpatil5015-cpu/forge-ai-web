@@ -1,0 +1,155 @@
+import { identity } from "@/server/auth";
+import { body, route, Problem, privateHeaders } from "@/server/security";
+import { database, checked } from "@/server/database";
+import { readWorkspace } from "@/server/conversations";
+import { runtime, complete, context, type Turn } from "@/server/intelligence";
+import { job, execute } from "@/server/agent";
+import { documentText } from "@/server/files";
+import { reserve, finish } from "@/server/usage";
+export const POST = route(async (req) => {
+  const { id, client } = await identity(req);
+  const input = await body(req, job);
+  runtime();
+  if (
+    ((input.kind === "team" || input.kind === "workflow") && !input.approved) ||
+    (input.kind === "workflow" && !input.steps.length)
+  )
+    throw new Problem(400, "Approve a valid execution plan first.");
+  if (
+    (input.kind === "assistant" || input.kind === "agent") &&
+    !input.conversation
+  )
+    throw new Problem(400, "A saved conversation is required.");
+  if (input.kind === "team" || input.kind === "workflow") {
+    if (!input.project) throw new Problem(400, "A saved project is required.");
+    const project = checked(
+      await client
+        .from(
+          input.kind === "team" ? "dev_team_projects" : "automation_workflows",
+        )
+        .select("title,body")
+        .eq("user_id", id)
+        .eq("id", input.project)
+        .maybeSingle(),
+    );
+    if (!project) throw new Problem(404, "Project unavailable.");
+    input.prompt = [project.title, project.body.brief, project.body.assignments]
+      .filter(Boolean)
+      .join("\n");
+    input.steps = project.body.steps ?? [];
+  }
+  job.parse(input);
+  const { state } = await readWorkspace(client, id);
+  let history: Turn[] = [];
+  if (input.conversation) {
+    const chat = state.conversations.find((c) => c.id === input.conversation);
+    const index = chat?.messages.findIndex(
+      (m) =>
+        m.id === input.promptId &&
+        m.role === "user" &&
+        m.content.trim() === input.prompt,
+    );
+    if (!chat || index === undefined || index < 0 || chat.mode !== input.kind)
+      throw new Problem(409, "Save the conversation before retrying.");
+    if (state.shareContext !== false)
+      history = context(chat.messages.slice(0, index));
+  }
+  const db = database(),
+    key = input.request;
+  await reserve(id, key, input.kind);
+  const cancel = new AbortController();
+  const signal = AbortSignal.any([
+    req.signal,
+    cancel.signal,
+    AbortSignal.timeout(150000),
+  ]);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      cancel.abort();
+    },
+    start(controller) {
+      void processJob();
+      async function processJob() {
+        function send(event: object) {
+          if (!cancel.signal.aborted && !req.signal.aborted)
+            controller.enqueue(
+              encoder.encode("data: " + JSON.stringify(event) + "\n\n"),
+            );
+        }
+        const heartbeat = setInterval(() => {
+          if (!signal.aborted) send({ heartbeat: true });
+        }, 15000);
+        try {
+          const docs = await Promise.all(
+            input.files.map(async (file) =>
+              (await documentText(client, id, file)).slice(0, 12000),
+            ),
+          );
+          const result = await execute(
+            input,
+            history,
+            docs,
+            [state.language, state.instructions].filter(Boolean).join(". "),
+            signal,
+            async (label, messages, last, step) => {
+              send({ stage: label, step });
+              const base = { user_id: id, task_id: key, step };
+              const answer = await complete(
+                messages,
+                signal,
+                (chunk) => {
+                  if (last) send({ delta: chunk });
+                },
+                input.structured && last,
+              );
+              checked(
+                await db.from("usage_records").insert({
+                  ...base,
+                  input_tokens: answer.input,
+                  output_tokens: answer.output,
+                }),
+              );
+              if (input.kind !== "assistant")
+                checked(
+                  await db
+                    .from("agent_execution_events")
+                    .insert({ ...base, label, result: answer.text }),
+                );
+              return answer.text;
+            },
+          );
+          if (input.structured) {
+            const parsed = JSON.parse(result);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+              throw new Problem(502, "Invalid structured output.");
+          }
+          await finish(id, key, "done");
+          send({ done: true });
+        } catch (err) {
+          const stopped = cancel.signal.aborted || req.signal.aborted;
+          await finish(id, key, stopped ? "cancelled" : "failed").catch(
+            () => {},
+          );
+          send({
+            error: signal.aborted
+              ? "Generation timed out or was stopped."
+              : err instanceof Problem
+                ? err.message
+                : "Generation failed. Please retry.",
+          });
+        } finally {
+          clearInterval(heartbeat);
+          if (!cancel.signal.aborted) controller.close();
+        }
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      ...privateHeaders,
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "X-Accel-Buffering": "no",
+    },
+  });
+});
