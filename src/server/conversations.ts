@@ -17,8 +17,12 @@ const conversation = z.object({
   title: z.string().min(1).max(512),
   updatedAt: z.int().nonnegative(),
   mode: z.enum(["assistant", "agent"]),
+  project: z.string().trim().max(80).optional(),
+  pinned: z.boolean().optional(),
   messages: z.array(message).max(2000),
 });
+export type ConversationContract = z.infer<typeof conversation>;
+export type WorkspaceContract = z.infer<typeof saveSchema>;
 export const saveSchema = z.object({
   revision: z.int().nonnegative(),
   importing: z.boolean(),

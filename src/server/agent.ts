@@ -14,6 +14,27 @@ export const job = z.object({
   structured: z.boolean().default(false),
 });
 export type Job = z.infer<typeof job>;
+export type AgentTaskStatus =
+  | "queued"
+  | "planning"
+  | "running"
+  | "awaiting_approval"
+  | "completed"
+  | "cancelled"
+  | "failed";
+export type ToolDescriptor = {
+  id: string;
+  name: string;
+  description: string;
+  requiresApproval: boolean;
+  status: "unavailable";
+};
+export type ToolRegistry = readonly ToolDescriptor[];
+/**
+ * No external execution tools are enabled on the web runtime.
+ * Keep this registry empty/unavailable until a backend tool runtime is approved.
+ */
+export const toolRegistry: ToolRegistry = [];
 export function stages(input: Job): readonly (readonly [string, string])[] {
   switch (input.kind) {
     case "assistant":

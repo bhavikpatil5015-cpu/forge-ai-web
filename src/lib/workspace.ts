@@ -15,6 +15,7 @@ export type Conversation = {
   messages: Message[];
   updatedAt: number;
   project?: string;
+  pinned?: boolean;
 };
 export type Task = { id: string; title: string; owner: string; done: boolean };
 export type ForgeState = {
@@ -179,6 +180,27 @@ export function deliver(
       c === current
         ? { ...c, messages, updatedAt: Math.max(c.updatedAt, answer.createdAt) }
         : c,
+    ),
+  };
+}
+export function togglePin(state: ForgeState, id: string): ForgeState {
+  return {
+    ...state,
+    conversations: state.conversations.map((c) =>
+      c.id === id ? { ...c, pinned: !c.pinned } : c,
+    ),
+  };
+}
+export function setConversationProject(
+  state: ForgeState,
+  id: string,
+  project: string | undefined,
+): ForgeState {
+  const clean = project?.trim() || undefined;
+  return {
+    ...state,
+    conversations: state.conversations.map((c) =>
+      c.id === id ? { ...c, project: clean } : c,
     ),
   };
 }
