@@ -13,9 +13,13 @@ import { Modules } from "./modules";
 export function Workspace({
   userId,
   isAdmin,
+  email = "",
+  avatarUrl = null,
 }: {
   userId: string;
   isAdmin: boolean;
+  email?: string;
+  avatarUrl?: string | null;
 }) {
   const {
     ready,
@@ -123,6 +127,7 @@ export function Workspace({
       <Sidebar
         {...{ mobile, view, state, update, navigate, choose, remove }}
         currentId={current?.id ?? null}
+        avatarUrl={avatarUrl}
       />
       <div className="app-main">
         <header className="app-top">
@@ -181,6 +186,8 @@ export function Workspace({
                 isAdmin,
                 importLegacy,
                 imported,
+                email,
+                avatarUrl,
               }}
             />
           )}

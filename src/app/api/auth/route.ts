@@ -15,16 +15,42 @@ const schema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("login"), email, password }),
   z.strictObject({ action: z.literal("forgot"), email }),
   z.strictObject({ action: z.literal("reset"), password }),
-  z.strictObject({ action: z.enum(["logout", "delete"]) }),
+  z.strictObject({ action: z.enum(["google", "logout", "delete"]) }),
 ]);
 export const POST = route(async (req) => {
   const form = await body(req, schema, 4096);
   const { auth } = await authClient();
-  const callback = process.env.APP_ORIGIN + "/auth/callback";
+  const origin = (process.env.APP_ORIGIN ?? "").replace(/\/+$/, "");
+  const callback = origin + "/auth/callback";
   const failed = new Problem(
     400,
     "Authentication failed. Check your credentials or request a fresh link.",
   );
+  if (form.action === "google") {
+    const { data, error } = await auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: callback,
+      },
+    });
+    if (error || !data?.url)
+      throw new Problem(
+        503,
+        "Google sign-in is unavailable. Verify the Google provider is enabled in Supabase.",
+      );
+    let target: URL;
+    try {
+      target = new URL(data.url);
+    } catch {
+      throw failed;
+    }
+    const isAllowed =
+      target.protocol === "https:" ||
+      (target.protocol === "http:" &&
+        (target.hostname === "127.0.0.1" || target.hostname === "localhost"));
+    if (!isAllowed) throw failed;
+    return { url: target.toString() };
+  }
   if (form.action === "register") {
     const { data, error } = await auth.signUp({
       email: form.email,

@@ -27,18 +27,43 @@ export async function authClient() {
     },
   });
 }
+const ALLOWED_PROVIDERS = new Set(["email", "google"]);
+
+export function profileFromUser(user: {
+  email?: string | null;
+  user_metadata?: Record<string, unknown>;
+}) {
+  const meta = user.user_metadata ?? {};
+  const rawName = meta.display_name ?? meta.full_name ?? meta.name;
+  const name =
+    typeof rawName === "string" && rawName.trim() ? rawName.trim() : "Member";
+  const email = typeof user.email === "string" ? user.email : "";
+  const rawAvatar = meta.avatar_url ?? meta.picture;
+  let avatarUrl: string | null = null;
+  if (typeof rawAvatar === "string") {
+    try {
+      const parsed = new URL(rawAvatar);
+      if (parsed.protocol === "https:") avatarUrl = parsed.toString();
+    } catch {
+      avatarUrl = null;
+    }
+  }
+  return { name, email, avatarUrl };
+}
+
 export async function identity(req?: Request) {
   const client = await authClient();
   const {
     data: { user },
     error,
   } = await client.auth.getUser();
+  const provider = user?.app_metadata?.provider;
   if (
     error ||
     !user ||
     !user.email_confirmed_at ||
     user.is_anonymous ||
-    (user.app_metadata?.provider && user.app_metadata.provider !== "email")
+    (provider && !ALLOWED_PROVIDERS.has(String(provider)))
   )
     throw new Problem(401, "Sign in with a verified email to continue.");
   if (req && req.headers.get("x-forge-user") !== user.id)
@@ -46,5 +71,5 @@ export async function identity(req?: Request) {
       412,
       "The signed-in account changed. Reload to continue.",
     );
-  return { client, user, id: user.id };
+  return { client, user, id: user.id, profile: profileFromUser(user) };
 }

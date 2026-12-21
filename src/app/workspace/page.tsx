@@ -13,6 +13,8 @@ async function Protected() {
       key={session.id}
       userId={session.id}
       isAdmin={admin(session.id)}
+      email={session.profile.email}
+      avatarUrl={session.profile.avatarUrl}
     />
   );
 }

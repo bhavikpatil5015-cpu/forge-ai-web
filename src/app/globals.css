@@ -28,3 +28,11 @@ body{overflow-x:hidden;-webkit-font-smoothing:antialiased}button,a,input,textare
 .forge-panel summary{cursor:pointer;padding:10px 0}
 .forge-panel .task-panel{min-width:0;overflow-wrap:anywhere}
 .storage-warning button{text-decoration:underline}
+
+.google-btn{width:100%;margin-top:20px;background:var(--surface);color:var(--ink);border-color:var(--line);font-weight:600;min-height:46px}
+.google-btn:hover:not(:disabled){border-color:var(--purple);background:var(--soft)}
+.google-btn:disabled{opacity:.65;cursor:not-allowed;transform:none}
+.profile-identity{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.profile-avatar{width:48px;height:48px;border-radius:50%;object-fit:cover;border:1px solid var(--line);flex:none}
+.profile-avatar-fallback{width:48px;height:48px;border-radius:50%;font-size:20px;flex:none}
+.side-avatar{width:20px;height:20px;border-radius:50%;object-fit:cover;flex:none}

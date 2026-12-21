@@ -13,6 +13,7 @@ export const GET = route(async (req) => {
     String(
       user.user_metadata.display_name ??
         user.user_metadata.full_name ??
+        user.user_metadata.name ??
         "Member",
     ),
   );

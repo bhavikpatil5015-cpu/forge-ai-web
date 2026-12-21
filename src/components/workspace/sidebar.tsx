@@ -42,6 +42,7 @@ type Props = {
   navigate: (v: View, fresh?: boolean) => void;
   choose: (c: Conversation) => void;
   remove: (id: string) => void;
+  avatarUrl?: string | null;
 };
 export const Sidebar = memo(function Sidebar({
   mobile,
@@ -52,9 +53,11 @@ export const Sidebar = memo(function Sidebar({
   navigate,
   choose,
   remove,
+  avatarUrl = null,
 }: Props) {
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   function rename(id: string) {
     const previous = state.conversations.find((c) => c.id === id)?.title;
     const title = window.prompt("Conversation title", previous);
@@ -208,7 +211,18 @@ export const Sidebar = memo(function Sidebar({
             navigate("profile");
           }}
         >
-          <User size={18} />
+          {avatarUrl && !avatarFailed ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={avatarUrl}
+              alt=""
+              className="side-avatar"
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarFailed(true)}
+            />
+          ) : (
+            <User size={18} />
+          )}
           {!collapsed && state.name}
         </button>
       </div>

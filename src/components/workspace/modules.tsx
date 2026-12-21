@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Account, Settings } from "./account";
 import { Projects } from "./projects";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,8 @@ export function Modules({
   isAdmin,
   importLegacy,
   imported,
+  email = "",
+  avatarUrl = null,
 }: {
   view: View;
   state: ForgeState;
@@ -23,7 +26,10 @@ export function Modules({
   isAdmin: boolean;
   importLegacy: () => Promise<void>;
   imported: boolean;
+  email?: string;
+  avatarUrl?: string | null;
 }) {
+  const [avatarFailed, setAvatarFailed] = useState(false);
   return view === "lab" || view === "operations" ? (
     <div className="module-page">
       <span className="eyebrow">
@@ -90,7 +96,24 @@ export function Modules({
       <span className="eyebrow">Your workspace</span>
       <h1>Profile</h1>
       <div className="card task-panel" style={{ maxWidth: 600 }}>
-        <span className="mark">✦</span>
+        <div className="profile-identity">
+          {avatarUrl && !avatarFailed ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={avatarUrl}
+              alt={state.name || "Profile avatar"}
+              className="profile-avatar"
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarFailed(true)}
+            />
+          ) : (
+            <span className="mark profile-avatar-fallback">✦</span>
+          )}
+          <div>
+            <strong>{state.name}</strong>
+            {email && <p className="muted" style={{ margin: "2px 0 0", fontSize: 13 }}>{email}</p>}
+          </div>
+        </div>
         <h3>Display name</h3>
         <input
           className="field"
