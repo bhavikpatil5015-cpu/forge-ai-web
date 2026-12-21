@@ -8,7 +8,8 @@ export function useWorkspace(userId: string) {
   const {
     state,
     warning,
-    ready: loaded,
+    syncError,
+    syncState,
     saving,
     imported,
   } = useSyncExternalStore(store.subscribe, store.read, store.read);
@@ -89,8 +90,10 @@ export function useWorkspace(userId: string) {
     return () => document.documentElement.classList.remove("dark");
   }, [state.theme]);
   return {
-    ready: ready && loaded,
+    ready: true,
     saving,
+    syncState,
+    syncError: syncError || sessionWarning,
     imported,
     importLegacy: store.importLegacy,
     retry: saving ? store.flush : store.refresh,

@@ -1,33 +1,51 @@
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Bot, Sparkles } from "lucide-react";
 import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
 import { Composer } from "./composer";
 import type { Chat } from "./use-conversations";
-type Props = { current?: Conversation; chat: Chat };
+
+type Props = {
+  current?: Conversation;
+  chat: Chat;
+  onModeChange: (mode: Mode) => void;
+};
+
 export function AssistantWorkspace(props: Props) {
   return <ChatWorkspace {...props} view="assistant" />;
 }
+
 export function AgentWorkspace(props: Props) {
   return <ChatWorkspace {...props} view="agent" />;
 }
-function ChatWorkspace({ view, current, chat }: { view: Mode } & Props) {
+
+function ChatWorkspace({
+  view,
+  current,
+  chat,
+  onModeChange,
+}: { view: Mode } & Props) {
   const { handleSend, busy, regenerate, flash } = chat;
   return (
     <div className="chat-shell">
       <div className="chat-feed">
         {!current?.messages.length ? (
           <div className="empty-chat">
-            <span className="mark">✦</span>
+            <span className="empty-mark" aria-hidden="true">
+              {view === "agent" ? <Bot size={26} /> : <Sparkles size={26} />}
+            </span>
             <h1>
-              {view === "agent"
-                ? "What shall we build?"
-                : "What can I help you with?"}
+              {view === "agent" ? "Let’s build" : "How can I help?"}
             </h1>
-            <p className="muted">
-              {view === "agent"
-                ? "Plan complex work and see each step clearly."
-                : "Ask anything. Think clearly. Move forward."}
-            </p>
+            <button
+              type="button"
+              className="empty-mode-pill"
+              onClick={() =>
+                onModeChange(view === "agent" ? "assistant" : "agent")
+              }
+              title="Switch mode"
+            >
+              {view === "agent" ? "Agent mode" : "Assistant mode"}
+            </button>
             <div className="prompts">
               {(view === "agent"
                 ? [
@@ -37,18 +55,20 @@ function ChatWorkspace({ view, current, chat }: { view: Mode } & Props) {
                     "Create a project roadmap",
                   ]
                 : [
-                    "Help me write a clear proposal",
-                    "Explain a complex idea simply",
-                    "Brainstorm a product concept",
+                    "Write a clear project proposal",
+                    "Explain a complex concept simply",
+                    "Brainstorm product ideas",
                     "Review my approach to a problem",
                   ]
               ).map((p) => (
                 <button
+                  type="button"
                   className="prompt"
                   key={p}
                   onClick={() => handleSend(p)}
                 >
-                  {p} <ArrowUp size={14} style={{ float: "right" }} />
+                  <span>{p}</span>
+                  <ArrowUp size={13} className="prompt-arrow" />
                 </button>
               ))}
             </div>
@@ -64,20 +84,22 @@ function ChatWorkspace({ view, current, chat }: { view: Mode } & Props) {
           />
         )}
         {busy && (
-          <div className="message">
+          <div className="message assistant">
             <span className="avatar">✦</span>
             <div className="message-card">
               <span className="muted" role="status">
                 {chat.progress?.stage ?? "Starting…"}
               </span>
-              <div style={{ whiteSpace: "pre-wrap" }}>
-                {chat.progress?.content}
-              </div>
+              {chat.progress?.content && (
+                <div style={{ whiteSpace: "pre-wrap", marginTop: 6 }}>
+                  {chat.progress.content}
+                </div>
+              )}
             </div>
           </div>
         )}
       </div>
-      <Composer view={view} chat={chat} />
+      <Composer view={view} chat={chat} onModeChange={onModeChange} />
     </div>
   );
 }

@@ -1,15 +1,20 @@
 "use client";
-import { Account } from "./account";
-import { useCallback, useEffect } from "react";
-import { Menu, Sun, Moon } from "lucide-react";
-import { useState } from "react";
-import { initialState, type Conversation, type View } from "@/lib/workspace";
+import { useCallback, useEffect, useState } from "react";
+import { Menu, Sun, Moon, PanelRight, RefreshCw } from "lucide-react";
+import {
+  initialState,
+  type Conversation,
+  type Mode,
+  type View,
+} from "@/lib/workspace";
 import { Sidebar, names } from "./sidebar";
+import { ActivityPanel } from "./activity-panel";
 import { useWorkspace } from "./use-workspace";
 import { useConversations } from "./use-conversations";
 import { AgentWorkspace, AssistantWorkspace } from "./chat-workspace";
 import { DevTeam } from "./dev-team";
 import { Modules } from "./modules";
+
 export function Workspace({
   userId,
   isAdmin,
@@ -22,11 +27,11 @@ export function Workspace({
   avatarUrl?: string | null;
 }) {
   const {
-    ready,
     imported,
     importLegacy,
     retry,
-    saving,
+    syncState,
+    syncError,
     state,
     view,
     setView,
@@ -37,6 +42,7 @@ export function Workspace({
     update,
   } = useWorkspace(userId);
   const [mobile, setMobile] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const chat = useConversations(
     state.conversations,
     current,
@@ -46,15 +52,30 @@ export function Workspace({
     setCurrentId,
   );
   const { notice, discard } = chat;
+
   const navigate = useCallback(
     (v: View, fresh = false) => {
-      if (fresh) discard("new:assistant");
+      if (fresh) {
+        discard("new:assistant");
+        discard("new:agent");
+      }
       if (v !== "settings" && v !== "profile") setCurrentId(null);
       setView(v);
       setMobile(false);
     },
     [setCurrentId, setView, discard],
   );
+
+  const handleModeChange = useCallback(
+    (nextMode: Mode) => {
+      if (current && current.mode !== nextMode) {
+        setCurrentId(null);
+      }
+      setView(nextMode);
+    },
+    [current, setCurrentId, setView],
+  );
+
   const choose = useCallback(
     (c: Conversation) => {
       setCurrentId(c.id);
@@ -63,6 +84,7 @@ export function Workspace({
     },
     [setCurrentId, setView],
   );
+
   const remove = useCallback(
     (id: string) => {
       const selected = state.conversations.find((c) => c.id === id);
@@ -80,6 +102,7 @@ export function Workspace({
     },
     [discard, update, setCurrentId, state.conversations],
   );
+
   function clear() {
     void update((s) =>
       JSON.stringify([s.conversations, s.tasks]) !==
@@ -94,6 +117,7 @@ export function Workspace({
     setCurrentId(null);
     chat.clearDrafts();
   }
+
   useEffect(() => {
     if (!mobile) return;
     function escape(e: KeyboardEvent) {
@@ -102,22 +126,14 @@ export function Workspace({
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [mobile]);
-  if (!ready)
-    return (
-      <div className="module-page" aria-busy={!warning}>
-        {warning ? (
-          <>
-            <p role="alert">{warning}</p>
-            <button className="btn" onClick={retry}>
-              Retry
-            </button>
-            <Account user={userId} admin={false} signOutOnly />
-          </>
-        ) : (
-          "Loading your workspace…"
-        )}
-      </div>
-    );
+
+  const title =
+    (view === "agent" || view === "assistant") && current?.title
+      ? current.title
+      : view === "assistant" || view === "agent"
+        ? "New thread"
+        : names[view];
+
   return (
     <div className="workspace">
       <div
@@ -131,27 +147,40 @@ export function Workspace({
       />
       <div className="app-main">
         <header className="app-top">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div className="app-top-left">
             <button
               className="iconbtn mobile-menu"
               aria-label="Open menu"
               onClick={() => setMobile(true)}
             >
-              <Menu size={21} />
+              <Menu size={19} />
             </button>
-            <strong style={{ fontSize: 14 }}>
-              {((view === "agent" || view === "assistant") && current?.title) ||
-                names[view]}
-            </strong>
-            {(view === "lab" || view === "operations") && (
-              <span className="pill">Preview</span>
-            )}
+            <strong className="app-top-title">{title}</strong>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            <span className="pill">{saving ? "Saving…" : "Cloud"}</span>
+          <div className="app-top-right">
+            {syncState === "error" ? (
+              <button
+                type="button"
+                className="sync-pill error"
+                onClick={retry}
+                title={syncError || "Retry cloud sync"}
+              >
+                <RefreshCw size={12} />
+                <span>Sync paused</span>
+              </button>
+            ) : (
+              <span className="sync-pill">
+                {syncState === "saving"
+                  ? "Saving…"
+                  : syncState === "loading"
+                    ? "Connecting…"
+                    : "Synced"}
+              </span>
+            )}
             <button
               className="iconbtn"
               aria-label="Toggle theme"
+              title="Toggle theme"
               onClick={() =>
                 update((s) => ({
                   ...s,
@@ -159,53 +188,83 @@ export function Workspace({
                 }))
               }
             >
-              {state.theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+              {state.theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <button
+              className={`iconbtn ${panelOpen ? "active-icon" : ""}`}
+              aria-label="Toggle activity panel"
+              aria-expanded={panelOpen}
+              title="Activity panel"
+              onClick={() => setPanelOpen((v) => !v)}
+            >
+              <PanelRight size={16} />
             </button>
           </div>
         </header>
-        {warning && (
-          <div className="storage-warning" role="alert">
-            {warning} <button onClick={retry}>Retry</button>
+
+        {warning && syncState === "error" && (
+          <div className="sync-banner" role="status">
+            <span>
+              {syncError || "Cloud sync unavailable."} Working locally until
+              reconnected.
+            </span>
+            <button type="button" className="sync-retry-btn" onClick={retry}>
+              <RefreshCw size={12} />
+              Retry
+            </button>
           </div>
         )}
-        <main className="app-content">
-          {view === "assistant" ? (
-            <AssistantWorkspace current={current} chat={chat} />
-          ) : view === "agent" ? (
-            <AgentWorkspace current={current} chat={chat} />
-          ) : view === "team" ? (
-            <DevTeam user={userId} state={state} update={update} />
-          ) : (
-            <Modules
-              user={userId}
-              {...{
-                view,
-                state,
-                update,
-                clear,
-                isAdmin,
-                importLegacy,
-                imported,
-                email,
-                avatarUrl,
-              }}
-            />
-          )}
-        </main>
+
+        <div className="app-workspace-row">
+          <main className="app-content">
+            {view === "assistant" ? (
+              <AssistantWorkspace
+                current={current}
+                chat={chat}
+                onModeChange={handleModeChange}
+              />
+            ) : view === "agent" ? (
+              <AgentWorkspace
+                current={current}
+                chat={chat}
+                onModeChange={handleModeChange}
+              />
+            ) : view === "team" ? (
+              <DevTeam user={userId} state={state} update={update} />
+            ) : (
+              <Modules
+                user={userId}
+                {...{
+                  view,
+                  state,
+                  update,
+                  clear,
+                  isAdmin,
+                  importLegacy,
+                  imported,
+                  email,
+                  avatarUrl,
+                }}
+              />
+            )}
+          </main>
+
+          <ActivityPanel
+            open={panelOpen}
+            onClose={() => setPanelOpen(false)}
+            mode={mode}
+            current={current}
+            tasks={state.tasks}
+            busy={chat.busy}
+            progress={chat.progress}
+            syncState={syncState}
+            syncError={syncError}
+            onRetrySync={retry}
+          />
+        </div>
+
         {notice && (
-          <div
-            role="status"
-            style={{
-              position: "fixed",
-              bottom: 20,
-              right: 20,
-              background: "var(--ink)",
-              color: "var(--surface)",
-              padding: "10px 16px",
-              borderRadius: 9,
-              zIndex: 30,
-            }}
-          >
+          <div role="status" className="workspace-toast">
             {notice}
           </div>
         )}

@@ -1,6 +1,8 @@
 import { decode, storageKey } from "./storage.ts";
 import { initialState, type ForgeState } from "./workspace.ts";
 
+export type SyncState = "loading" | "synced" | "error" | "saving";
+
 export async function api(
   user: string,
   path: string,
@@ -33,6 +35,7 @@ export class CloudStore {
   private user: string;
   private listeners = new Set<() => void>();
   private edits: Edit[] = [];
+  private localEdits: Edit[] = [];
   private saving?: Promise<void>;
   private loaded = false;
   private reading?: Promise<void>;
@@ -43,9 +46,19 @@ export class CloudStore {
     revision: -1,
     imported: false,
   };
-  private snapshot = {
+  private snapshot: {
+    state: ForgeState;
+    warning: string;
+    syncError: string;
+    syncState: SyncState;
+    ready: boolean;
+    saving: boolean;
+    imported: boolean;
+  } = {
     state: initialState,
     warning: "",
+    syncError: "",
+    syncState: "loading",
     ready: false,
     saving: false,
     imported: false,
@@ -60,11 +73,26 @@ export class CloudStore {
     };
   };
   read = () => this.snapshot;
-  private publish(warning = "") {
+  private publish(warning = "", syncState?: SyncState, syncError = "") {
+    const base = this.localEdits.reduce(
+      (s, edit) => edit(s),
+      this.remote.state,
+    );
+    const derivedState: SyncState =
+      syncState ??
+      (this.edits.length
+        ? "saving"
+        : warning
+          ? "error"
+          : this.loaded
+            ? "synced"
+            : "loading");
     this.snapshot = {
-      state: this.edits.reduce((s, edit) => edit(s), this.remote.state),
-      ready: this.loaded,
+      state: this.edits.reduce((s, edit) => edit(s), base),
+      ready: true,
       warning,
+      syncError: syncError || warning,
+      syncState: derivedState,
       saving: !!this.edits.length,
       imported: this.remote.imported,
     };
@@ -94,22 +122,38 @@ export class CloudStore {
         !this.edits.length
       ) {
         this.remote = next;
+        this.localEdits = [];
         this.loaded = true;
-        this.publish();
+        this.publish("", "synced", "");
+      } else if (next.revision === this.remote.revision) {
+        this.loaded = true;
+        this.publish("", "synced", "");
       }
-      if (
-        next.revision === this.remote.revision &&
-        this.snapshot.warning.startsWith("Cloud sync")
-      )
-        this.publish();
-    } catch {
-      this.publish("Cloud sync unavailable. Retry when connected.");
+    } catch (error) {
+      const detail =
+        error instanceof Error && error.message
+          ? error.message
+          : "Cloud sync unavailable.";
+      this.publish(
+        "Cloud sync unavailable",
+        "error",
+        detail,
+      );
     }
   }
   update = (edit: Edit) => {
-    if (!this.loaded) return Promise.resolve();
+    if (!this.loaded) {
+      // Keep the workspace responsive in memory while cloud sync is unavailable.
+      this.localEdits.push(edit);
+      this.publish(
+        "Cloud sync unavailable",
+        "error",
+        this.snapshot.syncError || "Changes are temporary until cloud sync reconnects.",
+      );
+      return Promise.resolve();
+    }
     this.edits.push(edit);
-    this.publish();
+    this.publish("", "saving", "");
     return this.flush();
   };
   importLegacy = async () => {
@@ -149,6 +193,7 @@ export class CloudStore {
     } catch {
       this.publish(
         "No readable local workspace found. Existing data was left untouched.",
+        "error",
       );
     }
   };
@@ -190,6 +235,7 @@ export class CloudStore {
             skipped
               ? "A newer change was kept. Review the item before retrying."
               : "",
+            skipped ? "error" : "synced",
           );
         } catch (error) {
           if ((error as { status?: number }).status !== 409 || ++conflicts > 3)
@@ -200,14 +246,15 @@ export class CloudStore {
             this.importing = false;
           }
           this.remote = latest;
-          this.publish();
+          this.publish("", "saving", "");
         }
       }
     } catch (error) {
-      this.publish(
-        "Unsaved changes. Keep this tab open and retry. " +
-          (error instanceof Error ? error.message : ""),
-      );
+      const detail =
+        error instanceof Error && error.message
+          ? error.message
+          : "Unsaved changes. Keep this tab open and retry.";
+      this.publish("Unsaved changes", "error", detail);
     }
   }
 }

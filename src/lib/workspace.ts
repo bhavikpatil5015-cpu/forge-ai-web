@@ -14,6 +14,7 @@ export type Conversation = {
   mode: "assistant" | "agent";
   messages: Message[];
   updatedAt: number;
+  project?: string;
 };
 export type Task = { id: string; title: string; owner: string; done: boolean };
 export type ForgeState = {
@@ -67,12 +68,12 @@ export const defaultTasks: Task[] = [
 export const initialState: ForgeState = {
   conversations: [],
   tasks: defaultTasks,
-  theme: "light",
+  theme: "dark",
   name: "Guest",
 };
 export type Mode = Conversation["mode"];
 export type View =
-  Mode | "team" | "lab" | "operations" | "settings" | "profile";
+  Mode | "team" | "lab" | "operations" | "skills" | "settings" | "profile";
 export type Update = (fn: (s: ForgeState) => ForgeState) => void;
 export type Draft = { text: string; files: File[] };
 

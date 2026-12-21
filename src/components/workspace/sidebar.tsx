@@ -3,36 +3,35 @@ import { useState, memo } from "react";
 import {
   PanelLeftOpen,
   PanelLeftClose,
-  Plus,
+  SquarePen,
+  Clock,
+  Sparkles,
+  Folder,
+  FolderOpen,
   Search,
-  History,
   MoreHorizontal,
   Trash2,
   Settings,
   User,
-  MessageSquare,
-  Atom,
-  Users,
-  FlaskConical,
-  Workflow,
 } from "lucide-react";
 import type { Conversation, View, ForgeState, Update } from "@/lib/workspace";
+
 export const names: Record<View, string> = {
-  assistant: "Forge AI Assistant",
-  agent: "Forge AI Agent",
-  team: "Forge Dev Team",
+  assistant: "Assistant",
+  agent: "Agent",
+  team: "Dev Team",
   lab: "Intelligence Lab",
-  operations: "Autonomous Operations",
+  operations: "Automations",
+  skills: "Skills",
   settings: "Settings",
   profile: "Profile",
 };
-const links: [View, typeof MessageSquare][] = [
-  ["assistant", MessageSquare],
-  ["agent", Atom],
-  ["team", Users],
-  ["lab", FlaskConical],
-  ["operations", Workflow],
+
+const topLinks: [View, string, typeof SquarePen][] = [
+  ["operations", "Automations", Clock],
+  ["skills", "Skills", Sparkles],
 ];
+
 type Props = {
   mobile: boolean;
   view: View;
@@ -44,6 +43,7 @@ type Props = {
   remove: (id: string) => void;
   avatarUrl?: string | null;
 };
+
 export const Sidebar = memo(function Sidebar({
   mobile,
   view,
@@ -56,8 +56,18 @@ export const Sidebar = memo(function Sidebar({
   avatarUrl = null,
 }: Props) {
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    Assistant: true,
+    Agent: true,
+  });
+
+  function toggleGroup(name: string) {
+    setOpenGroups((prev) => ({ ...prev, [name]: !prev[name] }));
+  }
+
   function rename(id: string) {
     const previous = state.conversations.find((c) => c.id === id)?.title;
     const title = window.prompt("Conversation title", previous);
@@ -73,13 +83,49 @@ export const Sidebar = memo(function Sidebar({
             },
       );
   }
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filtered = state.conversations
+    .filter(
+      (c) =>
+        !normalizedQuery ||
+        c.title.toLowerCase().includes(normalizedQuery) ||
+        c.messages.some((m) =>
+          m.content.toLowerCase().includes(normalizedQuery),
+        ),
+    )
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+
+  const grouped: [string, Conversation[]][] = [
+    [
+      "Assistant",
+      filtered.filter((c) => (c.project ? c.project === "Assistant" : c.mode === "assistant")),
+    ],
+    [
+      "Agent",
+      filtered.filter((c) => (c.project ? c.project === "Agent" : c.mode === "agent")),
+    ],
+  ];
+
+  // Include any custom project groups if present.
+  const customProjects = Array.from(
+    new Set(
+      filtered
+        .map((c) => c.project)
+        .filter((p): p is string => !!p && p !== "Assistant" && p !== "Agent"),
+    ),
+  );
+  for (const project of customProjects) {
+    grouped.push([project, filtered.filter((c) => c.project === project)]);
+  }
+
   return (
     <aside
       className={`sidebar ${collapsed ? "collapsed" : ""} ${mobile ? "mobile-open" : ""}`}
     >
       <div className="side-head">
-        <Link href="/" className="logo">
-          <span className="mark">✦</span>
+        <Link href="/" className="logo side-brand">
+          <span className="mark side-mark">✦</span>
           {!collapsed && "Forge AI"}
         </Link>
         <button
@@ -88,128 +134,146 @@ export const Sidebar = memo(function Sidebar({
           onClick={() => setCollapsed(!collapsed)}
         >
           {collapsed ? (
-            <PanelLeftOpen size={17} />
+            <PanelLeftOpen size={16} />
           ) : (
-            <PanelLeftClose size={17} />
+            <PanelLeftClose size={16} />
           )}
         </button>
       </div>
-      <button
-        aria-label="New conversation"
-        className="side-link"
-        onClick={() => navigate("assistant", true)}
-      >
-        <Plus size={18} />
-        {!collapsed && "New conversation"}
-      </button>
-      <div className="side-scroll">
-        <div className="side-section">{!collapsed && "Workspace"}</div>
-        {links.map(([v, Icon]) => (
+
+      <div className="side-primary-nav">
+        <button
+          aria-label="New thread"
+          className={`side-link ${!currentId && (view === "assistant" || view === "agent") ? "active-soft" : ""}`}
+          onClick={() => navigate("assistant", true)}
+          title="New thread"
+        >
+          <SquarePen size={16} />
+          {!collapsed && "New thread"}
+        </button>
+        {topLinks.map(([v, label, Icon]) => (
           <button
             key={v}
             className={`side-link ${view === v ? "active" : ""}`}
-            onClick={() => {
-              navigate(v);
-            }}
-            title={names[v]}
+            onClick={() => navigate(v)}
+            title={label}
           >
-            <Icon size={18} />
-            {!collapsed && names[v]}
+            <Icon size={16} />
+            {!collapsed && label}
           </button>
         ))}
+      </div>
+
+      <div className="side-scroll">
         {!collapsed && (
           <>
-            <div className="side-section">Conversations</div>
-            <div style={{ position: "relative" }}>
-              <Search
-                size={15}
-                style={{
-                  position: "absolute",
-                  left: 11,
-                  top: 12,
-                  color: "var(--muted)",
-                }}
-              />
-              <input
-                className="field"
-                aria-label="Search conversations"
-                placeholder="Search conversations"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                style={{ paddingLeft: 34, fontSize: 12 }}
-              />
+            <div className="side-section-row">
+              <span className="side-section">Threads</span>
+              <button
+                type="button"
+                className="iconbtn side-search-btn"
+                aria-label="Search threads"
+                onClick={() => setSearchOpen((v) => !v)}
+              >
+                <Search size={13} />
+              </button>
             </div>
-            {state.conversations
-              .filter(
-                (c) =>
-                  c.title.toLowerCase().includes(query.toLowerCase()) ||
-                  c.messages.some((m) =>
-                    m.content.toLowerCase().includes(query.toLowerCase()),
-                  ),
-              )
-              .sort((a, b) => b.updatedAt - a.updatedAt)
-              .map((c) => (
-                <div
-                  key={c.id}
-                  style={{ display: "flex", alignItems: "center" }}
-                >
-                  <button
-                    className={`side-link ${currentId === c.id ? "active" : ""}`}
-                    style={{
-                      overflow: "hidden",
-                      whiteSpace: "nowrap",
-                      textOverflow: "ellipsis",
-                      flex: 1,
-                    }}
-                    onClick={() => choose(c)}
-                    title={c.title}
-                  >
-                    <History size={15} style={{ flex: "none" }} />
-                    {c.title}
-                  </button>
-                  <button
-                    className="iconbtn"
-                    aria-label={`Rename ${c.title}`}
-                    title="Rename"
-                    onClick={() => rename(c.id)}
-                  >
-                    <MoreHorizontal size={14} />
-                  </button>
-                  <button
-                    className="iconbtn"
-                    aria-label={`Delete ${c.title}`}
-                    title="Delete"
-                    onClick={() => remove(c.id)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-            {state.conversations.length === 0 && (
-              <p className="muted" style={{ fontSize: 12, padding: "0 10px" }}>
-                Your conversations will appear here.
-              </p>
+
+            {searchOpen && (
+              <div className="side-search-wrap">
+                <input
+                  className="field side-search-input"
+                  aria-label="Search conversations"
+                  placeholder="Filter threads…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  autoFocus
+                />
+              </div>
             )}
+
+            {grouped.map(([groupName, items]) => {
+              const isOpen = openGroups[groupName] ?? true;
+              return (
+                <div className="thread-group" key={groupName}>
+                  <button
+                    type="button"
+                    className="thread-group-btn"
+                    onClick={() => toggleGroup(groupName)}
+                    aria-expanded={isOpen}
+                  >
+                    {isOpen ? (
+                      <FolderOpen size={14} className="thread-folder-icon" />
+                    ) : (
+                      <Folder size={14} className="thread-folder-icon" />
+                    )}
+                    <span>{groupName}</span>
+                    <span className="thread-group-count">{items.length}</span>
+                  </button>
+
+                  {isOpen && (
+                    <div className="thread-group-items">
+                      {items.map((c) => (
+                        <div className="thread-row" key={c.id}>
+                          <button
+                            className={`thread-item ${currentId === c.id ? "active" : ""}`}
+                            onClick={() => choose(c)}
+                            title={c.title}
+                          >
+                            {currentId === c.id && (
+                              <span className="thread-dot" aria-hidden="true" />
+                            )}
+                            <span className="thread-title">{c.title}</span>
+                          </button>
+                          <div className="thread-actions">
+                            <button
+                              className="iconbtn thread-action-btn"
+                              aria-label={`Rename ${c.title}`}
+                              title="Rename"
+                              onClick={() => rename(c.id)}
+                            >
+                              <MoreHorizontal size={13} />
+                            </button>
+                            <button
+                              className="iconbtn thread-action-btn"
+                              aria-label={`Delete ${c.title}`}
+                              title="Delete"
+                              onClick={() => remove(c.id)}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                      {items.length === 0 && (
+                        <p className="thread-empty">
+                          No {groupName.toLowerCase()} threads yet
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </>
         )}
       </div>
+
       <div className="side-bottom">
         <button
           aria-label="Settings"
           className={`side-link ${view === "settings" ? "active" : ""}`}
-          onClick={() => {
-            navigate("settings");
-          }}
+          onClick={() => navigate("settings")}
+          title="Settings"
         >
-          <Settings size={18} />
+          <Settings size={16} />
           {!collapsed && "Settings"}
         </button>
         <button
           aria-label="Profile"
           className={`side-link ${view === "profile" ? "active" : ""}`}
-          onClick={() => {
-            navigate("profile");
-          }}
+          onClick={() => navigate("profile")}
+          title={state.name || "Profile"}
         >
           {avatarUrl && !avatarFailed ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -221,9 +285,11 @@ export const Sidebar = memo(function Sidebar({
               onError={() => setAvatarFailed(true)}
             />
           ) : (
-            <User size={18} />
+            <User size={16} />
           )}
-          {!collapsed && state.name}
+          {!collapsed && (
+            <span className="thread-title">{state.name || "Account"}</span>
+          )}
         </button>
       </div>
     </aside>

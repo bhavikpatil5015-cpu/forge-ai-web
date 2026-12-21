@@ -30,7 +30,50 @@ export function Modules({
   avatarUrl?: string | null;
 }) {
   const [avatarFailed, setAvatarFailed] = useState(false);
-  return view === "lab" || view === "operations" ? (
+const skillsCatalog = [
+  {
+    name: "Research Brief",
+    description: "Summarize key findings, open questions, and clear next steps.",
+    status: "Template ready",
+  },
+  {
+    name: "Project Plan",
+    description: "Break a goal into milestones, owners, dependencies, and risks.",
+    status: "Template ready",
+  },
+  {
+    name: "Code Review Notes",
+    description: "Structure clarity, correctness, and edge-case feedback.",
+    status: "Template ready",
+  },
+  {
+    name: "Writing Editor",
+    description: "Tighten drafts for tone, structure, and concise readability.",
+    status: "Template ready",
+  },
+];
+
+  return view === "skills" ? (
+    <div className="module-page">
+      <span className="eyebrow">Capabilities</span>
+      <h1>Skills</h1>
+      <p className="muted">
+        Reusable prompt and workflow templates. Execution requires a connected
+        AI runtime.
+      </p>
+      <div className="skills-grid">
+        {skillsCatalog.map((skill) => (
+          <div className="card skill-card" key={skill.name}>
+            <div className="skill-card-head">
+              <h3>{skill.name}</h3>
+              <span className="pill">{skill.status}</span>
+            </div>
+            <p className="muted">{skill.description}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  ) : view === "lab" || view === "operations" ? (
     <div className="module-page">
       <span className="eyebrow">
         {view === "lab" ? "Research notebook" : "Manual approval required"}

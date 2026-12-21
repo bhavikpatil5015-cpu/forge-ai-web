@@ -1,8 +1,8 @@
-import { Button } from "@/components/ui/button";
-import { useRef } from "react";
-import { Paperclip, X, ArrowUp } from "lucide-react";
+import { useRef, useEffect } from "react";
+import { Plus, X, ArrowUp, Square, Paperclip } from "lucide-react";
 import type { Chat } from "./use-conversations";
 import type { Mode } from "@/lib/workspace";
+
 function Attachments({
   files,
   setFiles,
@@ -10,29 +10,36 @@ function Attachments({
   files: File[];
   setFiles: (files: File[]) => void;
 }) {
+  if (!files.length) return null;
   return (
-    <>
-      {files.length > 0 && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {files.map((f, i) => (
-            <span className="attachment" key={i}>
-              <Paperclip size={12} />
-              {f.name}
-              <button
-                className="iconbtn"
-                aria-label={`Remove ${f.name}`}
-                onClick={() => setFiles(files.filter((_, n) => n !== i))}
-              >
-                <X size={12} />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-    </>
+    <div className="composer-attachments">
+      {files.map((f, i) => (
+        <span className="attachment" key={`${f.name}-${i}`}>
+          <Paperclip size={12} />
+          <span className="attachment-name">{f.name}</span>
+          <button
+            type="button"
+            className="iconbtn attachment-remove"
+            aria-label={`Remove ${f.name}`}
+            onClick={() => setFiles(files.filter((_, n) => n !== i))}
+          >
+            <X size={12} />
+          </button>
+        </span>
+      ))}
+    </div>
   );
 }
-export function Composer({ chat, view }: { chat: Chat; view: Mode }) {
+
+export function Composer({
+  chat,
+  view,
+  onModeChange,
+}: {
+  chat: Chat;
+  view: Mode;
+  onModeChange: (mode: Mode) => void;
+}) {
   const {
     draft: { text: draft, files },
     busy,
@@ -42,17 +49,28 @@ export function Composer({ chat, view }: { chat: Chat; view: Mode }) {
   const setDraft = (text: string) => edit({ text });
   const setFiles = (files: File[]) => edit({ files });
   const fileRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 180) + "px";
+  }, [draft]);
+
   return (
     <div className="composer">
       <div className="composer-box">
         <Attachments files={files} setFiles={setFiles} />
         <textarea
+          ref={textareaRef}
+          rows={1}
           aria-label="Message"
           maxLength={12000}
           placeholder={
             view === "agent"
-              ? "Describe the task you want to plan…"
-              : "Message Forge AI…"
+              ? "Describe a task to plan…"
+              : "Ask anything"
           }
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -69,7 +87,7 @@ export function Composer({ chat, view }: { chat: Chat; view: Mode }) {
           }}
         />
         <div className="composer-tools">
-          <div>
+          <div className="composer-tools-left">
             <input
               ref={fileRef}
               type="file"
@@ -82,48 +100,63 @@ export function Composer({ chat, view }: { chat: Chat; view: Mode }) {
               }}
             />
             <button
-              className="iconbtn"
+              type="button"
+              className="composer-add-btn"
               aria-label="Attach files"
-              title="Attach files"
+              title="Attach TXT, MD, or CSV (max 64 KiB)"
               onClick={() => fileRef.current?.click()}
             >
-              <Paperclip size={18} />
+              <Plus size={18} />
             </button>
-            <span className="muted" style={{ fontSize: 11 }}>
-              TXT, MD, CSV · 64 KiB
-            </span>
           </div>
-          <label className="auth-note">
-            <input
-              type="checkbox"
-              checked={chat.structured}
-              onChange={(e) => chat.setStructured(e.target.checked)}
-            />{" "}
-            JSON
-          </label>
           {busy ? (
-            <Button size="sm" onClick={chat.stop}>
-              Stop
-            </Button>
+            <button
+              type="button"
+              className="composer-send-btn active"
+              onClick={chat.stop}
+              aria-label="Stop generation"
+              title="Stop"
+            >
+              <Square size={12} fill="currentColor" />
+            </button>
           ) : (
-            <Button
-              size="sm"
-              disabled={!draft.trim() || busy}
+            <button
+              type="button"
+              className={`composer-send-btn ${draft.trim() ? "active" : ""}`}
+              disabled={!draft.trim()}
               onClick={() => handleSend()}
               aria-label="Send message"
+              title="Send"
             >
-              <ArrowUp size={17} />
-            </Button>
+              <ArrowUp size={16} strokeWidth={2.3} />
+            </button>
           )}
         </div>
       </div>
-      <p
-        className="auth-note"
-        style={{ textAlign: "center", margin: "8px 0 0" }}
-      >
-        Sending shares your prompt and the first 12,000 characters per file with
-        the configured AI runtime. Verify important answers.
-      </p>
+
+      <div className="composer-mode-bar" role="tablist" aria-label="Workspace mode">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "assistant"}
+          className={`mode-tab ${view === "assistant" ? "active" : ""}`}
+          onClick={() => onModeChange("assistant")}
+        >
+          Assistant
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "agent"}
+          className={`mode-tab ${view === "agent" ? "active" : ""}`}
+          onClick={() => onModeChange("agent")}
+        >
+          Agent
+        </button>
+        <span className="composer-hint">
+          TXT, MD, CSV · 64 KiB max
+        </span>
+      </div>
     </div>
   );
 }
