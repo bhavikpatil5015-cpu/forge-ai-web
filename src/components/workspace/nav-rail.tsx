@@ -1,0 +1,96 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import {
+  MessageSquare,
+  Bot,
+  Clock,
+  Sparkles,
+  Users,
+  FlaskConical,
+  Settings,
+  User,
+} from "lucide-react";
+import type { View } from "@/lib/workspace";
+
+const primaryItems: [View, string, typeof MessageSquare][] = [
+  ["assistant", "Assistant", MessageSquare],
+  ["agent", "Agent", Bot],
+  ["operations", "Automations", Clock],
+  ["skills", "Skills", Sparkles],
+  ["team", "Dev Team", Users],
+  ["lab", "Intelligence Lab", FlaskConical],
+];
+
+export function NavRail({
+  view,
+  navigate,
+  avatarUrl = null,
+  name = "Account",
+}: {
+  view: View;
+  navigate: (v: View, fresh?: boolean) => void;
+  avatarUrl?: string | null;
+  name?: string;
+}) {
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  return (
+    <nav className="nav-rail" aria-label="Workspace navigation">
+      <Link href="/" className="rail-brand" title="Forge AI Home" aria-label="Forge AI Home">
+        ✦
+      </Link>
+
+      <div className="rail-group">
+        {primaryItems.map(([id, label, Icon]) => {
+          const active = view === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`rail-btn ${active ? "active" : ""}`}
+              onClick={() => navigate(id)}
+              title={label}
+              aria-label={label}
+              aria-current={active ? "page" : undefined}
+            >
+              <Icon size={17} strokeWidth={active ? 2 : 1.75} />
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="rail-bottom">
+        <button
+          type="button"
+          className={`rail-btn ${view === "settings" ? "active" : ""}`}
+          onClick={() => navigate("settings")}
+          title="Settings"
+          aria-label="Settings"
+        >
+          <Settings size={17} strokeWidth={1.75} />
+        </button>
+        <button
+          type="button"
+          className={`rail-btn rail-avatar-btn ${view === "profile" ? "active" : ""}`}
+          onClick={() => navigate("profile")}
+          title={name || "Profile"}
+          aria-label="Profile"
+        >
+          {avatarUrl && !avatarFailed ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={avatarUrl}
+              alt=""
+              className="rail-avatar"
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarFailed(true)}
+            />
+          ) : (
+            <User size={16} strokeWidth={1.75} />
+          )}
+        </button>
+      </div>
+    </nav>
+  );
+}

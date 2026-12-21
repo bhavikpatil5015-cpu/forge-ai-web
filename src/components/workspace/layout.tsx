@@ -7,6 +7,7 @@ import {
   type Mode,
   type View,
 } from "@/lib/workspace";
+import { NavRail } from "./nav-rail";
 import { Sidebar, names } from "./sidebar";
 import { ActivityPanel } from "./activity-panel";
 import { useWorkspace } from "./use-workspace";
@@ -131,7 +132,7 @@ export function Workspace({
     (view === "agent" || view === "assistant") && current?.title
       ? current.title
       : view === "assistant" || view === "agent"
-        ? "New thread"
+        ? "New chat"
         : names[view];
 
   return (
@@ -140,11 +141,19 @@ export function Workspace({
         className={`overlay ${mobile ? "show" : ""}`}
         onClick={() => setMobile(false)}
       />
-      <Sidebar
-        {...{ mobile, view, state, update, navigate, choose, remove }}
-        currentId={current?.id ?? null}
-        avatarUrl={avatarUrl}
-      />
+      <div className={`workspace-nav-shell ${mobile ? "mobile-open" : ""}`}>
+        <NavRail
+          view={view}
+          navigate={navigate}
+          avatarUrl={avatarUrl}
+          name={state.name}
+        />
+        <Sidebar
+          {...{ mobile, view, mode, state, update, navigate, choose, remove }}
+          onModeChange={handleModeChange}
+          currentId={current?.id ?? null}
+        />
+      </div>
       <div className="app-main">
         <header className="app-top">
           <div className="app-top-left">
