@@ -1,6 +1,45 @@
 # Forge AI Web
 
-Independent Next.js web application for the Supabase project `forge-ai-web` (`xmcbdyslpsnjkkqphpvx`). The web app uses email and password authentication, PostgreSQL, a private attachment bucket and authenticated Realtime.
+![Next.js](https://img.shields.io/badge/Next.js-16.5-black?logo=next.js)
+![React](https://img.shields.io/badge/React-19.3-149eca?logo=react)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript)
+![Supabase](https://img.shields.io/badge/Supabase-Auth%20%26%20Postgres-3ecf8e?logo=supabase)
+![Cloudflare Workers](https://img.shields.io/badge/OpenNext-Cloudflare%20Workers-f38020?logo=cloudflare)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+
+Independent Next.js web application for the **Forge AI** platform, backed by Supabase (`forge-ai-web` / `xmcbdyslpsnjkkqphpvx`) and configured for Cloudflare Workers deployment via OpenNext. It provides email/password authentication, PostgreSQL persistence, a private attachment bucket, multi-agent Dev Team workflows, and authenticated Realtime sync.
+
+## Tech Stack
+
+- **Framework**: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4
+- **Backend & Auth**: Supabase SSR, PostgreSQL, Supabase Storage, Edge Functions, Realtime
+- **Deployment**: OpenNext (`@opennextjs/cloudflare`) & Wrangler (Cloudflare Workers)
+- **Testing**: Node test runner (`node --test`), PGlite, Playwright Core
+
+## Quick Start
+
+```bash
+# Install dependencies
+pnpm install
+
+# Configure environment
+cp .env.example .env.local
+
+# Run development server
+pnpm dev
+
+# Run typecheck, lint, and tests
+pnpm typecheck
+pnpm lint
+pnpm test
+```
+
+## Deployment (Cloudflare Workers)
+
+```bash
+pnpm preview   # Build and preview with OpenNext Cloudflare
+pnpm deploy    # Build and deploy to Cloudflare Workers
+```
 
 ## Local configuration
 
