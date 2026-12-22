@@ -541,6 +541,13 @@ kbd {
   border: 1px solid var(--line);
   background: var(--surface);
   margin-bottom: 16px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.preview-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .preview-tab {
@@ -554,6 +561,8 @@ kbd {
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 500;
+  white-space: nowrap;
+  flex: none;
   transition: background 140ms ease, color 140ms ease;
 }
 

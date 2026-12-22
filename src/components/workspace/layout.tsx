@@ -246,12 +246,14 @@ export function Workspace({
                 current={current}
                 chat={chat}
                 onModeChange={handleModeChange}
+                onOpenStudio={() => navigate("studio")}
               />
             ) : view === "agent" ? (
               <AgentWorkspace userId={userId}
                 current={current}
                 chat={chat}
                 onModeChange={handleModeChange}
+                onOpenStudio={() => navigate("studio")}
               />
             ) : view === "studio" ? (
               <CodeStudio key={userId} userId={userId} />

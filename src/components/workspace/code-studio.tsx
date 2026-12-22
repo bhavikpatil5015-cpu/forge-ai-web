@@ -808,8 +808,8 @@ export function CodeStudio({ userId }: { userId: string }) {
           </div>
 
           <div className="studio-topbar-right">
-            <span className="pill">
-              <Terminal size={11} /> QuickJS · local only · shell offline
+            <span className="pill" title="QuickJS local browser worker only; remote shell offline">
+              <Terminal size={11} /> QuickJS · local
             </span>
             {activeProject && (
               <button

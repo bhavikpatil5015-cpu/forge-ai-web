@@ -1,7 +1,8 @@
-import { useRef, useEffect } from "react";
-import { Plus, X, ArrowUp, Square, Paperclip, Sparkles } from "lucide-react";
+import { useMemo, useRef, useEffect } from "react";
+import { Plus, X, ArrowUp, Square, Paperclip, Sparkles, Code2 } from "lucide-react";
 import type { Chat } from "./use-conversations";
 import type { Mode } from "@/lib/workspace";
+import { routeIntent } from "@/lib/router";
 
 function Attachments({
   files,
@@ -35,21 +36,33 @@ export function Composer({
   chat,
   view,
   onModeChange,
+  onOpenStudio,
 }: {
   chat: Chat;
   view: Mode;
   onModeChange: (mode: Mode) => void;
+  onOpenStudio?: () => void;
 }) {
   const {
     draft: { text: draft, files },
     busy,
     edit,
     handleSend,
+    autoMode,
+    setAutoMode,
   } = chat;
   const setDraft = (text: string) => edit({ text });
   const setFiles = (files: File[]) => edit({ files });
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const previewRoute = useMemo(
+    () =>
+      autoMode
+        ? routeIntent(draft, { hasFiles: files.length > 0 })
+        : null,
+    [autoMode, draft, files.length],
+  );
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -68,9 +81,11 @@ export function Composer({
           aria-label="Message"
           maxLength={12000}
           placeholder={
-            view === "agent"
-              ? "Describe a goal to break into steps and plan…"
-              : "Ask anything…"
+            autoMode
+              ? "Ask, plan, or describe what to build…"
+              : view === "agent"
+                ? "Describe a goal to break into steps and plan…"
+                : "Ask anything…"
           }
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -110,11 +125,32 @@ export function Composer({
             </button>
             <span
               className="composer-model-pill"
-              title="Model selection is managed server-side by the configured runtime"
+              title={
+                previewRoute
+                  ? previewRoute.reason
+                  : "Model selection is managed server-side by the configured runtime"
+              }
             >
               <Sparkles size={11} style={{ color: "var(--accent)" }} aria-hidden="true" />
-              <span>{view === "agent" ? "Text-only Agent" : "Server Runtime"}</span>
+              <span>
+                {previewRoute
+                  ? previewRoute.label
+                  : view === "agent"
+                    ? "Text-only Agent"
+                    : "Server Runtime"}
+              </span>
             </span>
+            {previewRoute?.suggestStudio && onOpenStudio && (
+              <button
+                type="button"
+                className="studio-tool-btn"
+                onClick={onOpenStudio}
+                title="Open Code Studio for local file editing, diffs & QuickJS"
+              >
+                <Code2 size={11} />
+                <span>Code Studio</span>
+              </button>
+            )}
           </div>
 
           {busy ? (
@@ -146,18 +182,34 @@ export function Composer({
         <button
           type="button"
           role="tab"
-          aria-selected={view === "assistant"}
-          className={`mode-tab ${view === "assistant" ? "active" : ""}`}
-          onClick={() => onModeChange("assistant")}
+          aria-selected={autoMode}
+          className={`mode-tab ${autoMode ? "active" : ""}`}
+          onClick={() => setAutoMode(true)}
+          title="Automatically route between Assistant, Agent, and Dev Plan"
+        >
+          Auto
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!autoMode && view === "assistant"}
+          className={`mode-tab ${!autoMode && view === "assistant" ? "active" : ""}`}
+          onClick={() => {
+            setAutoMode(false);
+            onModeChange("assistant");
+          }}
         >
           Assistant
         </button>
         <button
           type="button"
           role="tab"
-          aria-selected={view === "agent"}
-          className={`mode-tab ${view === "agent" ? "active" : ""}`}
-          onClick={() => onModeChange("agent")}
+          aria-selected={!autoMode && view === "agent"}
+          className={`mode-tab ${!autoMode && view === "agent" ? "active" : ""}`}
+          onClick={() => {
+            setAutoMode(false);
+            onModeChange("agent");
+          }}
         >
           Agent
         </button>

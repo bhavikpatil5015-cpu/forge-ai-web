@@ -1,4 +1,5 @@
 import { makeId } from "@/lib/workspace";
+import { routeIntent } from "@/lib/router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { generateText, upload, type Progress } from "@/lib/forge-service";
 import {
@@ -24,6 +25,7 @@ export function useConversations(
 ) {
   const [streams, setStreams] = useState<Record<string, Progress>>({});
   const [structured, setStructured] = useState(false);
+  const [autoMode, setAutoMode] = useState(true);
   const [pending] = useState(() => new Pending());
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [drafts, setDrafts] = useState(() => new Map<string, Draft>());
@@ -70,6 +72,7 @@ export function useConversations(
       original?: Message,
       files: File[] = [],
       saved?: Promise<void>,
+      resolvedMode?: Mode,
     ) {
       setBusy((s) => new Set(s).add(id));
       try {
@@ -105,7 +108,7 @@ export function useConversations(
         const content = await generateText(
           userId,
           {
-            kind: current?.mode ?? mode,
+            kind: resolvedMode ?? current?.mode ?? mode,
             prompt: prompt.content,
             conversation: id,
             promptId: prompt.id,
@@ -165,6 +168,11 @@ export function useConversations(
       return flash(
         "Choose nonempty TXT, MD or CSV files with simple names up to 64 KiB.",
       );
+    const decision =
+      !current && autoMode
+        ? routeIntent(content, { hasFiles: draft.files.length > 0 })
+        : null;
+    const effectiveMode: Mode = current?.mode ?? decision?.executionMode ?? mode;
     const id = current?.id ?? makeId();
     const signal = pending.begin(id);
     if (!signal) return;
@@ -179,10 +187,23 @@ export function useConversations(
       createdAt: Date.now(),
       attachments: draft.files.map((f) => f.name),
     };
-    const saved = update((s) => addPrompt(s, id, mode, prompt, !current));
+    const saved = update((s) =>
+      addPrompt(s, id, effectiveMode, prompt, !current),
+    );
     select(id);
     discard(key);
-    void generate(id, prompt, signal, undefined, draft.files, saved);
+    if (decision) {
+      flash(`Routed via ${decision.label}`);
+    }
+    void generate(
+      id,
+      prompt,
+      signal,
+      undefined,
+      draft.files,
+      saved,
+      effectiveMode,
+    );
   }
   const regenerate = useCallback(
     (response: Message) => {
@@ -247,6 +268,8 @@ export function useConversations(
     retry,
     structured,
     setStructured,
+    autoMode,
+    setAutoMode,
     draft,
     edit,
     discard,

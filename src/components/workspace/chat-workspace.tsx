@@ -10,6 +10,7 @@ type Props = {
   current?: Conversation;
   chat: Chat;
   onModeChange: (mode: Mode) => void;
+  onOpenStudio?: () => void;
 };
 
 export function AssistantWorkspace(props: Props) {
@@ -39,6 +40,7 @@ function ChatWorkspace({
   current,
   chat,
   onModeChange,
+  onOpenStudio,
   userId,
 }: { view: Mode } & Props) {
   const { handleSend, busy, regenerate, flash } = chat;
@@ -125,7 +127,12 @@ function ChatWorkspace({
         )}
       </div>
 
-      <Composer view={view} chat={chat} onModeChange={onModeChange} />
+      <Composer
+        view={view}
+        chat={chat}
+        onModeChange={onModeChange}
+        onOpenStudio={onOpenStudio}
+      />
     </div>
   );
 }
