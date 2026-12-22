@@ -1,13 +1,13 @@
 "use client";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense } from "react";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
+
 function GoogleLogo() {
   return (
-    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+    <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
       <path
         fill="#EA4335"
         d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
@@ -27,6 +27,7 @@ function GoogleLogo() {
     </svg>
   );
 }
+
 function errorMessage(code: string | null) {
   if (code === "cancelled")
     return "Google sign-in was cancelled. You can try again or use email.";
@@ -34,6 +35,7 @@ function errorMessage(code: string | null) {
     return "Google sign-in could not be completed. Please try again.";
   return "This link is invalid or expired. Try signing in again.";
 }
+
 function AuthContent() {
   const params = useSearchParams();
   const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">(
@@ -46,14 +48,17 @@ function AuthContent() {
   const [message, setMessage] = useState(
     params.has("error") ? errorMessage(params.get("error")) : "",
   );
+  const [isError, setIsError] = useState(params.has("error"));
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [oauthBusy, setOauthBusy] = useState(false);
+
   async function submit(action: string, fields?: FormData) {
     if (busy) return;
     setBusy(true);
     if (action === "google") setOauthBusy(true);
     setMessage("");
+    setIsError(false);
     try {
       const response = await fetch("/api/auth", {
         method: "POST",
@@ -75,37 +80,67 @@ function AuthContent() {
         }
         window.location.assign(result.url);
       } else {
-        setMessage(result.message || result.error || "Please try again.");
+        const text = result.message || result.error || "Please try again.";
+        setMessage(text);
+        setIsError(!response.ok || Boolean(result.error));
         setOauthBusy(false);
       }
     } catch {
       setMessage("Unable to reach sign-in. Check your connection.");
+      setIsError(true);
       setOauthBusy(false);
     } finally {
       setBusy(false);
     }
   }
+
   return (
     <div className="auth-wrap">
       <aside className="auth-panel">
-        <Link href="/" className="logo">
-          <span className="mark">✦</span>Forge AI
+        <Link href="/" className="logo" style={{ color: "#f4f4f5" }}>
+          <span className="mark mark-accent" aria-hidden="true">
+            F
+          </span>
+          Forge AI
         </Link>
+
         <div>
-          <span className="eyebrow">A space for what&apos;s next</span>
-          <h1>Bring your best thinking together.</h1>
-          <p style={{ color: "#bcb7c4", lineHeight: 1.7 }}>
-            One place to explore ideas, shape plans, and move meaningful work
-            forward.
+          <span className="eyebrow">Focused intelligence</span>
+          <h1>Your calm workspace for thinking and planning.</h1>
+          <p>
+            One secure place for Assistant conversations, Agent planning, Dev
+            Team briefs, and private research notes.
           </p>
+          <div className="auth-panel-list">
+            <div>
+              <CheckCircle2 size={15} style={{ color: "#ff6b2b" }} />
+              <span>Supabase SSR session security with PKCE</span>
+            </div>
+            <div>
+              <CheckCircle2 size={15} style={{ color: "#ff6b2b" }} />
+              <span>Per-user row-level isolation across all records</span>
+            </div>
+            <div>
+              <CheckCircle2 size={15} style={{ color: "#ff6b2b" }} />
+              <span>Export or delete your account anytime</span>
+            </div>
+          </div>
         </div>
-        <small>© 2026 Forge AI</small>
+
+        <small style={{ color: "#71717a", fontSize: 12 }}>
+          © 2026 Forge AI · Verified access only
+        </small>
       </aside>
+
       <main className="auth-main">
         <div className="auth-box">
-          <Link href="/" className="logo" style={{ marginBottom: 40 }}>
-            <span className="mark">✦</span>Forge AI
+          <Link href="/" className="logo" style={{ marginBottom: 28 }}>
+            <span className="mark mark-accent" aria-hidden="true">
+              F
+            </span>
+            Forge AI
           </Link>
+
           <h2>
             {mode === "register"
               ? "Create your account"
@@ -115,11 +150,14 @@ function AuthContent() {
                   ? "Reset your password"
                   : "Welcome back"}
           </h2>
-          <p className="muted">
+          <p className="muted" style={{ margin: "0 0 6px", fontSize: 13.5 }}>
             {mode === "forgot"
-              ? "Enter your email to request a recovery link."
-              : "Your workspace is ready when you are."}
+              ? "Enter your verified email to request a recovery link."
+              : mode === "reset"
+                ? "Use at least 8 characters for your new password."
+                : "Sign in to access your synced Forge AI workspace."}
           </p>
+
           {(mode === "login" || mode === "register") && (
             <>
               <Button
@@ -135,9 +173,11 @@ function AuthContent() {
               <div className="divider">or continue with email</div>
             </>
           )}
+
           <form
             key={mode}
             method="post"
+            style={{ marginTop: mode === "forgot" || mode === "reset" ? 20 : 0 }}
             onSubmit={(e) => {
               e.preventDefault();
               void submit(mode, new FormData(e.currentTarget));
@@ -156,6 +196,7 @@ function AuthContent() {
                 />
               </label>
             )}
+
             {mode !== "reset" && (
               <label>
                 Email address
@@ -169,6 +210,7 @@ function AuthContent() {
                 />
               </label>
             )}
+
             {mode !== "forgot" && (
               <label>
                 Password
@@ -191,80 +233,98 @@ function AuthContent() {
                     aria-label={
                       showPassword ? "Hide password" : "Show password"
                     }
-                    onClick={() => setShowPassword(!showPassword)}
+                    onClick={() => setShowPassword((v) => !v)}
                   >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </span>
               </label>
             )}
+
             {mode === "login" && (
               <button
                 type="button"
-                className="iconbtn"
+                className="btn-ghost"
                 style={{
                   justifySelf: "end",
-                  fontSize: 12,
-                  color: "var(--purple)",
+                  border: 0,
+                  background: "transparent",
+                  fontSize: 12.5,
+                  color: "var(--accent)",
+                  padding: 0,
                 }}
                 onClick={() => {
                   setMode("forgot");
                   setMessage("");
+                  setIsError(false);
                 }}
               >
                 Forgot password?
               </button>
             )}
-            <Button disabled={busy} type="submit">
-              {mode === "reset"
-                ? "Save password"
-                : mode === "register"
-                  ? "Create account"
-                  : mode === "forgot"
-                    ? "Send reset link"
-                    : "Sign in"}
-              <ArrowRight size={16} />
+
+            <Button disabled={busy} variant="accent" type="submit">
+              {busy && !oauthBusy
+                ? "Please wait…"
+                : mode === "reset"
+                  ? "Save password"
+                  : mode === "register"
+                    ? "Create account"
+                    : mode === "forgot"
+                      ? "Send reset link"
+                      : "Sign in"}
+              <ArrowRight size={15} />
             </Button>
           </form>
+
           {message && (
             <p
-              role="status"
-              className="auth-note"
-              style={{
-                background: "var(--soft)",
-                padding: 12,
-                borderRadius: 8,
-              }}
+              role={isError ? "alert" : "status"}
+              className={`auth-status ${isError ? "is-error" : ""}`}
             >
               {message}
             </p>
           )}
-          <p style={{ fontSize: 13, marginTop: 23 }}>
+
+          <p style={{ fontSize: 13, marginTop: 20 }} className="muted">
             {mode === "register"
               ? "Already have an account? "
               : mode === "forgot"
                 ? "Remember your password? "
                 : "New to Forge AI? "}
             <button
-              className="iconbtn"
-              style={{ color: "var(--purple)", padding: 0 }}
+              type="button"
+              style={{
+                border: 0,
+                background: "transparent",
+                color: "var(--accent)",
+                fontWeight: 500,
+                padding: 0,
+              }}
               onClick={() => {
                 setShowPassword(false);
                 setMode(mode === "login" ? "register" : "login");
                 setMessage("");
+                setIsError(false);
               }}
             >
               {mode === "login" ? "Create account" : "Sign in"}
             </button>
           </p>
-          <p className="auth-note">
-            Only use recovery and verification links you requested.
+
+          <p
+            className="auth-note"
+            style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 14 }}
+          >
+            <Lock size={12} aria-hidden="true" />
+            <span>Only use verification and recovery links you requested.</span>
           </p>
         </div>
       </main>
     </div>
   );
 }
+
 export default function AuthPage() {
   return (
     <Suspense>

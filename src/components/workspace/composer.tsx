@@ -1,5 +1,5 @@
 import { useRef, useEffect } from "react";
-import { Plus, X, ArrowUp, Square, Paperclip } from "lucide-react";
+import { Plus, X, ArrowUp, Square, Paperclip, Sparkles } from "lucide-react";
 import type { Chat } from "./use-conversations";
 import type { Mode } from "@/lib/workspace";
 
@@ -15,7 +15,7 @@ function Attachments({
     <div className="composer-attachments">
       {files.map((f, i) => (
         <span className="attachment" key={`${f.name}-${i}`}>
-          <Paperclip size={12} />
+          <Paperclip size={12} aria-hidden="true" />
           <span className="attachment-name">{f.name}</span>
           <button
             type="button"
@@ -23,7 +23,7 @@ function Attachments({
             aria-label={`Remove ${f.name}`}
             onClick={() => setFiles(files.filter((_, n) => n !== i))}
           >
-            <X size={12} />
+            <X size={11} />
           </button>
         </span>
       ))}
@@ -69,8 +69,8 @@ export function Composer({
           maxLength={12000}
           placeholder={
             view === "agent"
-              ? "Describe a task to plan…"
-              : "Ask anything"
+              ? "Describe a goal to break into steps and plan…"
+              : "Ask anything…"
           }
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -106,9 +106,17 @@ export function Composer({
               title="Attach TXT, MD, or CSV (max 64 KiB)"
               onClick={() => fileRef.current?.click()}
             >
-              <Plus size={18} />
+              <Plus size={16} />
             </button>
+            <span
+              className="composer-model-pill"
+              title="Model selection is managed server-side by the configured runtime"
+            >
+              <Sparkles size={11} style={{ color: "var(--accent)" }} aria-hidden="true" />
+              <span>{view === "agent" ? "Text-only Agent" : "Server Runtime"}</span>
+            </span>
           </div>
+
           {busy ? (
             <button
               type="button"
@@ -117,7 +125,7 @@ export function Composer({
               aria-label="Stop generation"
               title="Stop"
             >
-              <Square size={12} fill="currentColor" />
+              <Square size={11} fill="currentColor" />
             </button>
           ) : (
             <button
@@ -128,7 +136,7 @@ export function Composer({
               aria-label="Send message"
               title="Send"
             >
-              <ArrowUp size={16} strokeWidth={2.3} />
+              <ArrowUp size={15} strokeWidth={2.3} />
             </button>
           )}
         </div>
@@ -157,7 +165,7 @@ export function Composer({
           TXT, MD, CSV · 64 KiB max
         </span>
       </div>
-      <p className="muted" style={{ fontSize: 11, textAlign: "center", margin: "4px 0 0" }}>
+      <p className="composer-disclaimer">
         When Kado is connected, prompts and selected document excerpts are sent
         to Kado; responses may include disclosed sponsored offers.
       </p>

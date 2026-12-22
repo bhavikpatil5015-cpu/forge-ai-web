@@ -37,8 +37,13 @@ export function NavRail({
 
   return (
     <nav className="nav-rail" aria-label="Workspace navigation">
-      <Link href="/" className="rail-brand" title="Forge AI Home" aria-label="Forge AI Home">
-        ✦
+      <Link
+        href="/"
+        className="rail-brand"
+        title="Forge AI Home"
+        aria-label="Forge AI Home"
+      >
+        F
       </Link>
 
       <div className="rail-group">
@@ -54,7 +59,7 @@ export function NavRail({
               aria-label={label}
               aria-current={active ? "page" : undefined}
             >
-              <Icon size={17} strokeWidth={active ? 2 : 1.75} />
+              <Icon size={17} strokeWidth={active ? 2.1 : 1.75} />
             </button>
           );
         })}
@@ -67,6 +72,7 @@ export function NavRail({
           onClick={() => navigate("settings")}
           title="Settings"
           aria-label="Settings"
+          aria-current={view === "settings" ? "page" : undefined}
         >
           <Settings size={17} strokeWidth={1.75} />
         </button>
@@ -76,6 +82,7 @@ export function NavRail({
           onClick={() => navigate("profile")}
           title={name || "Profile"}
           aria-label="Profile"
+          aria-current={view === "profile" ? "page" : undefined}
         >
           {avatarUrl && !avatarFailed ? (
             // eslint-disable-next-line @next/next/no-img-element

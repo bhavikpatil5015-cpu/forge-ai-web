@@ -1,5 +1,25 @@
 import { useSignal } from "./realtime";
-import { useState, useEffect } from "react";
+import { useMemo, useState, useEffect } from "react";
+import Link from "next/link";
+import {
+  BrainCircuit,
+  Download,
+  Eye,
+  FileCode2,
+  FileSpreadsheet,
+  FileText,
+  FolderOpen,
+  Info,
+  LogOut,
+  Moon,
+  Search,
+  Shield,
+  Sliders,
+  Sparkles,
+  Sun,
+  Trash2,
+  User,
+} from "lucide-react";
 import { api } from "@/lib/cloud";
 import { Button } from "@/components/ui/button";
 import { History, Pages } from "./projects";
@@ -42,42 +62,97 @@ export function Account({
     }
   }
   return (
-    <div className="forge-panel">
-      {admin && (
-        <a className="btn" href="/admin">
-          Administration
-        </a>
-      )}
-      <Button onClick={() => action("logout")}>Sign out</Button>
-      {!signOutOnly && (
-        <Button variant="outline" onClick={() => action("delete")}>
-          Delete account
+    <div style={{ display: "grid", gap: 10, marginTop: 16 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {admin && (
+          <Button asChild variant="outline" size="sm">
+            <a href="/admin">Forge Console (Admin)</a>
+          </Button>
+        )}
+        <Button variant="outline" size="sm" onClick={() => void action("logout")}>
+          <LogOut size={14} />
+          Sign out
         </Button>
+        {!signOutOnly && (
+          <Button variant="danger" size="sm" onClick={() => void action("delete")}>
+            <Trash2 size={14} />
+            Delete account
+          </Button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" style={{ color: "var(--danger)", fontSize: 12.5, margin: 0 }}>
+          {error}
+        </p>
       )}
-      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
+
 type FileItem = { id: string; name: string; bytes: number };
+type Category =
+  | "account"
+  | "preferences"
+  | "intelligence"
+  | "workspace"
+  | "capabilities"
+  | "privacy"
+  | "about";
+
+const categories: { id: Category; label: string; icon: typeof User }[] = [
+  { id: "account", label: "Account", icon: User },
+  { id: "preferences", label: "Preferences", icon: Sliders },
+  { id: "intelligence", label: "Intelligence", icon: BrainCircuit },
+  { id: "workspace", label: "Workspace", icon: FolderOpen },
+  { id: "capabilities", label: "Capabilities", icon: Sparkles },
+  { id: "privacy", label: "Privacy & Security", icon: Shield },
+  { id: "about", label: "About", icon: Info },
+];
+
+function fileIcon(name: string) {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".csv")) return FileSpreadsheet;
+  if (lower.endsWith(".md")) return FileCode2;
+  return FileText;
+}
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  return `${(bytes / 1024).toFixed(1)} KiB`;
+}
+
 export function Settings({
   user,
   state,
   update,
   imported,
   importLegacy,
+  clear,
+  isAdmin = false,
+  email = "",
 }: {
   user: string;
   state: ForgeState;
   update: Update;
   imported: boolean;
   importLegacy: () => Promise<void>;
+  clear?: () => void;
+  isAdmin?: boolean;
+  email?: string;
 }) {
-  const [page, setPage] = useState(0),
-    [files, setFiles] = useState<FileItem[]>([]),
-    [preview, setPreview] = useState(""),
-    [error, setError] = useState("");
+  const [category, setCategory] = useState<Category>("preferences");
+  const [page, setPage] = useState(0);
+  const [files, setFiles] = useState<FileItem[]>([]);
+  const [fileQuery, setFileQuery] = useState("");
+  const [fileSort, setFileSort] = useState<"name" | "size">("name");
+  const [preview, setPreview] = useState<{ name: string; text: string } | null>(
+    null,
+  );
+  const [loadingFiles, setLoadingFiles] = useState(true);
+  const [error, setError] = useState("");
   const filesRevision = useSignal(user, "files");
-  const [usage, setUsage] = useState("");
+  const [usage, setUsage] = useState("Loading usage…");
+
   useEffect(() => {
     let live = true;
     Promise.all([
@@ -91,9 +166,10 @@ export function Settings({
         ]) => {
           if (live) {
             setFiles(list);
+            setLoadingFiles(false);
             setUsage(
               rows.length +
-                " most recent completed calls · " +
+                " recent completed calls · " +
                 rows.reduce(
                   (n, r) => n + (r.input_tokens ?? 0) + (r.output_tokens ?? 0),
                   0,
@@ -104,13 +180,26 @@ export function Settings({
         },
       )
       .catch(() => {
-        if (live) setError("Unable to load account records.");
+        if (live) {
+          setLoadingFiles(false);
+          setError("Unable to load account records.");
+        }
       });
     return () => {
       live = false;
     };
   }, [user, page, filesRevision]);
+
+  const visibleFiles = useMemo(() => {
+    const q = fileQuery.trim().toLowerCase();
+    const list = files.filter((f) => !q || f.name.toLowerCase().includes(q));
+    return [...list].sort((a, b) =>
+      fileSort === "size" ? b.bytes - a.bytes : a.name.localeCompare(b.name),
+    );
+  }, [files, fileQuery, fileSort]);
+
   async function exportData() {
+    setError("");
     try {
       const data = await api(user, "records?table=export");
       for (const file of data.attachments)
@@ -127,129 +216,536 @@ export function Settings({
       setError("Export failed. Please retry.");
     }
   }
+
   return (
-    <div className="forge-panel">
-      <div className="card task-panel">
-        <h3>Conversation preferences</h3>
-        <label>
-          Response language
-          <input
-            className="field"
-            maxLength={48}
-            value={state.language ?? "English"}
-            onChange={(e) => {
-              const language = e.target.value;
-              update((s) =>
-                s.language === state.language ? { ...s, language } : s,
-              );
-            }}
-          />
-        </label>
-        <label>
-          Instructions
-          <textarea
-            className="field"
-            maxLength={1200}
-            value={state.instructions ?? ""}
-            onChange={(e) => {
-              const instructions = e.target.value;
-              update((s) =>
-                s.instructions === state.instructions
-                  ? { ...s, instructions }
-                  : s,
-              );
-            }}
-          />
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={state.shareContext !== false}
-            onChange={(e) => {
-              const shareContext = e.target.checked;
-              update((s) => ({ ...s, shareContext }));
-            }}
-          />{" "}
-          Include recent chat history in AI requests
-        </label>
-        <p>{usage}</p>
-        <Button onClick={exportData}>Export my data</Button>{" "}
-        {!imported && (
-          <Button
-            variant="outline"
-            onClick={() => {
-              if (
-                window.confirm(
-                  "Only import browser data that belongs to you. Copy it to this signed-in account? Existing cloud records take priority.",
-                )
-              )
-                void importLegacy();
-            }}
+    <div className="settings-layout">
+      <nav className="settings-nav" aria-label="Settings categories">
+        {categories.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className={`settings-nav-btn ${category === id ? "active" : ""}`}
+            onClick={() => setCategory(id)}
+            aria-current={category === id ? "true" : undefined}
           >
-            Import local workspace
-          </Button>
+            <Icon size={15} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
+
+      <div className="settings-content">
+        {error && (
+          <p
+            role="alert"
+            className="auth-status is-error"
+            style={{ margin: 0 }}
+          >
+            {error}
+          </p>
+        )}
+
+        {category === "account" && (
+          <div className="card task-panel">
+            <h3>Account</h3>
+            <p className="muted">
+              Manage your profile identity and signed-in session.
+            </p>
+            <label style={{ display: "grid", gap: 6, fontSize: 13 }}>
+              <span>Display name</span>
+              <input
+                className="field"
+                aria-label="Display name"
+                maxLength={100}
+                value={state.name}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  update((s) => (s.name === state.name ? { ...s, name } : s));
+                }}
+              />
+            </label>
+            <div className="settings-row" style={{ marginTop: 12 }}>
+              <div className="settings-row-info">
+                <strong>Verified email</strong>
+                <span>{email || "Authenticated via Supabase"}</span>
+              </div>
+              <span className="pill pill-success">Verified</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Password recovery</strong>
+                <span>Reset your password from the sign-in screen.</span>
+              </div>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/auth?mode=reset">Update</Link>
+              </Button>
+            </div>
+            <Account user={user} admin={isAdmin} signOutOnly />
+          </div>
+        )}
+
+        {category === "preferences" && (
+          <div className="card task-panel">
+            <h3>Preferences</h3>
+            <p className="muted">
+              Customize appearance and how Forge AI responds.
+            </p>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Appearance</strong>
+                <span>Switch between dark obsidian and light surfaces.</span>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  update((s) => ({
+                    ...s,
+                    theme: state.theme === "dark" ? "light" : "dark",
+                  }))
+                }
+              >
+                {state.theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+                {state.theme === "dark" ? "Light mode" : "Dark mode"}
+              </Button>
+            </div>
+            <div className="settings-row" style={{ alignItems: "flex-start" }}>
+              <div className="settings-row-info" style={{ flex: 1 }}>
+                <strong>Response language</strong>
+                <span>Preferred language sent with each request.</span>
+              </div>
+              <input
+                className="field"
+                style={{ maxWidth: 220 }}
+                aria-label="Response language"
+                maxLength={48}
+                value={state.language ?? "English"}
+                onChange={(e) => {
+                  const language = e.target.value;
+                  update((s) =>
+                    s.language === state.language ? { ...s, language } : s,
+                  );
+                }}
+              />
+            </div>
+            <div style={{ paddingTop: 12 }}>
+              <label style={{ display: "grid", gap: 6, fontSize: 13 }}>
+                <strong>Response instructions</strong>
+                <textarea
+                  className="field"
+                  rows={3}
+                  maxLength={1200}
+                  placeholder="Optional guidance for tone, formatting, or level of detail."
+                  value={state.instructions ?? ""}
+                  onChange={(e) => {
+                    const instructions = e.target.value;
+                    update((s) =>
+                      s.instructions === state.instructions
+                        ? { ...s, instructions }
+                        : s,
+                    );
+                  }}
+                />
+              </label>
+            </div>
+            <div className="settings-row" style={{ marginTop: 12 }}>
+              <div className="settings-row-info">
+                <strong>Notifications</strong>
+                <span>Push and email alerts are not supported on web yet.</span>
+              </div>
+              <span className="pill">Unavailable</span>
+            </div>
+          </div>
+        )}
+
+        {category === "intelligence" && (
+          <div className="card task-panel">
+            <h3>Intelligence</h3>
+            <p className="muted">
+              Server-side inference configuration and context controls.
+            </p>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Models &amp; providers</strong>
+                <span>
+                  Managed strictly on the server (e.g. Kado Managed Free). API
+                  keys are never exposed to the browser.
+                </span>
+              </div>
+              <span className="pill pill-accent">Server-managed</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Recent usage</strong>
+                <span>{usage}</span>
+              </div>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Memory &amp; context sharing</strong>
+                <span>Include recent messages in the same thread on AI calls.</span>
+              </div>
+              <input
+                type="checkbox"
+                aria-label="Include recent chat history in AI requests"
+                checked={state.shareContext !== false}
+                onChange={(e) => {
+                  const shareContext = e.target.checked;
+                  update((s) => ({ ...s, shareContext }));
+                }}
+                style={{ width: 18, height: 18, accentColor: "var(--accent)" }}
+              />
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Agent configuration</strong>
+                <span>Bounded text planning only. No tool execution loops.</span>
+              </div>
+              <span className="pill">Text only</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Forge Cortex</strong>
+                <span>Long-term cross-project memory is not yet enabled on web.</span>
+              </div>
+              <span className="pill">Unavailable</span>
+            </div>
+          </div>
+        )}
+
+        {category === "workspace" && (
+          <>
+            <div className="card task-panel">
+              <h3>File Manager</h3>
+              <p className="muted">
+                Private UTF-8 TXT, MD, and CSV attachments (max 64 KiB each).
+                Folders and batch uploads are not supported yet.
+              </p>
+
+              <div className="file-toolbar">
+                <div style={{ position: "relative", flex: 1, minWidth: 180 }}>
+                  <Search
+                    size={14}
+                    style={{
+                      position: "absolute",
+                      left: 10,
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      color: "var(--muted)",
+                      pointerEvents: "none",
+                    }}
+                  />
+                  <input
+                    className="field"
+                    style={{ paddingLeft: 32 }}
+                    aria-label="Search private files"
+                    placeholder="Search files…"
+                    value={fileQuery}
+                    onChange={(e) => setFileQuery(e.target.value)}
+                  />
+                </div>
+                <select
+                  className="field"
+                  style={{ width: 130, flex: "none" }}
+                  aria-label="Sort files"
+                  value={fileSort}
+                  onChange={(e) =>
+                    setFileSort(e.target.value === "size" ? "size" : "name")
+                  }
+                >
+                  <option value="name">Sort: Name</option>
+                  <option value="size">Sort: Size</option>
+                </select>
+              </div>
+
+              {loadingFiles ? (
+                <p className="muted" style={{ fontSize: 13 }}>
+                  Loading files…
+                </p>
+              ) : visibleFiles.length === 0 ? (
+                <p className="muted" style={{ fontSize: 13 }}>
+                  {fileQuery
+                    ? "No matching files found."
+                    : "No private files uploaded yet. Attach files from the chat composer."}
+                </p>
+              ) : (
+                <div className="file-list">
+                  {visibleFiles.map((file) => {
+                    const Icon = fileIcon(file.name);
+                    return (
+                      <div className="file-row" key={file.id}>
+                        <div className="file-row-meta">
+                          <Icon
+                            size={15}
+                            style={{ color: "var(--accent)", flex: "none" }}
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <div className="file-row-name">{file.name}</div>
+                            <div className="file-row-size">
+                              {formatBytes(file.bytes)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="file-row-actions">
+                          <button
+                            type="button"
+                            className="iconbtn"
+                            title="Preview"
+                            aria-label={`Preview ${file.name}`}
+                            onClick={async () => {
+                              try {
+                                const res = await api(
+                                  user,
+                                  "files?id=" + file.id,
+                                );
+                                setPreview({ name: file.name, text: res.text });
+                              } catch {
+                                setError("Preview unavailable.");
+                              }
+                            }}
+                          >
+                            <Eye size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="iconbtn"
+                            title="Download"
+                            aria-label={`Download ${file.name}`}
+                            onClick={async () => {
+                              try {
+                                const response = await fetch(
+                                  "/api/files?download=1&id=" + file.id,
+                                  {
+                                    headers: { "x-forge-user": user },
+                                    cache: "no-store",
+                                  },
+                                );
+                                if (!response.ok) throw Error();
+                                const href = URL.createObjectURL(
+                                  await response.blob(),
+                                );
+                                const link = document.createElement("a");
+                                link.href = href;
+                                link.download = file.name;
+                                link.click();
+                                setTimeout(() => URL.revokeObjectURL(href), 1000);
+                              } catch {
+                                setError("Download failed. Please try again.");
+                              }
+                            }}
+                          >
+                            <Download size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="iconbtn"
+                            title="Delete"
+                            aria-label={`Delete ${file.name}`}
+                            onClick={async () => {
+                              if (
+                                window.confirm(
+                                  `Permanently delete "${file.name}"?`,
+                                )
+                              )
+                                try {
+                                  await api(user, "files", "DELETE", {
+                                    id: file.id,
+                                  });
+                                  setFiles((old) =>
+                                    old.filter((x) => x.id !== file.id),
+                                  );
+                                  setPreview((p) =>
+                                    p?.name === file.name ? null : p,
+                                  );
+                                } catch {
+                                  setError("Delete failed.");
+                                }
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div style={{ marginTop: 10 }}>
+                <Pages {...{ page, setPage, count: files.length }} />
+              </div>
+
+              {preview && (
+                <div style={{ marginTop: 14 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <strong style={{ fontSize: 12.5 }}>
+                      Preview: {preview.name}
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setPreview(null)}
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <pre>{preview.text}</pre>
+                </div>
+              )}
+            </div>
+
+            <div className="card task-panel">
+              <h3>Chat history &amp; sync</h3>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <strong>Cloud synchronization</strong>
+                  <span>Backed by Supabase with real-time invalidation signals.</span>
+                </div>
+                <span className="pill pill-success">Active</span>
+              </div>
+              {!imported && (
+                <div className="settings-row">
+                  <div className="settings-row-info">
+                    <strong>Import legacy browser workspace</strong>
+                    <span>Copy older localStorage records to this account.</span>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Only import browser data that belongs to you. Copy it to this signed-in account? Existing cloud records take priority.",
+                        )
+                      )
+                        void importLegacy();
+                    }}
+                  >
+                    Import
+                  </Button>
+                </div>
+              )}
+              {clear && (
+                <div className="settings-row">
+                  <div className="settings-row-info">
+                    <strong>Clear conversations &amp; tasks</strong>
+                    <span>Reset cloud conversations and Dev Team assignments.</span>
+                  </div>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Delete all conversations and reset task assignments?",
+                        )
+                      ) {
+                        clear();
+                      }
+                    }}
+                  >
+                    <Trash2 size={13} /> Clear
+                  </Button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {category === "capabilities" && (
+          <div className="card task-panel">
+            <h3>Capabilities</h3>
+            <p className="muted">
+              Current runtime permissions and template availability.
+            </p>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Tools &amp; connectors</strong>
+                <span>Web browsing, shell, and external APIs are disabled.</span>
+              </div>
+              <span className="pill">Unavailable</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Skills templates</strong>
+                <span>Reusable prompt templates are listed in the Skills view.</span>
+              </div>
+              <span className="pill pill-accent">Templates only</span>
+            </div>
+          </div>
+        )}
+
+        {category === "privacy" && (
+          <>
+            <div className="card task-panel">
+              <h3>Privacy &amp; Security</h3>
+              <p className="muted">
+                Export your records or permanently remove your account.
+              </p>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <strong>Export workspace data</strong>
+                  <span>Download conversations, projects, and file text as JSON.</span>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => void exportData()}>
+                  <Download size={14} /> Export JSON
+                </Button>
+              </div>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <strong>Active sessions</strong>
+                  <span>Multi-device session revocation UI is not available on web yet.</span>
+                </div>
+                <span className="pill">Unavailable</span>
+              </div>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <strong>Delete account</strong>
+                  <span>Permanently delete your account and all cloud records.</span>
+                </div>
+                <Account user={user} admin={false} />
+              </div>
+            </div>
+            <History user={user} />
+          </>
+        )}
+
+        {category === "about" && (
+          <div className="card task-panel">
+            <h3>About Forge AI Web</h3>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Version</strong>
+                <span>Web Workspace v0.1.0 (Next.js · Cloudflare Workers)</span>
+              </div>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Privacy &amp; Terms</strong>
+                <span>Review data handling and usage summary on the home page.</span>
+              </div>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/#legal">View summary</Link>
+              </Button>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Help &amp; feedback</strong>
+                <span>Check FAQ for runtime limits and account recovery details.</span>
+              </div>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/#faq">Open FAQ</Link>
+              </Button>
+            </div>
+          </div>
         )}
       </div>
-      <div className="card task-panel">
-        <h3>Private files</h3>
-        {files.map((file) => (
-          <div key={file.id}>
-            <button
-              className="iconbtn"
-              onClick={async () => {
-                try {
-                  setPreview((await api(user, "files?id=" + file.id)).text);
-                } catch {
-                  setError("Preview unavailable.");
-                }
-              }}
-            >
-              {file.name} · {file.bytes} bytes
-            </button>
-            <button
-              className="iconbtn"
-              onClick={async () => {
-                try {
-                  const response = await fetch(
-                    "/api/files?download=1&id=" + file.id,
-                    { headers: { "x-forge-user": user }, cache: "no-store" },
-                  );
-                  if (!response.ok) throw Error();
-                  const href = URL.createObjectURL(await response.blob());
-                  const link = document.createElement("a");
-                  link.href = href;
-                  link.download = file.name;
-                  link.click();
-                  setTimeout(() => URL.revokeObjectURL(href), 1000);
-                } catch {
-                  setError("Download failed. Please try again.");
-                }
-              }}
-            >
-              Download
-            </button>
-            <button
-              className="iconbtn"
-              onClick={async () => {
-                if (window.confirm("Delete this private file?"))
-                  try {
-                    await api(user, "files", "DELETE", { id: file.id });
-                    setFiles((old) => old.filter((x) => x.id !== file.id));
-                    setPreview("");
-                  } catch {
-                    setError("Delete failed.");
-                  }
-              }}
-            >
-              Delete
-            </button>
-          </div>
-        ))}
-        <Pages {...{ page, setPage, count: files.length }} />
-        {preview && <pre>{preview}</pre>}
-      </div>
-      {error && <p role="alert">{error}</p>}
-      <History user={user} />
     </div>
   );
 }

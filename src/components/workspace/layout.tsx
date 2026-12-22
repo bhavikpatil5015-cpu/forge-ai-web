@@ -132,7 +132,9 @@ export function Workspace({
     (view === "agent" || view === "assistant") && current?.title
       ? current.title
       : view === "assistant" || view === "agent"
-        ? "New chat"
+        ? view === "agent"
+          ? "New agent task"
+          : "New chat"
         : names[view];
 
   return (
@@ -154,17 +156,24 @@ export function Workspace({
           currentId={current?.id ?? null}
         />
       </div>
+
       <div className="app-main">
         <header className="app-top">
           <div className="app-top-left">
             <button
+              type="button"
               className="iconbtn mobile-menu"
               aria-label="Open menu"
               onClick={() => setMobile(true)}
             >
-              <Menu size={19} />
+              <Menu size={18} />
             </button>
             <strong className="app-top-title">{title}</strong>
+            {(view === "assistant" || view === "agent") && (
+              <span className="pill" style={{ fontSize: 10.5 }}>
+                {view === "agent" ? "Agent" : "Assistant"}
+              </span>
+            )}
           </div>
           <div className="app-top-right">
             {syncState === "error" ? (
@@ -174,19 +183,23 @@ export function Workspace({
                 onClick={retry}
                 title={syncError || "Retry cloud sync"}
               >
-                <RefreshCw size={12} />
+                <RefreshCw size={11} />
                 <span>Sync paused</span>
               </button>
             ) : (
-              <span className="sync-pill">
-                {syncState === "saving"
-                  ? "Saving…"
-                  : syncState === "loading"
-                    ? "Connecting…"
-                    : "Synced"}
+              <span className={`sync-pill ${syncState}`}>
+                <span className="sync-dot" aria-hidden="true" />
+                <span>
+                  {syncState === "saving"
+                    ? "Saving…"
+                    : syncState === "loading"
+                      ? "Connecting…"
+                      : "Synced"}
+                </span>
               </span>
             )}
             <button
+              type="button"
               className="iconbtn"
               aria-label="Toggle theme"
               title="Toggle theme"
@@ -200,6 +213,7 @@ export function Workspace({
               {state.theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
             </button>
             <button
+              type="button"
               className={`iconbtn ${panelOpen ? "active-icon" : ""}`}
               aria-label="Toggle activity panel"
               aria-expanded={panelOpen}
@@ -218,7 +232,7 @@ export function Workspace({
               reconnected.
             </span>
             <button type="button" className="sync-retry-btn" onClick={retry}>
-              <RefreshCw size={12} />
+              <RefreshCw size={11} />
               Retry
             </button>
           </div>

@@ -20,6 +20,14 @@ type RecordItem = {
 };
 type Run = { id: string; kind: string; created_at: string; status: string };
 type Step = { task_id: string; step: number; label: string; result: string };
+
+function statusPill(status: string) {
+  if (status === "done") return "pill pill-success";
+  if (status === "failed") return "pill pill-danger";
+  if (status === "cancelled") return "pill pill-warning";
+  return "pill pill-accent";
+}
+
 export function History({
   user,
   refresh = 0,
@@ -28,10 +36,11 @@ export function History({
   refresh?: number;
 }) {
   const runsRevision = useSignal(user, "runs");
-  const [items, setItems] = useState<Run[]>([]),
-    [events, setEvents] = useState<Step[]>([]),
-    [page, setPage] = useState(0),
-    [error, setError] = useState("");
+  const [items, setItems] = useState<Run[]>([]);
+  const [events, setEvents] = useState<Step[]>([]);
+  const [page, setPage] = useState(0);
+  const [error, setError] = useState("");
+
   useEffect(() => {
     let live = true;
     api(user, "records?table=history&page=" + page)
@@ -48,52 +57,87 @@ export function History({
       live = false;
     };
   }, [user, page, refresh, runsRevision]);
+
   return (
     <details className="card task-panel">
-      <summary>Execution history</summary>
-      {error}
-      <Button
-        variant="outline"
-        onClick={async () => {
-          if (
-            window.confirm(
-              "Erase generated execution reports? Usage counts and run statuses will remain.",
+      <summary>Execution history ({items.length})</summary>
+      {error && (
+        <p role="alert" style={{ color: "var(--danger)", fontSize: 12.5 }}>
+          {error}
+        </p>
+      )}
+      <div style={{ margin: "10px 0" }}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={async () => {
+            if (
+              window.confirm(
+                "Erase generated execution reports? Usage counts and run statuses will remain.",
+              )
             )
-          )
-            try {
-              await api(user, "records?table=history", "DELETE", {
-                confirm: "delete execution content",
-              });
-              setEvents([]);
-            } catch {
-              setError("Cannot erase reports.");
-            }
-        }}
-      >
-        Erase reports
-      </Button>
-      {items.map((item) => (
-        <details key={item.id}>
-          <summary>
-            {item.kind} · {item.status} ·{" "}
-            {new Date(item.created_at).toLocaleString()}
-          </summary>
-          {events
-            .filter((event) => event.task_id === item.id)
-            .sort((a, b) => a.step - b.step)
-            .map((event) => (
-              <div key={event.step}>
-                <strong>{event.label}</strong>
-                <pre>{event.result}</pre>
-              </div>
-            ))}
-        </details>
-      ))}
-      {!items.length && <p>No executions on this page.</p>}
-      <Pages {...{ page, setPage, count: items.length }} />
+              try {
+                await api(user, "records?table=history", "DELETE", {
+                  confirm: "delete execution content",
+                });
+                setEvents([]);
+              } catch {
+                setError("Cannot erase reports.");
+              }
+          }}
+        >
+          Erase reports
+        </Button>
+      </div>
+      <div style={{ display: "grid", gap: 6 }}>
+        {items.map((item) => (
+          <details
+            key={item.id}
+            style={{
+              border: "1px solid var(--line)",
+              borderRadius: "var(--r-md)",
+              padding: "6px 12px",
+              background: "var(--bg)",
+            }}
+          >
+            <summary
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <span className={statusPill(item.status)}>{item.status}</span>
+              <span style={{ fontWeight: 500 }}>{item.kind}</span>
+              <span className="muted" style={{ fontSize: 12 }}>
+                {new Date(item.created_at).toLocaleString()}
+              </span>
+            </summary>
+            {events
+              .filter((event) => event.task_id === item.id)
+              .sort((a, b) => a.step - b.step)
+              .map((event) => (
+                <div key={event.step} style={{ marginTop: 8 }}>
+                  <strong style={{ fontSize: 12.5 }}>{event.label}</strong>
+                  <pre>{event.result}</pre>
+                </div>
+              ))}
+          </details>
+        ))}
+        {!items.length && (
+          <p className="muted" style={{ fontSize: 13 }}>
+            No executions on this page.
+          </p>
+        )}
+      </div>
+      <div style={{ marginTop: 10 }}>
+        <Pages {...{ page, setPage, count: items.length }} />
+      </div>
     </details>
   );
 }
+
 export function Pages({
   page,
   setPage,
@@ -104,16 +148,27 @@ export function Pages({
   count: number;
 }) {
   return page || count === 49 ? (
-    <div>
-      <Button disabled={!page} onClick={() => setPage(page - 1)}>
+    <div style={{ display: "flex", gap: 8 }}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!page}
+        onClick={() => setPage(page - 1)}
+      >
         Previous
-      </Button>{" "}
-      <Button disabled={count !== 49} onClick={() => setPage(page + 1)}>
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={count !== 49}
+        onClick={() => setPage(page + 1)}
+      >
         Next
       </Button>
     </div>
   ) : null;
 }
+
 export function Projects({
   user,
   view,
@@ -130,13 +185,14 @@ export function Projects({
       : view === "lab"
         ? "research_projects"
         : "automation_workflows";
-  const [items, setItems] = useState<RecordItem[]>([]),
-    [page, setPage] = useState(0),
-    [refresh, setRefresh] = useState(0);
-  const [error, setError] = useState(""),
-    [progress, setProgress] = useState<Progress>(),
-    [active, setActive] = useState("");
+  const [items, setItems] = useState<RecordItem[]>([]);
+  const [page, setPage] = useState(0);
+  const [refresh, setRefresh] = useState(0);
+  const [error, setError] = useState("");
+  const [progress, setProgress] = useState<Progress>();
+  const [active, setActive] = useState("");
   const controller = useRef<AbortController | null>(null);
+
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     let live = true;
@@ -151,6 +207,7 @@ export function Projects({
       live = false;
     };
   }, [user, table, page, refresh, projectRevision]);
+
   async function save(form: HTMLFormElement) {
     const { title, note, experiment, result, brief, steps } =
       Object.fromEntries(new FormData(form));
@@ -180,6 +237,7 @@ export function Projects({
       setError((err as Error).message);
     }
   }
+
   async function run(item: RecordItem) {
     if (
       controller.current ||
@@ -218,6 +276,7 @@ export function Projects({
       setRefresh((r) => r + 1);
     }
   }
+
   return (
     <div className="forge-panel">
       <form
@@ -229,15 +288,15 @@ export function Projects({
       >
         <h3>
           {view === "team"
-            ? "Development brief"
+            ? "New development brief"
             : view === "lab"
-              ? "Research project"
-              : "Sequential workflow"}
+              ? "New research entry"
+              : "New sequential workflow"}
         </h3>
         <input
           className="field"
           name="title"
-          placeholder="Project title"
+          placeholder="Title"
           aria-label="Project title"
           maxLength={160}
           required
@@ -266,7 +325,7 @@ export function Projects({
             className="field"
             name="brief"
             required
-            placeholder="Describe the deliverable. Current role assignments will be included."
+            placeholder="Describe the deliverable. Current role assignments will be attached."
           />
         ) : (
           <textarea
@@ -276,55 +335,114 @@ export function Projects({
             placeholder="One text-only task per line, up to five steps"
           />
         )}
-        <Button type="submit">
-          Save {view === "operations" ? "workflow" : "project"}
+        <Button type="submit" size="sm" variant="accent">
+          Save {view === "operations" ? "workflow" : "entry"}
         </Button>
       </form>
-      {error && <p role="alert">{error}</p>}
+
+      {error && (
+        <p role="alert" className="auth-status is-error" style={{ margin: 0 }}>
+          {error}
+        </p>
+      )}
+
       {progress && (
         <div className="card task-panel">
-          <strong role="status">{progress.stage}</strong>
-          {active && (
-            <Button onClick={() => controller.current?.abort()}>Stop</Button>
-          )}
-          <pre>{progress.content}</pre>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <strong role="status" style={{ fontSize: 13.5 }}>
+              {progress.stage}
+            </strong>
+            {active && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => controller.current?.abort()}
+              >
+                Stop
+              </Button>
+            )}
+          </div>
+          {progress.content && <pre>{progress.content}</pre>}
         </div>
       )}
+
       {items.map((item) => (
         <article className="card task-panel" key={item.id}>
-          <h3>{item.title}</h3>
-          <small>{new Date(item.created_at).toLocaleString()}</small>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              gap: 10,
+              marginBottom: 8,
+            }}
+          >
+            <div>
+              <h3 style={{ margin: 0 }}>{item.title}</h3>
+              <small className="muted">
+                {new Date(item.created_at).toLocaleString()}
+              </small>
+            </div>
+            <div style={{ display: "flex", gap: 6, flex: "none" }}>
+              {view !== "lab" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!!active}
+                  onClick={() => void run(item)}
+                >
+                  Review &amp; run
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={!!active}
+                onClick={async () => {
+                  if (window.confirm("Delete this record?"))
+                    try {
+                      await api(user, "records", "DELETE", {
+                        table,
+                        key: item.id,
+                      });
+                      setRefresh((r) => r + 1);
+                    } catch {
+                      setError("Delete failed.");
+                    }
+                }}
+              >
+                Delete
+              </Button>
+            </div>
+          </div>
           {Object.entries(item.body).map(
             ([label, value]) =>
               value && (
-                <div key={label}>
-                  <strong>{label}</strong>
+                <div key={label} style={{ marginTop: 8 }}>
+                  <strong
+                    style={{
+                      fontSize: 11.5,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.04em",
+                      color: "var(--muted)",
+                    }}
+                  >
+                    {label}
+                  </strong>
                   <pre>{Array.isArray(value) ? value.join("\n") : value}</pre>
                 </div>
               ),
           )}
-          {view !== "lab" && (
-            <Button disabled={!!active} onClick={() => run(item)}>
-              Review and run
-            </Button>
-          )}{" "}
-          <Button
-            variant="outline"
-            disabled={!!active}
-            onClick={async () => {
-              if (window.confirm("Delete this record?"))
-                try {
-                  await api(user, "records", "DELETE", { table, key: item.id });
-                  setRefresh((r) => r + 1);
-                } catch {
-                  setError("Delete failed.");
-                }
-            }}
-          >
-            Delete
-          </Button>
         </article>
       ))}
+
       <Pages {...{ page, setPage, count: items.length }} />
       {view !== "lab" && <History user={user} refresh={refresh} />}
     </div>

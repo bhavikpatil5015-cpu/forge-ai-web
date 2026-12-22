@@ -86,6 +86,10 @@ export const Sidebar = memo(function Sidebar({
       );
   }
 
+  function confirmDelete(id: string, title: string) {
+    if (window.confirm(`Delete "${title}"?`)) remove(id);
+  }
+
   function pin(id: string) {
     update((s) => togglePin(s, id));
   }
@@ -114,20 +118,24 @@ export const Sidebar = memo(function Sidebar({
   const recents = filtered.filter((c) => !c.pinned && !c.project);
 
   function renderRow(c: Conversation) {
+    const active = currentId === c.id;
     return (
-      <div className="thread-row" key={c.id}>
+      <div
+        className={`thread-row ${active ? "is-active" : ""}`}
+        key={c.id}
+      >
         <button
-          className={`thread-item ${currentId === c.id ? "active" : ""}`}
+          type="button"
+          className={`thread-item ${active ? "active" : ""}`}
           onClick={() => choose(c)}
           title={c.title}
         >
-          {currentId === c.id && (
-            <span className="thread-dot" aria-hidden="true" />
-          )}
+          {active && <span className="thread-dot" aria-hidden="true" />}
           <span className="thread-title">{c.title}</span>
         </button>
         <div className="thread-actions">
           <button
+            type="button"
             className={`iconbtn thread-action-btn ${c.pinned ? "pinned" : ""}`}
             aria-label={c.pinned ? `Unpin ${c.title}` : `Pin ${c.title}`}
             title={c.pinned ? "Unpin" : "Pin"}
@@ -136,6 +144,7 @@ export const Sidebar = memo(function Sidebar({
             <Pin size={12} />
           </button>
           <button
+            type="button"
             className="iconbtn thread-action-btn"
             aria-label={`Rename ${c.title}`}
             title="Rename"
@@ -144,10 +153,11 @@ export const Sidebar = memo(function Sidebar({
             <MoreHorizontal size={13} />
           </button>
           <button
+            type="button"
             className="iconbtn thread-action-btn"
             aria-label={`Delete ${c.title}`}
             title="Delete"
-            onClick={() => remove(c.id)}
+            onClick={() => confirmDelete(c.id, c.title)}
           >
             <Trash2 size={12} />
           </button>
@@ -159,6 +169,7 @@ export const Sidebar = memo(function Sidebar({
   return (
     <aside
       className={`sidebar ${collapsed ? "collapsed" : ""} ${mobile ? "mobile-open" : ""}`}
+      aria-label="Conversation history"
     >
       <div className="side-head">
         {!collapsed && (
@@ -200,10 +211,11 @@ export const Sidebar = memo(function Sidebar({
             </>
           )}
           <button
+            type="button"
             className="iconbtn side-mini-btn"
             aria-label="Toggle sidebar"
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => setCollapsed((v) => !v)}
           >
             {collapsed ? (
               <PanelLeftOpen size={15} />
@@ -218,13 +230,14 @@ export const Sidebar = memo(function Sidebar({
         <>
           <div className="side-primary-nav">
             <button
+              type="button"
               aria-label="New chat"
               className={`side-link ${!currentId && (view === "assistant" || view === "agent") ? "active-soft" : ""}`}
               onClick={() => navigate(mode, true)}
               title="New chat"
             >
-              <SquarePen size={15} />
-              <span>New chat</span>
+              <SquarePen size={14} />
+              <span>New {mode === "agent" ? "agent task" : "chat"}</span>
             </button>
           </div>
 
@@ -282,9 +295,9 @@ export const Sidebar = memo(function Sidebar({
                         aria-expanded={isOpen}
                       >
                         {isOpen ? (
-                          <FolderOpen size={14} className="thread-folder-icon" />
+                          <FolderOpen size={13} className="thread-folder-icon" />
                         ) : (
-                          <Folder size={14} className="thread-folder-icon" />
+                          <Folder size={13} className="thread-folder-icon" />
                         )}
                         <span>{project}</span>
                         <span className="thread-group-count">
@@ -311,7 +324,7 @@ export const Sidebar = memo(function Sidebar({
                   <p className="thread-empty">
                     {normalizedQuery || filterMode !== "all"
                       ? "No matching conversations"
-                      : "Your conversations will appear here."}
+                      : "Conversations appear here."}
                   </p>
                 )}
               </div>

@@ -1,4 +1,4 @@
-import { ArrowUp, Bot, Sparkles } from "lucide-react";
+import { ArrowUpRight, Bot, Sparkles } from "lucide-react";
 import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
 import { Composer } from "./composer";
@@ -18,6 +18,20 @@ export function AgentWorkspace(props: Props) {
   return <ChatWorkspace {...props} view="agent" />;
 }
 
+const assistantPrompts = [
+  "Write a clear project proposal",
+  "Explain a complex concept simply",
+  "Compare two architecture approaches",
+  "Review my draft for clarity",
+];
+
+const agentPrompts = [
+  "Plan a product beta launch",
+  "Break down a software feature",
+  "Outline a research workflow",
+  "Create a quarterly roadmap",
+];
+
 function ChatWorkspace({
   view,
   current,
@@ -25,42 +39,34 @@ function ChatWorkspace({
   onModeChange,
 }: { view: Mode } & Props) {
   const { handleSend, busy, regenerate, flash } = chat;
+  const isAgent = view === "agent";
+
   return (
     <div className="chat-shell">
       <div className="chat-feed">
         {!current?.messages.length ? (
           <div className="empty-chat">
             <span className="empty-mark" aria-hidden="true">
-              {view === "agent" ? <Bot size={26} /> : <Sparkles size={26} />}
+              {isAgent ? <Bot size={21} /> : <Sparkles size={21} />}
             </span>
             <h1>
-              {view === "agent" ? "Let’s build" : "How can I help?"}
+              {isAgent ? "Agent planning mode" : "How can I help today?"}
             </h1>
-            <button
-              type="button"
-              className="empty-mode-pill"
-              onClick={() =>
-                onModeChange(view === "agent" ? "assistant" : "agent")
-              }
-              title="Switch mode"
-            >
-              {view === "agent" ? "Agent mode" : "Assistant mode"}
-            </button>
+            <p className="empty-sub">
+              {isAgent
+                ? "Decompose goals into ordered text steps, deliverables, and open human actions. No external tools are executed."
+                : "Start a focused conversation with Markdown, tables, code blocks, and optional text attachments."}
+            </p>
+            {isAgent && (
+              <div className="agent-plan-preview" aria-label="Agent stages">
+                <span className="pill">1. Goal</span>
+                <span className="pill">2. Steps</span>
+                <span className="pill">3. Deliverable</span>
+                <span className="pill pill-accent">Text only</span>
+              </div>
+            )}
             <div className="prompts">
-              {(view === "agent"
-                ? [
-                    "Plan a product launch",
-                    "Break down a software project",
-                    "Outline a research workflow",
-                    "Create a project roadmap",
-                  ]
-                : [
-                    "Write a clear project proposal",
-                    "Explain a complex concept simply",
-                    "Brainstorm product ideas",
-                    "Review my approach to a problem",
-                  ]
-              ).map((p) => (
+              {(isAgent ? agentPrompts : assistantPrompts).map((p) => (
                 <button
                   type="button"
                   className="prompt"
@@ -68,7 +74,7 @@ function ChatWorkspace({
                   onClick={() => handleSend(p)}
                 >
                   <span>{p}</span>
-                  <ArrowUp size={13} className="prompt-arrow" />
+                  <ArrowUpRight size={14} className="prompt-arrow" />
                 </button>
               ))}
             </div>
@@ -83,15 +89,30 @@ function ChatWorkspace({
             retry={chat.retry}
           />
         )}
+
         {busy && (
-          <div className="message assistant">
-            <span className="avatar">✦</span>
-            <div className="message-card">
-              <span className="muted" role="status">
-                {chat.progress?.stage ?? "Starting…"}
-              </span>
+          <div className="stream-card">
+            <span className="assistant-avatar" aria-hidden="true">
+              F
+            </span>
+            <div className="assistant-body">
+              <div className="thinking-row" role="status">
+                <span className="thinking-dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span>{chat.progress?.stage ?? "Starting…"}</span>
+              </div>
               {chat.progress?.content && (
-                <div style={{ whiteSpace: "pre-wrap", marginTop: 6 }}>
+                <div
+                  style={{
+                    whiteSpace: "pre-wrap",
+                    marginTop: 8,
+                    fontSize: 14,
+                    lineHeight: 1.6,
+                  }}
+                >
                   {chat.progress.content}
                 </div>
               )}
@@ -99,6 +120,7 @@ function ChatWorkspace({
           </div>
         )}
       </div>
+
       <Composer view={view} chat={chat} onModeChange={onModeChange} />
     </div>
   );

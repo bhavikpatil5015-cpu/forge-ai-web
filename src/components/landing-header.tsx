@@ -1,6 +1,75 @@
 "use client";
-import {useState} from "react";
+import { useState } from "react";
 import Link from "next/link";
-import {ArrowRight,Menu,X} from "lucide-react";
-import {Button} from "@/components/ui/button";
-export function LandingHeader(){const [open,setOpen]=useState(false);return <header className="container landing-nav"><Link href="/" className="logo" onClick={()=>setOpen(false)}><span className="mark">✦</span>Forge AI</Link><nav className="nav-links" aria-label="Main navigation"><a href="#features">Features</a><a href="#product">Product</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><Link href="/auth">Sign in</Link><Button asChild size="sm"><Link href="/auth?mode=register">Get started <ArrowRight size={15}/></Link></Button></nav><button className="iconbtn landing-menu-button" aria-label={open?"Close navigation":"Open navigation"} aria-expanded={open} onClick={()=>setOpen(!open)}>{open?<X size={22}/>:<Menu size={22}/>}</button>{open&&<nav className="landing-mobile-nav" aria-label="Mobile navigation"><a href="#features" onClick={()=>setOpen(false)}>Features</a><a href="#product" onClick={()=>setOpen(false)}>Product</a><a href="#pricing" onClick={()=>setOpen(false)}>Pricing</a><a href="#faq" onClick={()=>setOpen(false)}>FAQ</a><Link href="/auth" onClick={()=>setOpen(false)}>Sign in</Link><Button asChild><Link href="/auth?mode=register" onClick={()=>setOpen(false)}>Get started <ArrowRight size={16}/></Link></Button></nav>}</header>}
+import { ArrowRight, Menu, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+export function LandingHeader() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <header className="landing-header">
+      <div className="container landing-nav">
+        <Link href="/" className="logo" onClick={() => setOpen(false)}>
+          <span className="mark mark-accent" aria-hidden="true">
+            F
+          </span>
+          Forge AI
+        </Link>
+
+        <nav className="nav-links" aria-label="Main navigation">
+          <a href="#features">Capabilities</a>
+          <a href="#modes">Assistant &amp; Agent</a>
+          <a href="#cortex">Cortex</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+
+        <div className="nav-actions">
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/auth">Sign in</Link>
+          </Button>
+          <Button asChild size="sm">
+            <Link href="/workspace">
+              Launch workspace <ArrowRight size={14} />
+            </Link>
+          </Button>
+        </div>
+
+        <button
+          type="button"
+          className="iconbtn landing-menu-button"
+          aria-label={open ? "Close navigation" : "Open navigation"}
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? <X size={20} /> : <Menu size={20} />}
+        </button>
+      </div>
+
+      {open && (
+        <nav className="landing-mobile-nav" aria-label="Mobile navigation">
+          <a href="#features" onClick={() => setOpen(false)}>
+            Capabilities
+          </a>
+          <a href="#modes" onClick={() => setOpen(false)}>
+            Assistant &amp; Agent
+          </a>
+          <a href="#cortex" onClick={() => setOpen(false)}>
+            Cortex
+          </a>
+          <a href="#faq" onClick={() => setOpen(false)}>
+            FAQ
+          </a>
+          <Link href="/auth" onClick={() => setOpen(false)}>
+            Sign in
+          </Link>
+          <Button asChild size="sm">
+            <Link href="/workspace" onClick={() => setOpen(false)}>
+              Launch workspace <ArrowRight size={14} />
+            </Link>
+          </Button>
+        </nav>
+      )}
+    </header>
+  );
+}

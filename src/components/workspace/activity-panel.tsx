@@ -39,7 +39,7 @@ export function ActivityPanel({
   onRetrySync: () => void;
 }) {
   const [toolsOpen, setToolsOpen] = useState(true);
-  const [planOpen, setPlanOpen] = useState(mode === "agent");
+  const [planOpen, setPlanOpen] = useState(true);
   const [filesOpen, setFilesOpen] = useState(true);
   if (!open) return null;
 
@@ -51,21 +51,22 @@ export function ActivityPanel({
     <aside className="activity-panel" aria-label="Activity panel">
       <div className="activity-head">
         <span className="activity-title">
-          <Activity size={15} />
+          <Activity size={14} style={{ color: "var(--accent)" }} />
           Activity
         </span>
         <button
+          type="button"
           className="iconbtn"
           aria-label="Close activity panel"
           onClick={onClose}
         >
-          <X size={16} />
+          <X size={15} />
         </button>
       </div>
 
       <div className="activity-body">
         <section className="activity-section">
-          <div className="activity-label">Sync status</div>
+          <div className="activity-label">Connection</div>
           <div className={`sync-card sync-${syncState}`}>
             <div className="sync-card-row">
               {syncState === "synced" ? (
@@ -81,16 +82,17 @@ export function ActivityPanel({
                   : syncState === "saving"
                     ? "Saving changes…"
                     : syncState === "loading"
-                      ? "Connecting to cloud…"
-                      : "Cloud sync paused"}
+                      ? "Connecting…"
+                      : "Sync paused"}
               </span>
               {syncState === "error" && (
                 <button
                   type="button"
                   className="sync-retry-btn"
+                  style={{ marginLeft: "auto" }}
                   onClick={onRetrySync}
                 >
-                  <RefreshCw size={12} />
+                  <RefreshCw size={11} />
                   Retry
                 </button>
               )}
@@ -105,11 +107,11 @@ export function ActivityPanel({
           <button
             type="button"
             className="activity-collapse"
-            onClick={() => setPlanOpen(!planOpen)}
+            onClick={() => setPlanOpen((v) => !v)}
             aria-expanded={planOpen}
           >
             {planOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <span>{mode === "agent" ? "Task plan" : "Session overview"}</span>
+            <span>{mode === "agent" ? "Task timeline" : "Thread info"}</span>
           </button>
           {planOpen && (
             <div className="activity-content">
@@ -119,7 +121,7 @@ export function ActivityPanel({
                   <div>
                     <strong>{progress?.stage ?? "Working…"}</strong>
                     <p className="activity-note">
-                      Waiting on configured AI runtime.
+                      Waiting on configured server runtime.
                     </p>
                   </div>
                 </div>
@@ -141,14 +143,14 @@ export function ActivityPanel({
                   </div>
                 ) : (
                   <p className="activity-note">
-                    Submit a task to inspect its plan and progress.
+                    No tasks added yet. Add tasks in Dev Team.
                   </p>
                 )
               ) : (
                 <p className="activity-note">
                   {current
                     ? `${current.messages.length} message${current.messages.length === 1 ? "" : "s"} in this thread.`
-                    : "Start a conversation to view activity."}
+                    : "Start a conversation to view details."}
                 </p>
               )}
             </div>
@@ -159,17 +161,18 @@ export function ActivityPanel({
           <button
             type="button"
             className="activity-collapse"
-            onClick={() => setToolsOpen(!toolsOpen)}
+            onClick={() => setToolsOpen((v) => !v)}
             aria-expanded={toolsOpen}
           >
             {toolsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <span>Tool activity</span>
+            <span>Tools &amp; execution</span>
           </button>
           {toolsOpen && (
             <div className="activity-content">
-              <p className="activity-note">
-                No execution backend connected. Agent tool runs stay disabled
-                until an approved runtime is configured.
+              <span className="pill">Unavailable</span>
+              <p className="activity-note" style={{ marginTop: 6 }}>
+                No external execution backend is connected. Tool execution
+                remains disabled until an approved runtime is configured.
               </p>
             </div>
           )}
@@ -179,7 +182,7 @@ export function ActivityPanel({
           <button
             type="button"
             className="activity-collapse"
-            onClick={() => setFilesOpen(!filesOpen)}
+            onClick={() => setFilesOpen((v) => !v)}
             aria-expanded={filesOpen}
           >
             {filesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -191,13 +194,13 @@ export function ActivityPanel({
                 <div className="activity-files">
                   {uniqueAttachments.map((name) => (
                     <div className="activity-file" key={name}>
-                      <Paperclip size={13} />
+                      <Paperclip size={12} aria-hidden="true" />
                       <span>{name}</span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="activity-note">No files attached yet.</p>
+                <p className="activity-note">No attachments in this thread.</p>
               )}
             </div>
           )}

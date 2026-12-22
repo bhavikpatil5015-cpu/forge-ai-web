@@ -1,8 +1,14 @@
-import { memo, useRef, useEffect } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { memo, useRef, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Paperclip, Copy, RefreshCw, Pencil, RotateCcw } from "lucide-react";
+import {
+  Paperclip,
+  Copy,
+  Check,
+  RefreshCw,
+  Pencil,
+  RotateCcw,
+} from "lucide-react";
 import { copyResponse, type Message } from "@/lib/workspace";
 import type { Chat } from "./use-conversations";
 
@@ -15,6 +21,57 @@ function formatTime(ts: number) {
   } catch {
     return "";
   }
+}
+
+function CodeBlock({ children }: { children?: React.ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const preRef = useRef<HTMLPreElement>(null);
+
+  let language = "code";
+  if (
+    children &&
+    typeof children === "object" &&
+    "props" in children &&
+    children.props &&
+    typeof children.props === "object" &&
+    "className" in children.props &&
+    typeof children.props.className === "string"
+  ) {
+    const match = /language-([\w+-]+)/.exec(children.props.className);
+    if (match) language = match[1];
+  }
+
+  async function handleCopy() {
+    const text = preRef.current?.textContent ?? "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="code-shell">
+      <div className="code-header">
+        <span>{language}</span>
+        <button
+          type="button"
+          className="code-copy-btn"
+          onClick={() => void handleCopy()}
+          aria-label="Copy code"
+        >
+          {copied ? <Check size={12} /> : <Copy size={12} />}
+          <span>{copied ? "Copied" : "Copy"}</span>
+        </button>
+      </div>
+      <pre ref={preRef} className="code-block">
+        {children}
+      </pre>
+    </div>
+  );
 }
 
 const Markdown = memo(function Markdown({ content }: { content: string }) {
@@ -32,7 +89,7 @@ const Markdown = memo(function Markdown({ content }: { content: string }) {
             {children}
           </a>
         ),
-        pre: ({ children }) => <pre className="code-block">{children}</pre>,
+        pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
       }}
       remarkPlugins={[remarkGfm]}
     >
@@ -43,33 +100,36 @@ const Markdown = memo(function Markdown({ content }: { content: string }) {
 
 type Actions = Pick<Chat, "busy" | "regenerate" | "flash" | "retry">;
 
-function MessageRenderer({
+const MessageRenderer = memo(function MessageRenderer({
   m,
   busy,
   regenerate,
   retry,
   flash,
 }: Actions & { m: Message }) {
-  const reduced = useReducedMotion();
   const isUser = m.role === "user";
 
   return (
-    <motion.div
-      initial={reduced ? false : { opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.16 }}
-      key={m.id}
-      className={`message ${isUser ? "user" : "assistant borderless"}`}
-    >
+    <div className={`message ${isUser ? "user" : "assistant"}`}>
+      {!isUser && (
+        <span className="assistant-avatar" aria-hidden="true">
+          F
+        </span>
+      )}
       <div className={isUser ? "user-bubble" : "assistant-body"}>
         {!isUser && (
-          <span className="message-time">{formatTime(m.createdAt)}</span>
+          <div className="message-meta">
+            <strong style={{ color: "var(--ink)", fontWeight: 500 }}>
+              Forge AI
+            </strong>
+            <span>{formatTime(m.createdAt)}</span>
+          </div>
         )}
         {m.attachments && m.attachments.length > 0 && (
           <div className="message-attachments">
             {m.attachments.map((a, i) => (
               <div className="attachment" key={i}>
-                <Paperclip size={11} />
+                <Paperclip size={11} aria-hidden="true" />
                 {a}
               </div>
             ))}
@@ -82,6 +142,7 @@ function MessageRenderer({
           {isUser ? (
             <>
               <button
+                type="button"
                 className="iconbtn msg-action-btn"
                 disabled={busy}
                 onClick={() => retry(m, true)}
@@ -91,6 +152,7 @@ function MessageRenderer({
                 <Pencil size={13} />
               </button>
               <button
+                type="button"
                 className="iconbtn msg-action-btn"
                 disabled={busy}
                 onClick={() => retry(m)}
@@ -103,6 +165,7 @@ function MessageRenderer({
           ) : (
             <>
               <button
+                type="button"
                 className="iconbtn msg-action-btn"
                 aria-label="Copy response"
                 title="Copy"
@@ -111,6 +174,7 @@ function MessageRenderer({
                 <Copy size={13} />
               </button>
               <button
+                type="button"
                 className="iconbtn msg-action-btn"
                 aria-label="Regenerate response"
                 title="Regenerate"
@@ -123,22 +187,32 @@ function MessageRenderer({
           )}
         </div>
       </div>
-    </motion.div>
+    </div>
   );
-}
+});
 
 export const MessageList = memo(function MessageList({
   messages,
   ...actions
 }: Actions & { messages: Message[] }) {
   const bottomRef = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
   const last = messages.at(-1)?.id;
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({
-      behavior: reduced ? "instant" : "smooth",
-    });
-  }, [last, reduced]);
+    const el = bottomRef.current;
+    if (!el) return;
+    const scroller = el.closest(".chat-feed");
+    if (!scroller) {
+      el.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+    const distance =
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    if (distance < 180) {
+      el.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [last]);
+
   return (
     <div className="message-stream">
       {messages.map((m) => (

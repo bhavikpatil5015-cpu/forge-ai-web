@@ -1,11 +1,33 @@
 import { useState } from "react";
 import { Account, Settings } from "./account";
 import { Projects } from "./projects";
-import { Button } from "@/components/ui/button";
 import type { ForgeState, Update } from "@/lib/workspace";
 import { type View } from "@/lib/workspace";
-import { Sun, Moon, Trash2 } from "lucide-react";
 import { names } from "./sidebar";
+
+const skillsCatalog = [
+  {
+    name: "Research Brief",
+    description: "Summarize key findings, open questions, and clear next steps.",
+    status: "Template",
+  },
+  {
+    name: "Project Plan",
+    description: "Break a goal into milestones, owners, dependencies, and risks.",
+    status: "Template",
+  },
+  {
+    name: "Code Review Notes",
+    description: "Structure clarity, correctness, and edge-case feedback.",
+    status: "Template",
+  },
+  {
+    name: "Writing Editor",
+    description: "Tighten drafts for tone, structure, and concise readability.",
+    status: "Template",
+  },
+];
+
 export function Modules({
   view,
   state,
@@ -30,115 +52,77 @@ export function Modules({
   avatarUrl?: string | null;
 }) {
   const [avatarFailed, setAvatarFailed] = useState(false);
-const skillsCatalog = [
-  {
-    name: "Research Brief",
-    description: "Summarize key findings, open questions, and clear next steps.",
-    status: "Template ready",
-  },
-  {
-    name: "Project Plan",
-    description: "Break a goal into milestones, owners, dependencies, and risks.",
-    status: "Template ready",
-  },
-  {
-    name: "Code Review Notes",
-    description: "Structure clarity, correctness, and edge-case feedback.",
-    status: "Template ready",
-  },
-  {
-    name: "Writing Editor",
-    description: "Tighten drafts for tone, structure, and concise readability.",
-    status: "Template ready",
-  },
-];
 
-  return view === "skills" ? (
-    <div className="module-page">
-      <span className="eyebrow">Capabilities</span>
-      <h1>Skills</h1>
-      <p className="muted">
-        Reusable prompt and workflow templates. Execution requires a connected
-        AI runtime.
-      </p>
-      <div className="skills-grid">
-        {skillsCatalog.map((skill) => (
-          <div className="card skill-card" key={skill.name}>
-            <div className="skill-card-head">
-              <h3>{skill.name}</h3>
-              <span className="pill">{skill.status}</span>
+  if (view === "skills") {
+    return (
+      <div className="module-page">
+        <div className="module-header">
+          <span className="eyebrow">Capabilities</span>
+          <h1>Skills</h1>
+          <p className="module-intro">
+            Reusable prompt and workflow templates. Automated skill execution
+            is not enabled on the web runtime.
+          </p>
+        </div>
+        <div className="skills-grid">
+          {skillsCatalog.map((skill) => (
+            <div className="card skill-card" key={skill.name}>
+              <div className="skill-card-head">
+                <h3>{skill.name}</h3>
+                <span className="pill pill-accent">{skill.status}</span>
+              </div>
+              <p>{skill.description}</p>
             </div>
-            <p className="muted">{skill.description}</p>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
-    </div>
-  ) : view === "lab" || view === "operations" ? (
-    <div className="module-page">
-      <span className="eyebrow">
-        {view === "lab" ? "Research notebook" : "Manual approval required"}
-      </span>
-      <h1>{names[view]}</h1>
-      <p className="muted">
-        {view === "lab"
-          ? "Record research, experiments and findings. Automated experiments are unavailable."
-          : "Run approved text steps in order. No scheduled jobs or external actions."}
-      </p>
-      <Projects key={view} user={user} view={view} />
-    </div>
-  ) : view === "settings" ? (
-    <div className="module-page">
-      <span className="eyebrow">Preferences</span>
-      <h1>Settings</h1>
-      <div className="card task-panel" style={{ maxWidth: 600 }}>
-        <h3>Appearance</h3>
-        <p className="muted">Choose how Forge AI looks on this device.</p>
-        <Button
-          variant="outline"
-          onClick={() =>
-            update((s) => ({
-              ...s,
-              theme: state.theme === "dark" ? "light" : "dark",
-            }))
-          }
-        >
-          {state.theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}{" "}
-          {state.theme === "dark" ? "Switch to light" : "Switch to dark"}
-        </Button>
-        <hr
-          style={{
-            border: 0,
-            borderTop: "1px solid var(--line)",
-            margin: "27px 0",
-          }}
+    );
+  }
+
+  if (view === "lab" || view === "operations") {
+    return (
+      <div className="module-page">
+        <div className="module-header">
+          <span className="eyebrow">
+            {view === "lab" ? "Research notebook" : "Manual approval required"}
+          </span>
+          <h1>{names[view]}</h1>
+          <p className="module-intro">
+            {view === "lab"
+              ? "Record research notes, experiments, and conclusions. Automated experiments are unavailable."
+              : "Save and run approved text-only steps in order. Scheduled jobs and external actions are disabled."}
+          </p>
+        </div>
+        <Projects key={view} user={user} view={view} />
+      </div>
+    );
+  }
+
+  if (view === "settings") {
+    return (
+      <div className="module-page">
+        <div className="module-header">
+          <span className="eyebrow">Workspace configuration</span>
+          <h1>Settings</h1>
+          <p className="module-intro">
+            Configure preferences, manage private files, and review privacy
+            controls.
+          </p>
+        </div>
+        <Settings
+          {...{ user, state, update, imported, importLegacy, clear, isAdmin, email }}
         />
-        <h3>Cloud history</h3>
-        <p className="muted">
-          Reset conversations and assignments. Private files and execution logs
-          are managed separately.
-        </p>
-        <Button
-          variant="outline"
-          onClick={() => {
-            if (
-              window.confirm(
-                "Delete all conversations and reset task assignments?",
-              )
-            ) {
-              clear();
-            }
-          }}
-        >
-          <Trash2 size={16} /> Clear conversations and reset tasks
-        </Button>
       </div>
-      <Settings {...{ user, state, update, imported, importLegacy }} />
-    </div>
-  ) : (
+    );
+  }
+
+  return (
     <div className="module-page">
-      <span className="eyebrow">Your workspace</span>
-      <h1>Profile</h1>
-      <div className="card task-panel" style={{ maxWidth: 600 }}>
+      <div className="module-header">
+        <span className="eyebrow">Your workspace</span>
+        <h1>Profile</h1>
+      </div>
+      <div className="card task-panel" style={{ maxWidth: 560 }}>
         <div className="profile-identity">
           {avatarUrl && !avatarFailed ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -150,24 +134,30 @@ const skillsCatalog = [
               onError={() => setAvatarFailed(true)}
             />
           ) : (
-            <span className="mark profile-avatar-fallback">✦</span>
+            <span className="mark mark-accent profile-avatar-fallback">F</span>
           )}
           <div>
-            <strong>{state.name}</strong>
-            {email && <p className="muted" style={{ margin: "2px 0 0", fontSize: 13 }}>{email}</p>}
+            <strong style={{ fontSize: 15 }}>{state.name}</strong>
+            {email && (
+              <p className="muted" style={{ margin: "2px 0 0", fontSize: 13 }}>
+                {email}
+              </p>
+            )}
           </div>
         </div>
-        <h3>Display name</h3>
-        <input
-          className="field"
-          aria-label="Display name"
-          maxLength={100}
-          value={state.name}
-          onChange={(e) => {
-            const name = e.target.value;
-            update((s) => (s.name === state.name ? { ...s, name } : s));
-          }}
-        />
+        <label style={{ display: "grid", gap: 6, fontSize: 13 }}>
+          <strong>Display name</strong>
+          <input
+            className="field"
+            aria-label="Display name"
+            maxLength={100}
+            value={state.name}
+            onChange={(e) => {
+              const name = e.target.value;
+              update((s) => (s.name === state.name ? { ...s, name } : s));
+            }}
+          />
+        </label>
         <Account user={user} admin={isAdmin} />
       </div>
     </div>
