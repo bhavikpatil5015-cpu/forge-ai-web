@@ -22,7 +22,7 @@ export function LandingPreview() {
   const [tab, setTab] = useState<Tab>("studio");
 
   return (
-    <div className="preview-wrap hero-enter-delay">
+    <div className="preview-wrap hero-enter">
       <div className="preview-tabs" role="tablist" aria-label="Workspace preview">
         <button
           type="button"
@@ -68,15 +68,10 @@ export function LandingPreview() {
 
       <div className="preview-frame" aria-label="Forge AI interface preview">
         <div className="preview-bar">
-          <div className="preview-dots" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </div>
           <span className="preview-url">
-            forge-ai / {tab === "team" ? "dev-team" : tab === "studio" ? "code-studio" : tab}
+            forge-ai/{tab === "team" ? "dev-team" : tab === "studio" ? "code-studio" : tab}
           </span>
-          <span className="pill pill-accent">Static preview</span>
+          <span className="pill">Static preview</span>
         </div>
 
         <div className="preview-body">
@@ -97,7 +92,7 @@ export function LandingPreview() {
               <Users size={13} />
               Dev Team
             </div>
-            <div className="side-section" style={{ paddingLeft: 8, marginTop: 12 }}>
+            <div className="side-section" style={{ paddingLeft: 8, marginTop: 10 }}>
               {tab === "studio" ? "Explorer" : "Recent"}
             </div>
             {tab === "studio" ? (
@@ -106,15 +101,15 @@ export function LandingPreview() {
                   <FolderOpen size={12} />
                   src
                 </div>
-                <div className="preview-side-item active" style={{ paddingLeft: 20 }}>
+                <div className="preview-side-item active" style={{ paddingLeft: 18 }}>
                   <FileCode2 size={12} />
                   app.js
                 </div>
-                <div className="preview-side-item" style={{ paddingLeft: 20 }}>
+                <div className="preview-side-item" style={{ paddingLeft: 18 }}>
                   <FileText size={12} />
                   index.html
                 </div>
-                <div className="preview-side-item" style={{ paddingLeft: 20 }}>
+                <div className="preview-side-item" style={{ paddingLeft: 18 }}>
                   <FileText size={12} />
                   styles.css
                 </div>
@@ -145,28 +140,28 @@ export function LandingPreview() {
                 <pre className="preview-code">
                   <code>
                     <span className="pc-muted">1 </span>
-                    <span className="pc-kw">export function</span> formatStatus(ok, ms) {"{\n"}
+                    <span className="pc-kw">export function</span> status(ok, ms) {"{\n"}
                     <span className="pc-muted">2 </span>
                     {"  "}
-                    <span className="pc-kw">return</span> ok ? <span className="pc-str">{`\`ready · \${ms}ms\``}</span> : <span className="pc-str">&quot;offline&quot;</span>;{"\n"}
+                    <span className="pc-kw">return</span> ok ? <span className="pc-str">{`\`\${ms}ms\``}</span> : <span className="pc-str">&quot;off&quot;</span>;{"\n"}
                     <span className="pc-muted">3 </span>
                     {"}\n"}
                     <span className="pc-muted">4 </span>
-                    console.log(formatStatus(<span className="pc-kw">true</span>, 14));
+                    console.log(status(<span className="pc-kw">true</span>, 14));
                   </code>
                 </pre>
                 <div className="preview-strip">
                   <span className="preview-strip-item">
-                    <CheckCircle2 size={12} style={{ color: "var(--success)" }} />
+                    <CheckCircle2 size={12} style={{ color: "var(--color-success)" }} />
                     0 errors
                   </span>
                   <span className="preview-strip-item">
-                    <AlertTriangle size={12} style={{ color: "var(--warning)" }} />
-                    Static Cortex checks active
+                    <AlertTriangle size={12} style={{ color: "var(--color-warning)" }} />
+                    Static Cortex checks
                   </span>
                   <span className="preview-strip-item" style={{ marginLeft: "auto" }}>
-                    <ShieldAlert size={12} style={{ color: "var(--muted)" }} />
-                    Browser-local · shell offline
+                    <ShieldAlert size={12} />
+                    Shell offline
                   </span>
                 </div>
               </>
@@ -175,19 +170,19 @@ export function LandingPreview() {
             {tab === "assistant" && (
               <>
                 <div className="preview-user-msg">
-                  Compare client-side QuickJS execution with a remote container sandbox for browser previews.
+                  Compare client-side QuickJS execution with a remote container sandbox.
                 </div>
                 <div className="preview-ai-msg">
                   <div className="message-meta">
-                    <span className="forge-dot" />
-                    <span>Forge AI · Assistant</span>
+                    <strong style={{ color: "var(--color-ink)" }}>Forge AI</strong>
+                    <span>Assistant</span>
                   </div>
                   <p style={{ margin: "0 0 8px" }}>
-                    <strong>QuickJS (WASM)</strong> runs synchronously inside the browser with zero server cost and strict isolation—ideal for small JS checks and pure logic.{" "}
-                    <strong>Remote containers</strong> add shell, package install, and Node/Python support at higher latency and operational cost.
+                    <strong>QuickJS (WASM)</strong> runs synchronously inside the browser with zero server cost and strict isolation.{" "}
+                    <strong>Remote containers</strong> add shell and package installs at higher latency and cost.
                   </p>
                   <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
-                    Static example · Live replies require a verified account and configured AI runtime.
+                    Static example. Live replies require a verified account and configured AI runtime.
                   </p>
                 </div>
               </>
@@ -196,24 +191,24 @@ export function LandingPreview() {
             {tab === "agent" && (
               <>
                 <div className="preview-user-msg">
-                  Break down a frontend refactor into inspectable milestones and verification steps.
+                  Break down a frontend refactor into milestones and verification steps.
                 </div>
                 <div className="preview-timeline">
                   <div className="preview-step">
-                    <CheckCircle2 size={14} style={{ color: "var(--success)", flex: "none" }} />
-                    <span><strong>Analyze:</strong> Map routes, shared tokens, and state contracts</span>
+                    <CheckCircle2 size={14} style={{ color: "var(--color-success)", flex: "none" }} />
+                    <span><strong>Analyze:</strong> Map routes, tokens, and state contracts</span>
                   </div>
                   <div className="preview-step">
-                    <Clock size={14} style={{ color: "var(--accent)", flex: "none" }} />
+                    <Clock size={14} style={{ color: "var(--color-accent-text)", flex: "none" }} />
                     <span><strong>Draft:</strong> Outline component edits and responsive rules</span>
                   </div>
                   <div className="preview-step">
-                    <Clock size={14} style={{ color: "var(--muted)", flex: "none" }} />
-                    <span><strong>Verify:</strong> Check typecheck, lint, tests, and viewport overflow</span>
+                    <Clock size={14} style={{ color: "var(--color-muted)", flex: "none" }} />
+                    <span><strong>Verify:</strong> Check typecheck, lint, tests, and overflow</span>
                   </div>
                 </div>
                 <span className="muted" style={{ fontSize: 12 }}>
-                  Structured text planning only. No remote shell or external tool execution is simulated.
+                  Structured text planning only. No remote shell execution is simulated.
                 </span>
               </>
             )}
@@ -221,27 +216,28 @@ export function LandingPreview() {
             {tab === "team" && (
               <>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <strong style={{ fontSize: 14 }}>Project brief · 7-role board</strong>
+                  <strong style={{ fontSize: 14 }}>Project brief (7 roles)</strong>
                   <span className="pill">Approval required</span>
                 </div>
-                <div className="grid-2" style={{ gap: 8 }}>
+                <div className="ruled-list">
                   {[
-                    ["Team Leader", "Scopes deliverables & milestones"],
-                    ["Architect", "Maps module boundaries & data flow"],
-                    ["UI/UX Designer", "Defines clarity & hierarchy"],
-                    ["Code Reviewer", "Audits correctness & edge cases"],
+                    ["Team Leader", "Scopes deliverables and milestones"],
+                    ["Architect", "Maps module boundaries and data flow"],
+                    ["UI/UX Designer", "Defines clarity and hierarchy"],
+                    ["Code Reviewer", "Audits correctness and edge cases"],
                   ].map(([role, desc]) => (
                     <div
                       key={role}
                       style={{
-                        padding: "9px 11px",
-                        border: "1px solid var(--line)",
-                        borderRadius: "var(--r-md)",
-                        background: "var(--bg)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        padding: "8px 0",
+                        fontSize: 12.5,
                       }}
                     >
-                      <div style={{ fontSize: 12.5, fontWeight: 600 }}>{role}</div>
-                      <div className="muted" style={{ fontSize: 11.5 }}>{desc}</div>
+                      <strong>{role}</strong>
+                      <span className="muted">{desc}</span>
                     </div>
                   ))}
                 </div>

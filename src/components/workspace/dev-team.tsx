@@ -51,11 +51,10 @@ export function DevTeam({
   return (
     <div className="module-page">
       <div className="module-header">
-        <span className="eyebrow">Seven roles · Text-only planning</span>
         <h1>Forge Dev Team</h1>
         <p className="module-intro">
           Organize project tasks across seven roles and save development briefs.
-          Runs produce text plans and reviews only—no code execution occurs.
+          Runs produce text plans and reviews only; no code execution occurs.
         </p>
       </div>
 

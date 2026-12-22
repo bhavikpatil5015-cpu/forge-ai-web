@@ -97,7 +97,7 @@ function AuthContent() {
   return (
     <div className="auth-wrap">
       <aside className="auth-panel">
-        <Link href="/" className="logo" style={{ color: "#f4f4f5" }}>
+        <Link href="/" className="logo" style={{ color: "var(--color-paper)" }}>
           <span className="mark mark-accent" aria-hidden="true">
             F
           </span>
@@ -105,30 +105,29 @@ function AuthContent() {
         </Link>
 
         <div>
-          <span className="eyebrow">Focused intelligence</span>
-          <h1>Your calm workspace for thinking and planning.</h1>
+          <h1>Your calm workspace for building software.</h1>
           <p>
-            One secure place for Assistant conversations, Agent planning, Dev
-            Team briefs, and private research notes.
+            One secure place for Assistant conversations, automatic Agent
+            routing, Code Studio, and private cloud sync.
           </p>
           <div className="auth-panel-list">
             <div>
-              <CheckCircle2 size={15} style={{ color: "#ff6b2b" }} />
+              <CheckCircle2 size={15} style={{ color: "var(--color-accent)" }} />
               <span>Supabase SSR session security with PKCE</span>
             </div>
             <div>
-              <CheckCircle2 size={15} style={{ color: "#ff6b2b" }} />
+              <CheckCircle2 size={15} style={{ color: "var(--color-accent)" }} />
               <span>Per-user row-level isolation across all records</span>
             </div>
             <div>
-              <CheckCircle2 size={15} style={{ color: "#ff6b2b" }} />
+              <CheckCircle2 size={15} style={{ color: "var(--color-accent)" }} />
               <span>Export or delete your account anytime</span>
             </div>
           </div>
         </div>
 
-        <small style={{ color: "#71717a", fontSize: 12 }}>
-          © 2026 Forge AI · Verified access only
+        <small style={{ fontSize: 12, opacity: 0.72 }}>
+          Forge AI 2026
         </small>
       </aside>
 
@@ -244,13 +243,13 @@ function AuthContent() {
             {mode === "login" && (
               <button
                 type="button"
-                className="btn-ghost"
                 style={{
                   justifySelf: "end",
                   border: 0,
                   background: "transparent",
                   fontSize: 12.5,
-                  color: "var(--accent)",
+                  color: "var(--color-accent-text)",
+                  fontWeight: 500,
                   padding: 0,
                 }}
                 onClick={() => {
@@ -297,7 +296,7 @@ function AuthContent() {
               style={{
                 border: 0,
                 background: "transparent",
-                color: "var(--accent)",
+                color: "var(--color-accent-text)",
                 fontWeight: 500,
                 padding: 0,
               }}

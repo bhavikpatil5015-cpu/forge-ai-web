@@ -57,7 +57,6 @@ export function Modules({
     return (
       <div className="module-page">
         <div className="module-header">
-          <span className="eyebrow">Capabilities</span>
           <h1>Skills</h1>
           <p className="module-intro">
             Reusable prompt and workflow templates. Automated skill execution
@@ -83,9 +82,6 @@ export function Modules({
     return (
       <div className="module-page">
         <div className="module-header">
-          <span className="eyebrow">
-            {view === "lab" ? "Research notebook" : "Manual approval required"}
-          </span>
           <h1>{names[view]}</h1>
           <p className="module-intro">
             {view === "lab"
@@ -102,10 +98,9 @@ export function Modules({
     return (
       <div className="module-page">
         <div className="module-header">
-          <span className="eyebrow">Workspace configuration</span>
           <h1>Settings</h1>
           <p className="module-intro">
-            Configure preferences, manage private files, and review privacy
+            Configure preferences, development defaults, private files, and privacy
             controls.
           </p>
         </div>
@@ -119,7 +114,6 @@ export function Modules({
   return (
     <div className="module-page">
       <div className="module-header">
-        <span className="eyebrow">Your workspace</span>
         <h1>Profile</h1>
       </div>
       <div className="card task-panel" style={{ maxWidth: 560 }}>
