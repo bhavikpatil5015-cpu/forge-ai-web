@@ -73,6 +73,7 @@ export interface DevActivityEvent {
 }
 
 export function normalizePath(raw: string): string | null {
+  if (/^[\\/]|[:\x00-\x1f]/.test(raw.trim()) || raw.split(/[\\/]/).length > 16) return null;
   const cleaned = raw.replace(/\\/g, "/").trim().replace(/^\/+/, "");
   if (!cleaned || cleaned.includes("\0") || cleaned.length > 200) return null;
   const parts = cleaned.split("/").filter(Boolean);
@@ -323,7 +324,7 @@ for (let i = 0; i < 256; i++) {
   crcTable[i] = c >>> 0;
 }
 
-function crc32(bytes: Uint8Array): number {
+export function crc32(bytes: Uint8Array): number {
   let c = 0xffffffff;
   for (let i = 0; i < bytes.length; i++) {
     c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);

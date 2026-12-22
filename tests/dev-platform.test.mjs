@@ -18,7 +18,7 @@ test("normalizePath blocks traversal, absolute paths, and null bytes", () => {
   assert.equal(normalizePath("src\\app\\page.tsx"), "src/app/page.tsx");
   assert.equal(normalizePath("../secret"), null);
   assert.equal(normalizePath("src/../secret"), null);
-  assert.equal(normalizePath("/etc/passwd"), "etc/passwd");
+  assert.equal(normalizePath("/etc/passwd"), null);
   assert.equal(normalizePath("bad\0name"), null);
   assert.equal(normalizePath(""), null);
 });
