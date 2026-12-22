@@ -248,13 +248,13 @@ export function Workspace({
                 onModeChange={handleModeChange}
               />
             ) : view === "agent" ? (
-              <AgentWorkspace
+              <AgentWorkspace userId={userId}
                 current={current}
                 chat={chat}
                 onModeChange={handleModeChange}
               />
             ) : view === "studio" ? (
-              <CodeStudio userId={userId} />
+              <CodeStudio key={userId} userId={userId} />
             ) : view === "team" ? (
               <DevTeam user={userId} state={state} update={update} />
             ) : (

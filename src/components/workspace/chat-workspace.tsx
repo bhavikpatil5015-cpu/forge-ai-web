@@ -1,3 +1,4 @@
+import {TaskPanel} from "./studio-task"
 import { ArrowUpRight, Bot, Sparkles } from "lucide-react";
 import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
@@ -5,6 +6,7 @@ import { Composer } from "./composer";
 import type { Chat } from "./use-conversations";
 
 type Props = {
+  userId?:string;
   current?: Conversation;
   chat: Chat;
   onModeChange: (mode: Mode) => void;
@@ -37,6 +39,7 @@ function ChatWorkspace({
   current,
   chat,
   onModeChange,
+  userId,
 }: { view: Mode } & Props) {
   const { handleSend, busy, regenerate, flash } = chat;
   const isAgent = view === "agent";
@@ -44,6 +47,7 @@ function ChatWorkspace({
   return (
     <div className="chat-shell">
       <div className="chat-feed">
+        {isAgent&&userId&&<TaskPanel user={userId}/>}
         {!current?.messages.length ? (
           <div className="empty-chat">
             <span className="empty-mark" aria-hidden="true">
