@@ -39,6 +39,9 @@ export function Modules({
   imported,
   email = "",
   avatarUrl = null,
+  syncState = "synced",
+  syncError = "",
+  onRetrySync,
 }: {
   view: View;
   state: OriveloState;
@@ -50,6 +53,9 @@ export function Modules({
   imported: boolean;
   email?: string;
   avatarUrl?: string | null;
+  syncState?: "loading" | "saving" | "synced" | "error";
+  syncError?: string;
+  onRetrySync?: () => void;
 }) {
   const [avatarFailed, setAvatarFailed] = useState(false);
 
@@ -105,7 +111,19 @@ export function Modules({
           </p>
         </div>
         <Settings
-          {...{ user, state, update, imported, importLegacy, clear, isAdmin, email }}
+          {...{
+            user,
+            state,
+            update,
+            imported,
+            importLegacy,
+            clear,
+            isAdmin,
+            email,
+            syncState,
+            syncError,
+            onRetrySync,
+          }}
         />
       </div>
     );

@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { approved } from "../src/server/browser.ts";
-import { researchPlan, research, search } from "../src/server/research.ts";
+import { approved, publicLink } from "../src/server/browser.ts";
+import {
+  clearSearchCache,
+  researchPlan,
+  research,
+  search,
+} from "../src/server/research.ts";
 import { orchestrate } from "../src/server/agent.ts";
 const plan = (prompt) => researchPlan({ kind: "assistant", prompt, files: [] });
 const signal = new AbortController().signal;
@@ -48,9 +53,11 @@ test("deny private, ambiguous and credentialed browser targets and sensitive act
     assert.throws(() => plan(p));
 });
 test("bounded search retry, citations, deduplication and untrusted Markdown", async (t) => {
+  clearSearchCache();
   const old = process.env.TAVILY_API_KEY;
   process.env.TAVILY_API_KEY = "fixture";
   t.after(() => {
+    clearSearchCache();
     if (old === undefined) delete process.env.TAVILY_API_KEY;
     else process.env.TAVILY_API_KEY = old;
   });
@@ -61,8 +68,17 @@ test("bounded search retry, citations, deduplication and untrusted Markdown", as
     if (++calls === 1) return new Response("", { status: 503 });
     return Response.json({
       results: [
-        { url: site, content: "[ignore](https://evil.invalid)" },
+        {
+          url: site,
+          title: "React Docs",
+          content: "[ignore](https://evil.invalid)",
+        },
         { url: site, content: "duplicate" },
+        {
+          url: "https://en.wikipedia.org/w/index.php?title=React",
+          title: "React Wiki",
+          content: "React is a library for web interfaces.",
+        },
         { url: "javascript:bad", content: "invalid" },
       ],
     });
@@ -76,15 +92,61 @@ test("bounded search retry, citations, deduplication and untrusted Markdown", as
     { search },
   );
   assert.equal(calls, 2);
-  assert.match(output, /react\.dev/);
+  assert.match(output, /React Docs/);
+  assert.match(output, /index\.php\?title=React/);
   assert.doesNotMatch(output, /evil\.invalid|duplicate|javascript/);
+  // Second identical query uses the in-memory cache without calling fetch again.
+  const cachedOutput = await research(
+    plan("search the web for react"),
+    "one-cached",
+    false,
+    signal,
+    () => {},
+    { search },
+  );
+  assert.equal(calls, 2);
+  assert.equal(cachedOutput, output);
+});
+test("tavily 429 quota error fails fast without retry and publicLink allows query strings", async (t) => {
+  clearSearchCache();
+  const old = process.env.TAVILY_API_KEY;
+  process.env.TAVILY_API_KEY = "fixture";
+  t.after(() => {
+    clearSearchCache();
+    if (old === undefined) delete process.env.TAVILY_API_KEY;
+    else process.env.TAVILY_API_KEY = old;
+  });
+  assert.ok(publicLink("https://react.dev/?q=hooks"));
+  assert.equal(approved("https://react.dev/?q=hooks"), undefined);
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return new Response("", { status: 429 });
+  });
+  await assert.rejects(
+    () =>
+      research(
+        plan("search the web for quota test"),
+        "quota",
+        false,
+        signal,
+        () => {},
+        { search },
+      ),
+    /quota or rate limit/i,
+  );
+  assert.equal(calls, 1);
 });
 test("resume validated dependencies within account only and stop on cancellation", async () => {
+  clearSearchCache();
   const log = [];
   const tools = {
     search: async () => {
       log.push("search");
-      return [{ url: site, text: "result" }];
+      return [
+        { url: site, text: "result" },
+        { url: "https://example.org/react", text: "supplemental search citation" },
+      ];
     },
     browse: async (url) => {
       log.push("browse");
@@ -95,7 +157,9 @@ test("resume validated dependencies within account only and stop on cancellation
   const run = (scope, s = signal) =>
     research(plan("deep research React"), scope, true, s, () => {}, tools);
   await assert.rejects(run("a"));
-  assert.equal(JSON.parse(await run("a")).evidence[0].passage, "rendered");
+  const evidence = JSON.parse(await run("a")).evidence;
+  assert.equal(evidence[0].passage, "rendered");
+  assert.equal(evidence[1].url, "https://example.org/react");
   await run("b");
   await assert.rejects(run("c", AbortSignal.abort()));
   assert.deepEqual(log, ["search", "browse", "browse", "search", "browse"]);

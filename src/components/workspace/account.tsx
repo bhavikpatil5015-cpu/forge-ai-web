@@ -12,6 +12,7 @@ import {
   Info,
   LogOut,
   Moon,
+  RefreshCw,
   Search,
   Shield,
   Sliders,
@@ -70,6 +71,7 @@ export function Account({
       setError((err as Error).message);
     }
   }
+
   return (
     <div style={{ display: "grid", gap: 10, marginTop: 16 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -141,6 +143,9 @@ export function Settings({
   clear,
   isAdmin = false,
   email = "",
+  syncState = "synced",
+  syncError = "",
+  onRetrySync,
 }: {
   user: string;
   state: OriveloState;
@@ -150,6 +155,9 @@ export function Settings({
   clear?: () => void;
   isAdmin?: boolean;
   email?: string;
+  syncState?: "loading" | "saving" | "synced" | "error";
+  syncError?: string;
+  onRetrySync?: () => void;
 }) {
   const [category, setCategory] = useState<Category>("general");
   const [page, setPage] = useState(0);
@@ -233,6 +241,30 @@ export function Settings({
     }
   }
 
+  const syncBadge =
+    syncState === "error" ? (
+      <button
+        type="button"
+        className="sync-pill error"
+        onClick={onRetrySync}
+        title={syncError || "Retry cloud sync"}
+      >
+        <RefreshCw size={11} />
+        <span>Sync paused · Retry</span>
+      </button>
+    ) : (
+      <span className={`sync-pill ${syncState}`}>
+        <span className="sync-dot" aria-hidden="true" />
+        <span>
+          {syncState === "saving"
+            ? "Saving…"
+            : syncState === "loading"
+              ? "Connecting…"
+              : "Synced"}
+        </span>
+      </span>
+    );
+
   return (
     <div className="settings-layout">
       <nav className="settings-nav" aria-label="Settings categories">
@@ -285,6 +317,17 @@ export function Settings({
                 {state.theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
                 {state.theme === "dark" ? "Light mode" : "Dark mode"}
               </Button>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Cloud sync</strong>
+                <span>
+                  {syncState === "error"
+                    ? syncError || "Cloud sync unavailable. Working locally."
+                    : "Background synchronization across your signed-in sessions."}
+                </span>
+              </div>
+              {syncBadge}
             </div>
             <div className="settings-row" style={{ alignItems: "flex-start" }}>
               <div className="settings-row-info" style={{ flex: 1 }}>
@@ -389,6 +432,17 @@ export function Settings({
                 </span>
               </div>
               <span className="pill pill-accent">Server-managed</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Provider &amp; sponsored disclosures</strong>
+                <span>
+                  When Kado is connected, prompts and selected document excerpts
+                  are sent to Kado using a pseudonymous identifier; responses
+                  may include disclosed sponsored offers.
+                </span>
+              </div>
+              <span className="pill">Disclosed</span>
             </div>
             <div className="settings-row">
               <div className="settings-row-info">
@@ -726,9 +780,24 @@ export function Settings({
               <div className="settings-row">
                 <div className="settings-row-info">
                   <strong>Cloud synchronization</strong>
-                  <span>Backed by Supabase with real-time invalidation signals.</span>
+                  <span>
+                    {syncState === "error"
+                      ? syncError || "Cloud sync paused. Retrying when connected."
+                      : "Backed by Supabase with real-time invalidation signals."}
+                  </span>
                 </div>
-                <span className="pill pill-success">Active</span>
+                {syncBadge}
+              </div>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <strong>AI provider &amp; sponsored content</strong>
+                  <span>
+                    When Kado is connected, prompts and selected document
+                    excerpts are sent to Kado; responses may include disclosed
+                    sponsored offers.
+                  </span>
+                </div>
+                <span className="pill">Notice</span>
               </div>
               <div className="settings-row">
                 <div className="settings-row-info">

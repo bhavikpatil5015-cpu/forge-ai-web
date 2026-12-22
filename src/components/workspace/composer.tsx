@@ -209,10 +209,6 @@ export function Composer({
           TXT, MD, CSV · 64 KiB max
         </span>
       </div>
-      <p className="composer-disclaimer">
-        When Kado is connected, prompts and selected document excerpts are sent
-        to Kado; responses may include disclosed sponsored offers.
-      </p>
     </div>
   );
 }

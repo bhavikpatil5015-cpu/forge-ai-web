@@ -45,10 +45,13 @@ async function send(p, text) {
   await input(p).fill(text);
   await button(p, "Send message").click();
 }
-const ready = async (p) => {
-  await p.goto("/workspace");
-  await input(p).waitFor();
-};
+const waitForSync = (p) =>
+  p.waitForResponse(
+    (r) =>
+      r.url().includes("/api/workspace") &&
+      r.request().method() === "PUT" &&
+      r.ok(),
+  );
 async function login(p, email) {
   await p.goto("/auth");
   await p.locator('[name="email"]').fill(email);
@@ -120,14 +123,31 @@ try {
       ),
       "30px",
     );
-    await p.locator(".sync-pill.synced").waitFor();
+    // Removed UI elements must stay absent from the main chat interface.
+    assert.equal(await p.locator(".app-top .sync-pill").count(), 0);
+    assert.equal(await p.locator(".composer-disclaimer").count(), 0);
+    assert.equal(await p.locator(".prompts").count(), 0);
+    assert.equal(await p.locator(".empty-sub").count(), 0);
+    assert.equal(
+      await p.getByRole("button", { name: "Toggle theme" }).count(),
+      0,
+    );
+    assert.equal(
+      await p.getByRole("button", { name: "Toggle activity panel" }).count(),
+      0,
+    );
+    // Appearance & sync status live in Settings.
     const dark = await p
       .locator("html")
       .evaluate((e) => e.classList.contains("dark"));
-    await button(p, "Toggle theme").click();
-    await p.locator(dark ? "html:not(.dark)" : "html.dark").waitFor();
+    await nav(p, "Settings");
     await p.locator(".sync-pill.synced").waitFor();
+    const themeSync = waitForSync(p);
+    await button(p, dark ? "Light mode" : "Dark mode").click();
+    await p.locator(dark ? "html:not(.dark)" : "html.dark").waitFor();
+    await themeSync;
     await nav(p, BRAND.products.agent);
+    const firstPlanSync = waitForSync(p);
     await send(p, "First plan");
     await p.getByText(/authorized AI runtime/).waitFor();
     const layout = await p.locator(".message-stream").evaluate((stream) => ({
@@ -142,9 +162,8 @@ try {
     assert.ok(layout.margins.length > 0);
     assert.ok(layout.margins.every((margin) => margin === "0px/0px"));
     assert.equal(layout.gap, width <= 600 ? "12px" : "18px");
-    await p.locator(".sync-pill.synced").waitFor();
+    await firstPlanSync;
     await p.reload();
-    await p.locator(".sync-pill.synced").waitFor();
     await input(p).waitFor();
     assert.match(
       await input(p).getAttribute("placeholder"),
@@ -172,10 +191,12 @@ try {
     await check(p);
     if (width === 1440) {
       const q = await context.newPage();
-      await ready(q);
+      await q.goto("/workspace");
+      await q.getByTitle(BRAND.products.chat, { exact: true }).waitFor();
       await nav(p, "Dev Team");
+      const teamSync = waitForSync(p);
       await p.locator('input[type="checkbox"]').first().click();
-      await p.locator(".sync-pill.synced").waitFor();
+      await teamSync;
       await nav(q, BRAND.products.chat);
       await send(q, "From tab B");
       await q.getByText(/authorized AI runtime/).waitFor();

@@ -1,5 +1,5 @@
 import { TaskPanel } from "./studio-task";
-import { ArrowUpRight, Bot, Sparkles } from "lucide-react";
+import { Bot, Sparkles } from "lucide-react";
 import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
 import { Composer } from "./composer";
@@ -22,20 +22,6 @@ export function AgentWorkspace(props: Props) {
   return <ChatWorkspace {...props} view="agent" />;
 }
 
-const assistantPrompts = [
-  "Write a clear project proposal",
-  "Explain a complex concept simply",
-  "Compare two architecture approaches",
-  "Review my draft for clarity",
-];
-
-const agentPrompts = [
-  "Plan a product beta launch",
-  "Break down a software feature",
-  "Outline a research workflow",
-  "Create a quarterly roadmap",
-];
-
 function ChatWorkspace({
   view,
   current,
@@ -44,46 +30,46 @@ function ChatWorkspace({
   onOpenStudio,
   userId,
 }: { view: Mode } & Props) {
-  const { handleSend, busy, regenerate, flash } = chat;
+  const { busy, regenerate, flash } = chat;
   const isAgent = view === "agent";
+  const isEmpty = !current?.messages.length && !busy && !chat.progress;
+
+  const welcome = (
+    <div className="empty-chat">
+      <span className="empty-mark" aria-hidden="true">
+        {isAgent ? <Bot size={21} /> : <Sparkles size={21} />}
+      </span>
+      <h1>{isAgent ? "Agent planning mode" : "How can I help today?"}</h1>
+    </div>
+  );
+
+  const composer = (
+    <Composer
+      view={view}
+      chat={chat}
+      onModeChange={onModeChange}
+      onOpenStudio={onOpenStudio}
+    />
+  );
+
+  if (isEmpty) {
+    return (
+      <div className="chat-shell is-empty">
+        <div className="chat-empty-stage">
+          {isAgent && userId && <TaskPanel user={userId} />}
+          {welcome}
+          {composer}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="chat-shell">
       <div className="chat-feed">
         {isAgent && userId && <TaskPanel user={userId} />}
         {!current?.messages.length ? (
-          <div className="empty-chat">
-            <span className="empty-mark" aria-hidden="true">
-              {isAgent ? <Bot size={21} /> : <Sparkles size={21} />}
-            </span>
-            <h1>{isAgent ? "Agent planning mode" : "How can I help today?"}</h1>
-            <p className="empty-sub">
-              {isAgent
-                ? "Plan deliverables or research public sources with configured read-only tools."
-                : "Start a focused conversation with Markdown, tables, code blocks, and optional text attachments."}
-            </p>
-            {isAgent && (
-              <div className="agent-plan-preview" aria-label="Agent stages">
-                <span className="pill">1. Goal</span>
-                <span className="pill">2. Steps</span>
-                <span className="pill">3. Deliverable</span>
-                <span className="pill pill-accent">Read-only</span>
-              </div>
-            )}
-            <div className="prompts">
-              {(isAgent ? agentPrompts : assistantPrompts).map((p) => (
-                <button
-                  type="button"
-                  className="prompt"
-                  key={p}
-                  onClick={() => handleSend(p)}
-                >
-                  <span>{p}</span>
-                  <ArrowUpRight size={14} className="prompt-arrow" />
-                </button>
-              ))}
-            </div>
-          </div>
+          welcome
         ) : (
           <MessageList
             key={current.id}
@@ -162,12 +148,7 @@ function ChatWorkspace({
         )}
       </div>
 
-      <Composer
-        view={view}
-        chat={chat}
-        onModeChange={onModeChange}
-        onOpenStudio={onOpenStudio}
-      />
+      {composer}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Menu, Sun, Moon, PanelRight, RefreshCw } from "lucide-react";
+import { Menu, RefreshCw } from "lucide-react";
 import {
   initialState,
   type Conversation,
@@ -9,7 +9,6 @@ import {
 } from "@/lib/workspace";
 import { NavRail } from "./nav-rail";
 import { Sidebar, names } from "./sidebar";
-import { ActivityPanel } from "./activity-panel";
 import { useWorkspace } from "./use-workspace";
 import { useConversations } from "./use-conversations";
 import { AgentWorkspace, AssistantWorkspace } from "./chat-workspace";
@@ -30,6 +29,7 @@ export function Workspace({
   avatarUrl?: string | null;
 }) {
   const {
+    ready,
     imported,
     importLegacy,
     retry,
@@ -46,7 +46,6 @@ export function Workspace({
   } = useWorkspace(userId);
   const [memory] = useState(projectMemory);
   const [mobile, setMobile] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(false);
   const chat = useConversations(
     state.conversations,
     current,
@@ -132,8 +131,8 @@ export function Workspace({
   }, [mobile]);
 
   useEffect(() => {
-    if (!mobile && !panelOpen) return;
-    const marker = mobile ? "orivelo-drawer" : "orivelo-panel";
+    if (!mobile) return;
+    const marker = "orivelo-drawer";
     if (window.history.state?.[marker]) return;
     try {
       window.history.pushState(
@@ -146,11 +145,10 @@ export function Workspace({
     }
     function onPopState() {
       setMobile(false);
-      setPanelOpen(false);
     }
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [mobile, panelOpen]);
+  }, [mobile]);
 
   const title =
     (view === "agent" || view === "assistant") && current?.title
@@ -192,55 +190,7 @@ export function Workspace({
             >
               <Menu size={18} />
             </button>
-            <strong className="app-top-title">{title}</strong>
-          </div>
-          <div className="app-top-right">
-            {syncState === "error" ? (
-              <button
-                type="button"
-                className="sync-pill error"
-                onClick={retry}
-                title={syncError || "Retry cloud sync"}
-              >
-                <RefreshCw size={11} />
-                <span>Sync paused</span>
-              </button>
-            ) : (
-              <span className={`sync-pill ${syncState}`}>
-                <span className="sync-dot" aria-hidden="true" />
-                <span>
-                  {syncState === "saving"
-                    ? "Saving…"
-                    : syncState === "loading"
-                      ? "Connecting…"
-                      : "Synced"}
-                </span>
-              </span>
-            )}
-            <button
-              type="button"
-              className="iconbtn"
-              aria-label="Toggle theme"
-              title="Toggle theme"
-              onClick={() =>
-                update((s) => ({
-                  ...s,
-                  theme: state.theme === "dark" ? "light" : "dark",
-                }))
-              }
-            >
-              {state.theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
-            <button
-              type="button"
-              className={`iconbtn ${panelOpen ? "active-icon" : ""}`}
-              aria-label="Toggle activity panel"
-              aria-expanded={panelOpen}
-              title="Activity panel"
-              onClick={() => setPanelOpen((v) => !v)}
-            >
-              <PanelRight size={16} />
-            </button>
+            <strong className="app-top-title">{ready ? title : ""}</strong>
           </div>
         </header>
 
@@ -259,7 +209,7 @@ export function Workspace({
 
         <div className="app-workspace-row">
           <main className="app-content">
-            {view === "assistant" ? (
+            {!ready ? null : view === "assistant" ? (
               <AssistantWorkspace
                 current={current}
                 chat={chat}
@@ -267,7 +217,8 @@ export function Workspace({
                 onOpenStudio={() => navigate("studio")}
               />
             ) : view === "agent" ? (
-              <AgentWorkspace userId={userId}
+              <AgentWorkspace
+                userId={userId}
                 current={current}
                 chat={chat}
                 onModeChange={handleModeChange}
@@ -290,23 +241,13 @@ export function Workspace({
                   imported,
                   email,
                   avatarUrl,
+                  syncState,
+                  syncError,
+                  onRetrySync: retry,
                 }}
               />
             )}
           </main>
-
-          <ActivityPanel
-            open={panelOpen}
-            onClose={() => setPanelOpen(false)}
-            mode={mode}
-            current={current}
-            tasks={state.tasks}
-            busy={chat.busy}
-            progress={chat.progress}
-            syncState={syncState}
-            syncError={syncError}
-            onRetrySync={retry}
-          />
         </div>
 
         {notice && (

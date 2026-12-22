@@ -155,7 +155,7 @@ export function useWorkspace(userId: string) {
     return () => document.documentElement.classList.remove("dark");
   }, [state.theme]);
   return {
-    ready: true,
+    ready,
     saving,
     syncState,
     syncError: syncError || sessionWarning,

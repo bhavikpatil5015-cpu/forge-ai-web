@@ -89,8 +89,70 @@ export function checkResearchAccess(plan: ReturnType<typeof researchPlan>) {
 }
 
 const schema = z.object({
-  results: z.array(z.object({ url: z.string(), content: z.string() })).max(10),
+  results: z
+    .array(
+      z.object({
+        url: z.string(),
+        content: z.string(),
+        title: z.string().optional(),
+      }),
+    )
+    .max(10),
 });
+
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const SEARCH_CACHE_MAX = 64;
+const searchCache = new Map<string, { until: number; results: Evidence[] }>();
+
+const SEARCH_RATE_WINDOW_MS = 60 * 60 * 1000;
+const SEARCH_RATE_MAX_PER_ACCOUNT = 20;
+const SEARCH_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
+const SEARCH_DAILY_MAX_GLOBAL = 40;
+const accountSearchLog = new Map<string, number[]>();
+let globalSearchLog: number[] = [];
+
+export function clearSearchCache() {
+  searchCache.clear();
+  accountSearchLog.clear();
+  globalSearchLog = [];
+}
+
+function enforceSearchQuota(scope: string) {
+  const account = (() => {
+    try {
+      const parsed = JSON.parse(scope);
+      return Array.isArray(parsed) && typeof parsed[0] === "string"
+        ? parsed[0]
+        : scope;
+    } catch {
+      return scope;
+    }
+  })();
+  const now = Date.now();
+  globalSearchLog = globalSearchLog.filter(
+    (ts) => now - ts < SEARCH_DAILY_WINDOW_MS,
+  );
+  if (globalSearchLog.length >= SEARCH_DAILY_MAX_GLOBAL) {
+    throw new Problem(
+      429,
+      "Daily free-tier web search quota reached. Please try again later.",
+    );
+  }
+  const recent = (accountSearchLog.get(account) ?? []).filter(
+    (ts) => now - ts < SEARCH_RATE_WINDOW_MS,
+  );
+  if (recent.length >= SEARCH_RATE_MAX_PER_ACCOUNT) {
+    accountSearchLog.set(account, recent);
+    throw new Problem(
+      429,
+      "Web search rate limit reached. Please wait before searching again.",
+    );
+  }
+  recent.push(now);
+  accountSearchLog.set(account, recent);
+  globalSearchLog.push(now);
+}
+
 export async function search(
   query: string,
   signal: AbortSignal,
@@ -103,14 +165,22 @@ export async function search(
       503,
       "Web search unavailable. No free search key configured.",
     );
+  const cacheKey = JSON.stringify([docsOnly, query.trim().toLowerCase()]);
+  const now = Date.now();
+  const hit = searchCache.get(cacheKey);
+  if (hit && hit.until > now) {
+    send({ stage: "Using cached web search results" });
+    return hit.results;
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
     signal.throwIfAborted();
     send({ stage: attempt ? "Retrying web search" : "Searching the web" });
+    const reqSignal = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
     const response = await fetch("https://api.tavily.com/search", {
       method: "POST",
       redirect: "error",
       cache: "no-store",
-      signal,
+      signal: reqSignal,
       headers: {
         "Content-Type": "application/json",
         Authorization: "Bearer " + key,
@@ -125,6 +195,11 @@ export async function search(
     });
     if (!response.ok) {
       await response.body?.cancel();
+      if ([429, 432, 433].includes(response.status))
+        throw new Problem(
+          429,
+          "Web search free-tier quota or rate limit reached.",
+        );
       if (!attempt && [502, 503, 504].includes(response.status)) continue;
       throw new Problem(
         503,
@@ -138,9 +213,26 @@ export async function search(
     for (const r of data.results) {
       const url = publicLink(r.url);
       if (url && r.content.trim() && !sources.has(url))
-        sources.set(url, { url, text: r.content.slice(0, 2000) });
+        sources.set(url, {
+          url,
+          text: r.content.slice(0, 2000),
+          title: r.title?.trim().slice(0, 140),
+        });
     }
-    if (sources.size) return [...sources.values()];
+    if (sources.size) {
+      const results = [...sources.values()];
+      for (const [k, v] of searchCache) {
+        if (v.until <= now) searchCache.delete(k);
+      }
+      if (searchCache.size >= SEARCH_CACHE_MAX) {
+        searchCache.delete(searchCache.keys().next().value!);
+      }
+      searchCache.set(cacheKey, {
+        until: now + SEARCH_CACHE_TTL_MS,
+        results,
+      });
+      return results;
+    }
     break;
   }
   throw new Problem(422, "No usable public search results.");
@@ -200,9 +292,15 @@ export async function research(
       priority: 2,
       after: [],
       run: async () => {
-        hits = await cached("search", () =>
-          (tools.search ?? search)(plan.query, signal, send, plan.browser),
-        );
+        hits = await cached("search", () => {
+          enforceSearchQuota(scope);
+          return (tools.search ?? search)(
+            plan.query,
+            signal,
+            send,
+            plan.browser,
+          );
+        });
         if (!plan.browser) sources.push(...hits);
       },
     });
@@ -290,12 +388,22 @@ export async function research(
       done.add(task.id);
     }
     signal.throwIfAborted();
+    if (plan.search && plan.browser && hits.length) {
+      const seen = new Set(sources.map((s) => s.url));
+      for (const hit of hits) {
+        if (sources.length >= 5) break;
+        if (!seen.has(hit.url)) {
+          seen.add(hit.url);
+          sources.push(hit);
+        }
+      }
+    }
     send({ stage: "Checking sources and extracting relevant passages" });
     if (!sources.length) throw new Problem(422, "No readable sources.");
     if (plan.compare && sources.length < 2)
       throw new Problem(422, "Comparison needs at least two readable sources.");
     const terms = new Set(plan.query.toLowerCase().match(/[\p{L}\d]{4,}/gu));
-    const evidence = sources.map(({ url, text }) => {
+    const evidence = sources.map(({ url, text, title }) => {
       const sentences = text.replace(/\s+/g, " ").split(/(?<=[.!?]) /);
       const score = (s: string) =>
         s
@@ -311,19 +419,21 @@ export async function research(
         .join(" ")
         .trim()
         .slice(0, 650);
-      return { url, passage };
+      return { url, passage, title };
     });
     if (evidence.some((e) => !e.passage))
       throw new Problem(422, "Empty source excerpt.");
     if (structured) return JSON.stringify({ evidence });
-    const rows = evidence.map(({ url, passage }, i) => {
-      const safe = passage
+    const sanitizeText = (value: string) =>
+      value
         .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
         .replace(/[\p{P}\p{S}]/gu, (c) =>
           /^[!-~]$/.test(c) ? "&#" + c.codePointAt(0) + ";" : c,
         );
-      const citation =
-        "[" + (i + 1) + " · " + new URL(url).hostname + "](<" + url + ">)";
+    const rows = evidence.map(({ url, passage, title }, i) => {
+      const safe = sanitizeText(passage);
+      const label = title ? sanitizeText(title) : new URL(url).hostname;
+      const citation = "[" + (i + 1) + " · " + label + "](<" + url + ">)";
       return plan.compare
         ? "| " + citation + " | " + safe + " |"
         : citation + "\n\n> " + safe;

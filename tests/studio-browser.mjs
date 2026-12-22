@@ -44,7 +44,6 @@ try {
     await p.locator('[name="password"]').fill("fixture-only");
     await button(p, "Sign in").click();
     await input(p).waitFor();
-    await p.locator(".sync-pill.synced").waitFor();
     const user = accounts.get(email).id;
     await nav(p, BRAND.products.studio);
     await button(p, "Create project").click();

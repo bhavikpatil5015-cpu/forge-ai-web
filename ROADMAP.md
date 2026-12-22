@@ -96,6 +96,22 @@ Local verification passed all 85 unit tests (`pnpm test`), `pnpm lint`, `pnpm ty
 
 ---
 
+## Phase 2.6 — Clean UI & Web Search Integration
+
+**Status — implemented (local verification complete; live hosted verification pending).**
+
+| Module | Status | Notes |
+| --- | --- | --- |
+| Minimal chat header & empty state | verified | Removed the synced status badge, theme toggle, and right-side activity panel toggle from `.app-top`. Removed suggested prompt cards, introductory descriptions, agent preview pills, and the persistent Kado notice below the composer. Centered the new chat welcome heading and composer while preserving Auto, Assistant, and Agent modes. |
+| Settings & Privacy consolidation | verified | Moved live cloud sync status (with retry) and appearance controls into Settings (`General` and `Data & Privacy`), and moved Kado provider and sponsored-content disclosures into Settings (`Intelligence` and `Data & Privacy`) while retaining response-level sponsorship rules. |
+| Layout stability & session restoration | verified | Fixed `useWorkspace` `ready` state gating to eliminate session-restoration view/conversation flickering on reload, and tightened `.app-main` / `.chat-shell.is-empty` flex sizing to prevent overflow and unnecessary scrolling across 390, 768, and 1440 px viewports. |
+| Tavily Web Search integration | implemented | Added bounded 5-minute query caching, per-account hourly and global daily free-tier quota protection, 12s per-request fetch timeouts, fast-fail 429/432/433 quota handling, title-enriched source citations, query-string URL support for search results (`publicLink`), and combined Web Search + Browser Run evidence merging. Live Tavily calls remain unverified locally because `TAVILY_API_KEY` is not set in `.env.local`. |
+| Autonomous Browser preservation | verified | Preserved `ORIVELO_BROWSER` binding in `wrangler.jsonc` and `ORIVELO_BROWSER_FREE=1` server check in `src/server/research.ts`. |
+
+Local verification after final edits passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), all 86 unit tests (`pnpm test`), `pnpm build` (`next build --webpack`), and both Chromium suites (`pnpm test:browser` and `node tests/studio-browser.mjs`) at 390, 768, and 1440 px. Remaining items for live production verification: setting `TAVILY_API_KEY` in the server environment, confirming `ORIVELO_BROWSER_FREE=1` on Workers Free, and deploying via Linux CI for OpenNext/Wrangler.
+
+---
+
 ## Phase 3 — Autonomous Development Agent
 
 | Module | Status | Notes |

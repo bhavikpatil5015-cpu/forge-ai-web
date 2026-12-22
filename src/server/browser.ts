@@ -6,7 +6,7 @@ export type Activity = (event: {
   site?: string;
   image?: string;
 }) => void;
-export type Evidence = { url: string; text: string };
+export type Evidence = { url: string; text: string; title?: string };
 
 // Only reviewed public documentation hosts. Never accept an origin from a tool response.
 export const hosts = new Set([
@@ -26,7 +26,6 @@ export function publicLink(value: string) {
       u.username ||
       u.password ||
       u.port ||
-      u.search ||
       u.href.length > 500 ||
       !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(u.hostname) ||
       /\.(local|internal|localhost|home|lan)$/i.test(u.hostname)
@@ -41,6 +40,7 @@ export function publicLink(value: string) {
 export function approved(value: string) {
   const link = publicLink(value);
   return link &&
+    !new URL(link).search &&
     hosts.has(new URL(link).hostname) &&
     !/[%\\]|\b(login|logout|auth|delete|unsubscribe|token|reset|admin|api)\b/i.test(
       new URL(link).pathname,
