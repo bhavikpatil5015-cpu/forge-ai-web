@@ -20,7 +20,7 @@ import {
   type Conversation,
   type Mode,
   type View,
-  type ForgeState,
+  type OriveloState,
   type Update,
 } from "@/lib/workspace";
 
@@ -41,7 +41,7 @@ type Props = {
   view: View;
   mode: Mode;
   currentId: string | null;
-  state: ForgeState;
+  state: OriveloState;
   update: Update;
   navigate: (v: View, fresh?: boolean) => void;
   onModeChange: (mode: Mode) => void;

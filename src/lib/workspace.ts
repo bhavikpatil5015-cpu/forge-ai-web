@@ -18,7 +18,7 @@ export type Conversation = {
   pinned?: boolean;
 };
 export type Task = { id: string; title: string; owner: string; done: boolean };
-export type ForgeState = {
+export type OriveloState = {
   language?: string;
   instructions?: string;
   shareContext?: boolean;
@@ -66,7 +66,7 @@ export const defaultTasks: Task[] = [
     done: false,
   },
 ];
-export const initialState: ForgeState = {
+export const initialState: OriveloState = {
   conversations: [],
   tasks: defaultTasks,
   theme: "dark",
@@ -82,10 +82,10 @@ export type View =
   | "skills"
   | "settings"
   | "profile";
-export type Update = (fn: (s: ForgeState) => ForgeState) => void;
+export type Update = (fn: (s: OriveloState) => OriveloState) => void;
 export type Draft = { text: string; files: File[] };
 
-export function selection(state: ForgeState, id: string | null, mode: Mode) {
+export function selection(state: OriveloState, id: string | null, mode: Mode) {
   const current = state.conversations.find((c) => c.id === id);
   return { id: current?.id ?? null, mode: current?.mode ?? mode };
 }
@@ -111,7 +111,7 @@ export function promptFor(messages: Message[], response: Message) {
     );
 }
 export function addPrompt(
-  state: ForgeState,
+  state: OriveloState,
   id: string,
   mode: Mode,
   message: Message,
@@ -157,7 +157,7 @@ export function addPrompt(
   };
 }
 export function deliver(
-  state: ForgeState,
+  state: OriveloState,
   id: string,
   answer: Message,
   original?: Message,
@@ -190,7 +190,7 @@ export function deliver(
     ),
   };
 }
-export function togglePin(state: ForgeState, id: string): ForgeState {
+export function togglePin(state: OriveloState, id: string): OriveloState {
   return {
     ...state,
     conversations: state.conversations.map((c) =>
@@ -199,10 +199,10 @@ export function togglePin(state: ForgeState, id: string): ForgeState {
   };
 }
 export function setConversationProject(
-  state: ForgeState,
+  state: OriveloState,
   id: string,
   project: string | undefined,
-): ForgeState {
+): OriveloState {
   const clean = project?.trim() || undefined;
   return {
     ...state,

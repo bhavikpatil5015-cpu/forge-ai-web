@@ -1,5 +1,5 @@
 import { decode, storageKey } from "./storage.ts";
-import { initialState, type ForgeState } from "./workspace.ts";
+import { initialState, type OriveloState } from "./workspace.ts";
 
 export type SyncState = "loading" | "synced" | "error" | "saving";
 
@@ -29,8 +29,8 @@ export async function api(
     });
   return result;
 }
-type Edit = (state: ForgeState) => ForgeState;
-type Remote = { state: ForgeState; revision: number; imported: boolean };
+type Edit = (state: OriveloState) => OriveloState;
+type Remote = { state: OriveloState; revision: number; imported: boolean };
 export class CloudStore {
   private user: string;
   private listeners = new Set<() => void>();
@@ -47,7 +47,7 @@ export class CloudStore {
     imported: false,
   };
   private snapshot: {
-    state: ForgeState;
+    state: OriveloState;
     warning: string;
     syncError: string;
     syncState: SyncState;

@@ -96,7 +96,7 @@ export async function complete(
       "Shorten the request or attachments to fit the context budget.",
     );
   const safety = kado ? await kadoIdentifier(userId) : undefined;
-  console.info("[forge:run] upstream_request", {
+  console.info("[orivelo:run] upstream_request", {
     provider,
     model,
     structured,
@@ -143,7 +143,7 @@ export async function complete(
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   } catch (err) {
-    console.error("[forge:run] upstream_fetch_error", {
+    console.error("[orivelo:run] upstream_fetch_error", {
       provider,
       errorName: err instanceof Error ? err.name : "UnknownError",
       detail: sanitizeErrorMessage(err),
@@ -151,7 +151,7 @@ export async function complete(
     if (signal.aborted) throw signal.reason;
     throw new Problem(502, "Unable to reach the configured AI runtime.");
   }
-  console.info("[forge:run] upstream_response", {
+  console.info("[orivelo:run] upstream_response", {
     provider,
     status: response.status,
     contentType: response.headers.get("content-type"),
@@ -193,7 +193,7 @@ export async function complete(
     try {
       event = JSON.parse(data);
     } catch {
-      console.error("[forge:run] upstream_sse_parse_error", {
+      console.error("[orivelo:run] upstream_sse_parse_error", {
         provider,
         eventCount,
       });
@@ -201,7 +201,7 @@ export async function complete(
     }
     eventCount += 1;
     if (event.error) {
-      console.error("[forge:run] upstream_sse_error_event", {
+      console.error("[orivelo:run] upstream_sse_error_event", {
         provider,
         eventCount,
       });
@@ -226,7 +226,7 @@ export async function complete(
       delta(chunk);
     }
   }
-  console.info("[forge:run] upstream_stream_complete", {
+  console.info("[orivelo:run] upstream_stream_complete", {
     provider,
     done,
     eventCount,

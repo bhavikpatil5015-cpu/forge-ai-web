@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import type { Conversation, Mode, Task } from "@/lib/workspace";
 import type { SyncState } from "@/lib/cloud";
-import type { Progress } from "@/lib/forge-service";
+import type { Progress } from "@/lib/orivelo-service";
 
 export function ActivityPanel({
   open,

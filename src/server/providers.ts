@@ -13,11 +13,10 @@ export function runtime() {
 
   // Preserve explicit legacy runtime configuration (including local fixtures).
   // Never send a Kado key to an alternate endpoint.
-  const {
-    FORGE_AI_URL: url,
-    FORGE_AI_MODEL: model,
-    FORGE_AI_TOKEN: token,
-  } = process.env;
+  // Supports ORIVELO_AI_* with backward-compatible FORGE_AI_* aliases.
+  const url = process.env.ORIVELO_AI_URL ?? process.env.FORGE_AI_URL;
+  const model = process.env.ORIVELO_AI_MODEL ?? process.env.FORGE_AI_MODEL;
+  const token = process.env.ORIVELO_AI_TOKEN ?? process.env.FORGE_AI_TOKEN;
   if (url === KADO_ENDPOINT && token) return managedKado(token.trim());
   if (token?.trim().startsWith("kado_live_"))
     throw new Problem(
@@ -84,7 +83,7 @@ export function providerCapabilities(): ProviderDescriptor[] {
       supportsAutonomousCoding: false,
       supportsToolExecution: false,
       requiresSafetyIdentifier: false,
-      note: "Explicitly configured via FORGE_AI_URL / FORGE_AI_MODEL / FORGE_AI_TOKEN.",
+      note: "Explicitly configured via ORIVELO_AI_URL / ORIVELO_AI_MODEL / ORIVELO_AI_TOKEN (legacy FORGE_AI_* aliases supported).",
     },
     {
       id: "coding-runtime",

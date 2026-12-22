@@ -114,7 +114,7 @@ test("no unauthorized provider and recover interrupted tasks only", () => {
 
 test("deflate output is checked during inflation even with false metadata", async () => {
   const { deflateRawSync } = await import("node:zlib");
-  const content = "hello from forge ".repeat(80);
+  const content = "hello from orivelo ".repeat(80);
   const raw = new Uint8Array(
     await buildZipBlob([{ path: "a.js", content }]).arrayBuffer(),
   );

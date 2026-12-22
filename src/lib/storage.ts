@@ -1,6 +1,6 @@
 import {
   initialState,
-  type ForgeState,
+  type OriveloState,
   type Conversation,
   type Message,
   type Task,
@@ -8,8 +8,8 @@ import {
 
 // Reuse the legacy key so migration is a single atomic setItem.
 export const storageKey = "forge-ai-phase1-v1";
-type Change = (state: ForgeState) => ForgeState;
-type Snapshot = { version: 2; revision: number; state: ForgeState };
+type Change = (state: OriveloState) => OriveloState;
+type Snapshot = { version: 2; revision: number; state: OriveloState };
 type Lock = (name: string, work: () => void) => Promise<void>;
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -58,7 +58,7 @@ function task(v: unknown): v is Task {
     typeof v.done === "boolean"
   );
 }
-function valid(v: unknown): v is ForgeState {
+function valid(v: unknown): v is OriveloState {
   return (
     object(v) &&
     records(v.conversations, conversation) &&
@@ -87,7 +87,7 @@ export function decode(raw: string | null): Snapshot {
 
 // Salvage independent records for a temporary session only. Never write a
 // partial reconstruction over the original string or interpret a future schema.
-function salvage(raw: string): ForgeState {
+function salvage(raw: string): OriveloState {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -144,7 +144,7 @@ export class WorkspaceStore {
     };
   };
   read = () => this.snapshot;
-  private publish(state: ForgeState, warning = "") {
+  private publish(state: OriveloState, warning = "") {
     this.snapshot = { state, warning };
     this.listeners.forEach((listener) => listener());
   }

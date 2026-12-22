@@ -19,7 +19,7 @@ export const POST = route(async (req) => {
   const input = await body(req, job);
   const provider = runtime();
   const requestId = input.request;
-  console.info("[forge:run] request_validated", {
+  console.info("[orivelo:run] request_validated", {
     requestId,
     kind: input.kind,
     provider: provider.kado ? "kado" : "legacy",
@@ -89,12 +89,12 @@ export const POST = route(async (req) => {
     input.kind = decision.route.executionMode;
   const db = database(),
     key = input.request;
-  console.info("[forge:run] workspace_loaded", {
+  console.info("[orivelo:run] workspace_loaded", {
     requestId: key,
     historyTurns: history.length,
   });
   await reserve(id, key, input.kind);
-  console.info("[forge:run] usage_reserved", {
+  console.info("[orivelo:run] usage_reserved", {
     requestId: key,
     kind: input.kind,
   });
@@ -151,7 +151,7 @@ export const POST = route(async (req) => {
             [state.language, state.instructions].filter(Boolean).join(". "),
             signal,
             async (label, messages, last, step) => {
-              console.info("[forge:run] stage_start", {
+              console.info("[orivelo:run] stage_start", {
                 requestId: key,
                 step,
                 stage: label,
@@ -185,7 +185,7 @@ export const POST = route(async (req) => {
                     .from("agent_execution_events")
                     .insert({ ...base, label, result: validated }),
                 );
-              console.info("[forge:run] stage_done", {
+              console.info("[orivelo:run] stage_done", {
                 requestId: key,
                 step,
                 stage: label,
@@ -197,14 +197,14 @@ export const POST = route(async (req) => {
             proposal,
           );
           await finish(id, key, "done");
-          console.info("[forge:run] completed", {
+          console.info("[orivelo:run] completed", {
             requestId: key,
             kind: input.kind,
           });
           send({ done: true });
         } catch (err) {
           const stopped = cancel.signal.aborted || req.signal.aborted;
-          console.error("[forge:run] failed", {
+          console.error("[orivelo:run] failed", {
             requestId: key,
             kind: input.kind,
             stopped,

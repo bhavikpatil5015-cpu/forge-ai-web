@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checked } from "./database";
-import { initialState, type ForgeState } from "@/lib/workspace";
+import { initialState, type OriveloState } from "@/lib/workspace";
 const id = z.string().min(1).max(128);
 const message = z.object({
   id,
@@ -65,5 +65,5 @@ export async function readWorkspace(
     revision: 0,
     imported: false,
     state: { ...initialState, name: name.slice(0, 100) || "Member" },
-  }) as { revision: number; imported: boolean; state: ForgeState };
+  }) as { revision: number; imported: boolean; state: OriveloState };
 }

@@ -2,7 +2,7 @@ import {syntaxWarning} from "@/lib/syntax";
 import { makeId } from "@/lib/workspace";
 import { routeIntent } from "@/lib/router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { generateText, upload, type Progress } from "@/lib/forge-service";
+import { generateText, upload, type Progress } from "@/lib/orivelo-service";
 import {
   Pending,
   addPrompt,
@@ -13,14 +13,14 @@ import {
   type Draft,
   type Conversation,
   type Mode,
-  type ForgeState,
+  type OriveloState,
 } from "@/lib/workspace";
 
 export function useConversations(
   conversations: Conversation[],
   current: Conversation | undefined,
   mode: Mode,
-  update: (edit: (s: ForgeState) => ForgeState) => Promise<void>,
+  update: (edit: (s: OriveloState) => OriveloState) => Promise<void>,
   userId: string,
   select: (id: string) => void,
 ) {

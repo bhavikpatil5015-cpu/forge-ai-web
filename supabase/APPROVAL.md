@@ -1,4 +1,4 @@
-# Hosted change proposal for Forge AI Web
+# Hosted change proposal for Orivelo AI Web
 
 **Status — pending separate approval.** The sole target is `forge-ai-web` with reference `xmcbdyslpsnjkkqphpvx`. The proposal does not create a Supabase project, enable billing or change another application.
 

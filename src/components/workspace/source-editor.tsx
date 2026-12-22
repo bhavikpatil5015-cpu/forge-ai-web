@@ -10,7 +10,7 @@ import { undo, redo, indentWithTab } from "@codemirror/commands";
 import { useEffect, useRef, useEffectEvent } from "react";
 import { Redo2, Search, Undo2 } from "lucide-react";
 
-const forgeEditorTheme = EditorView.theme({
+const oriveloEditorTheme = EditorView.theme({
   "&": {
     color: "var(--ink)",
     backgroundColor: "var(--code-bg)",
@@ -104,7 +104,7 @@ export default function SourceEditor({
       doc: initial(),
       extensions: [
         basicSetup,
-        forgeEditorTheme,
+        oriveloEditorTheme,
         keymap.of([indentWithTab]),
         syntax,
         EditorView.contentAttributes.of({ "aria-label": "Edit " + path }),

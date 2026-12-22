@@ -4,7 +4,7 @@ import { admin, body, sameOrigin } from "../src/server/security.ts";
 import { validateText } from "../src/server/file-policy.ts";
 import { execute, job } from "../src/server/agent.ts";
 import { context, complete, runtime } from "../src/server/intelligence.ts";
-import { generateText } from "../src/lib/forge-service.ts";
+import { generateText } from "../src/lib/orivelo-service.ts";
 import { initialState } from "../src/lib/workspace.ts";
 import { CloudStore } from "../src/lib/cloud.ts";
 import { z } from "zod";
@@ -16,7 +16,7 @@ test("only explicit admin UUIDs match; no user metadata fallback", () => {
   assert.ok(!admin(id.slice(2), id));
 });
 test("foreign origins and oversized requests are rejected", async () => {
-  const req = new Request("https://forge.invalid/api", {
+  const req = new Request("https://orivelo.invalid/api", {
     method: "POST",
     headers: {
       origin: "https://other.invalid",
@@ -24,7 +24,7 @@ test("foreign origins and oversized requests are rejected", async () => {
     },
     body: '"example"',
   });
-  assert.throws(() => sameOrigin(req, "https://forge.invalid"), /origin/);
+  assert.throws(() => sameOrigin(req, "https://orivelo.invalid"), /origin/);
   await assert.rejects(body(req, z.string(), 3), /limit/);
 });
 test("file policy accepts plain UTF-8 and blocks binary, oversized, path and executable uploads", () => {

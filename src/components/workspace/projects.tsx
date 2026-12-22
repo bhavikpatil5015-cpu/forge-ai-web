@@ -2,7 +2,7 @@ import { useSignal } from "./realtime";
 import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/cloud";
-import { generateText, type Progress } from "@/lib/forge-service";
+import { generateText, type Progress } from "@/lib/orivelo-service";
 import type { Task } from "@/lib/workspace";
 
 type RecordItem = {
@@ -278,7 +278,7 @@ export function Projects({
   }
 
   return (
-    <div className="forge-panel">
+    <div className="orivelo-panel">
       <form
         className="card task-panel"
         onSubmit={(e) => {

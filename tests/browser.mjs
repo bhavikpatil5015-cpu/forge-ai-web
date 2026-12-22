@@ -73,9 +73,9 @@ try {
           getComputedStyle(e).animationName,
           parseFloat(getComputedStyle(e).animationDuration),
         ]);
-    assert.deepEqual(await animation(), ["forge-enter", 0.42]);
+    assert.deepEqual(await animation(), ["orivelo-enter", 0.42]);
     await p.emulateMedia({ reducedMotion: "reduce" });
-    assert.deepEqual(await animation(), ["forge-enter", 0.00001]);
+    assert.deepEqual(await animation(), ["orivelo-enter", 0.00001]);
     if (width < 1024) {
       await p.locator(".landing-menu-button").click();
       await p.locator(".landing-mobile-nav").waitFor();

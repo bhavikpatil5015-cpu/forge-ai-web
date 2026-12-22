@@ -12,7 +12,10 @@ export const privateHeaders = {
   Expires: "0",
   "X-Content-Type-Options": "nosniff",
 };
-export function admin(id: string, list = process.env.FORGE_ADMIN_IDS ?? "") {
+export function admin(
+  id: string,
+  list = process.env.ORIVELO_ADMIN_IDS ?? process.env.FORGE_ADMIN_IDS ?? "",
+) {
   return (
     !!id &&
     list

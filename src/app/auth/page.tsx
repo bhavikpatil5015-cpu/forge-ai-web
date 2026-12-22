@@ -76,7 +76,7 @@ function AuthContent() {
           result.url === "/workspace" &&
           typeof BroadcastChannel !== "undefined"
         ) {
-          const channel = new BroadcastChannel("forge-web-auth");
+          const channel = new BroadcastChannel("orivelo-web-auth");
           channel.postMessage("changed");
           channel.close();
         }

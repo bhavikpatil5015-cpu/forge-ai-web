@@ -48,14 +48,14 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://xmcbdyslpsnjkkqphpvx.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
-          APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://forge-ai-web.example.com' }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://orivelo-ai-web.example.com' }}
 
       - name: OpenNext Cloudflare build (Linux)
         run: pnpm exec opennextjs-cloudflare build
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://xmcbdyslpsnjkkqphpvx.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
-          APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://forge-ai-web.example.com' }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://orivelo-ai-web.example.com' }}
 
       - name: Inspect OpenNext bundle & WASM assets
         run: |

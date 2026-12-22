@@ -12,7 +12,7 @@ const topics: Topic[] = [
   "operations",
   "files",
 ];
-const eventName = (user: string, topic: Topic) => "forge:" + user + ":" + topic;
+const eventName = (user: string, topic: Topic) => "orivelo:" + user + ":" + topic;
 
 // Panels listen locally. Only the workspace owns a socket and auth renewal.
 export function useSignal(user: string, topic: Topic) {

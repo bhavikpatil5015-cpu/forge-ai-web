@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Account, Settings } from "./account";
 import { Projects } from "./projects";
-import type { ForgeState, Update } from "@/lib/workspace";
+import type { OriveloState, Update } from "@/lib/workspace";
 import { type View } from "@/lib/workspace";
 import { names } from "./sidebar";
 
@@ -41,7 +41,7 @@ export function Modules({
   avatarUrl = null,
 }: {
   view: View;
-  state: ForgeState;
+  state: OriveloState;
   update: Update;
   clear: () => void;
   user: string;

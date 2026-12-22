@@ -25,7 +25,7 @@ import { api } from "@/lib/cloud";
 import { Button } from "@/components/ui/button";
 import { loadProjects } from "@/lib/dev-workspace";
 import { History, Pages } from "./projects";
-import type { ForgeState, Update } from "@/lib/workspace";
+import type { OriveloState, Update } from "@/lib/workspace";
 
 export function Account({
   user,
@@ -54,7 +54,7 @@ export function Account({
         { "x-confirm-delete": action === "delete" ? "DELETE" : "" },
       );
       if (typeof BroadcastChannel !== "undefined") {
-        const channel = new BroadcastChannel("forge-web-auth");
+        const channel = new BroadcastChannel("orivelo-web-auth");
         channel.postMessage("changed");
         channel.close();
       }
@@ -136,7 +136,7 @@ export function Settings({
   email = "",
 }: {
   user: string;
-  state: ForgeState;
+  state: OriveloState;
   update: Update;
   imported: boolean;
   importLegacy: () => Promise<void>;

@@ -43,7 +43,7 @@ export function useWorkspace(userId: string) {
     const stopWatching = watchWorkspace(userId, sync);
     const channel =
       typeof BroadcastChannel !== "undefined"
-        ? new BroadcastChannel("forge-web-auth")
+        ? new BroadcastChannel("orivelo-web-auth")
         : null;
     if (channel)
       channel.onmessage = () => window.location.replace("/workspace");

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Projects } from "./projects";
 import { Button } from "@/components/ui/button";
 import { makeId } from "@/lib/workspace";
-import type { ForgeState, Update } from "@/lib/workspace";
+import type { OriveloState, Update } from "@/lib/workspace";
 import { BRAND } from "@/lib/brand";
 import { Plus, Trash2 } from "lucide-react";
 
@@ -21,7 +21,7 @@ export function DevTeam({
   user,
   update,
 }: {
-  state: ForgeState;
+  state: OriveloState;
   user: string;
   update: Update;
 }) {
