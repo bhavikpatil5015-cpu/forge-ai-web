@@ -1,4 +1,4 @@
-import { understand, preparePlan } from "@/lib/planning";
+import { checkResearchAccess } from "@/server/research";
 import { verify } from "@/server/verification";
 import { identity } from "@/server/auth";
 import { body, route, Problem, privateHeaders } from "@/server/security";
@@ -11,27 +11,12 @@ import {
   sanitizeErrorMessage,
   type Turn,
 } from "@/server/intelligence";
-import { job, execute } from "@/server/agent";
+import { job, orchestrate } from "@/server/agent";
 import { documentText } from "@/server/files";
 import { reserve, finish } from "@/server/usage";
 export const POST = route(async (req) => {
   const { id, client } = await identity(req);
   const input = await body(req, job);
-  const provider = runtime();
-  const requestId = input.request;
-  console.info("[orivelo:run] request_validated", {
-    requestId,
-    kind: input.kind,
-    provider: provider.kado ? "kado" : "legacy",
-    hasConversation: Boolean(input.conversation),
-    fileCount: input.files.length,
-    structured: input.structured,
-  });
-  if (provider.kado && (input.kind === "team" || input.kind === "workflow"))
-    throw new Problem(
-      503,
-      "Kado supports interactive Assistant and Agent requests. Dev Team and automation execution require a separately approved runtime.",
-    );
   if (
     ((input.kind === "team" || input.kind === "workflow") && !input.approved) ||
     (input.kind === "workflow" && !input.steps.length)
@@ -62,6 +47,7 @@ export const POST = route(async (req) => {
   }
   job.parse(input);
   const { state } = await readWorkspace(client, id);
+  let projectLabel = "";
   let history: Turn[] = [];
   if (input.conversation) {
     const chat = state.conversations.find((c) => c.id === input.conversation);
@@ -73,20 +59,27 @@ export const POST = route(async (req) => {
     );
     if (!chat || index === undefined || index < 0 || chat.mode !== input.kind)
       throw new Problem(409, "Save the conversation before retrying.");
+    if (state.shareContext !== false) projectLabel = chat.project ?? "";
     if (state.shareContext !== false)
       history = context(chat.messages.slice(0, index), 8000, input.prompt);
   }
-  const decision = understand(
-    input.prompt,
-    history.findLast((t) => t.role === "user")?.content,
-    input.files.length > 0,
-  );
-  if (
-    input.automatic &&
-    input.conversation &&
-    (input.kind === "assistant" || input.kind === "agent")
-  )
-    input.kind = decision.route.executionMode;
+  const pipeline = orchestrate(input, history);
+  checkResearchAccess(pipeline.web);
+  const provider = pipeline.web ? undefined : runtime();
+  const requestId = input.request;
+  console.info("[orivelo:run] request_validated", {
+    requestId,
+    kind: input.kind,
+    provider: pipeline.web ? "research" : provider?.kado ? "kado" : "legacy",
+    hasConversation: Boolean(input.conversation),
+    fileCount: input.files.length,
+    structured: input.structured,
+  });
+  if (provider?.kado && (input.kind === "team" || input.kind === "workflow"))
+    throw new Problem(
+      503,
+      "Kado supports interactive Assistant and Agent requests. Dev Team and automation execution require a separately approved runtime.",
+    );
   const db = database(),
     key = input.request;
   console.info("[orivelo:run] workspace_loaded", {
@@ -127,7 +120,7 @@ export const POST = route(async (req) => {
           if (!signal.aborted) send({ heartbeat: true });
         }, 15000);
         try {
-          send({ stage: "Analyzing attachments and context" });
+          if(input.files.length) send({ stage: "Reading attachments" });
           const docs = await Promise.all(
             input.files.map(async (file) =>
               (await documentText(client, id, file)).slice(
@@ -136,21 +129,16 @@ export const POST = route(async (req) => {
               ),
             ),
           );
-          let proposal: ReturnType<typeof preparePlan> | undefined;
-          if (
-            input.kind === "agent" &&
-            decision.route.intent === "development"
-          ) {
-            send({ stage: "Understanding requirements and preparing plan" });
-            proposal = preparePlan(decision.request);
-          }
-          await execute(
-            input,
-            history,
+          const result = await pipeline.run(
+            JSON.stringify([id, input.conversation]),
             docs,
-            [state.language, state.instructions].filter(Boolean).join(". "),
+            [state.language, state.instructions, projectLabel]
+              .filter(Boolean)
+              .join(". "),
             signal,
-            async (label, messages, last, step) => {
+            send,
+            provider?.kado ?? false,
+            async (label, messages, last, step, proposal) => {
               console.info("[orivelo:run] stage_start", {
                 requestId: key,
                 step,
@@ -193,9 +181,9 @@ export const POST = route(async (req) => {
               if (last) send({ delta: validated });
               return validated;
             },
-            provider.kado,
-            proposal,
           );
+          signal.throwIfAborted();
+          if (result) send({ delta: result });
           await finish(id, key, "done");
           console.info("[orivelo:run] completed", {
             requestId: key,

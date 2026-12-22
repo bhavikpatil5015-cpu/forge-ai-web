@@ -1,3 +1,7 @@
+import { researchPlan, research } from "./research.ts";
+import type { Activity } from "./browser.ts";
+import { understand, preparePlan } from "../lib/planning.ts";
+
 import { team } from "./team.ts";
 import { z } from "zod";
 import type { Turn } from "./intelligence.ts";
@@ -23,7 +27,51 @@ export type AgentTaskStatus =
   | "completed"
   | "cancelled"
   | "failed";
-// Browser capabilities cannot be invoked by the server or by model output.
+// Only a validated user request can select a tool. No model-driven dispatch.
+export function orchestrate(input: Job, history: Turn[]) {
+  const decision = understand(
+    input.prompt,
+    history.findLast((t) => t.role === "user")?.content,
+    input.files.length > 0,
+  );
+  const web = researchPlan(input);
+  if (
+    input.automatic &&
+    input.conversation &&
+    (input.kind === "assistant" || input.kind === "agent")
+  )
+    input.kind = decision.route.executionMode;
+  const development =
+    input.kind === "agent" && decision.route.intent === "development";
+  return {
+    web,
+    async run(
+      scope: string,
+      docs: string[],
+      preferences: string,
+      signal: AbortSignal,
+      send: Activity,
+      managed: boolean,
+      step: Parameters<typeof execute>[5],
+    ) {
+      if (web) return research(web, scope, input.structured, signal, send);
+      if (development)
+        send({ stage: "Understanding requirements and preparing plan" });
+      const proposal = development ? preparePlan(decision.request) : undefined;
+      await execute(
+        input,
+        history,
+        docs,
+        preferences,
+        signal,
+        step,
+        managed,
+        proposal,
+      );
+    },
+  };
+}
+
 export { tools as toolRegistry } from "../lib/tools.ts";
 export function stages(input: Job): readonly (readonly [string, string])[] {
   switch (input.kind) {
@@ -68,9 +116,10 @@ export async function execute(
     messages: Turn[],
     last: boolean,
     index: number,
+    proposal?: ReturnType<typeof preparePlan>,
   ) => Promise<string>,
   managedKado = false,
-  proposal?: unknown,
+  proposal?: ReturnType<typeof preparePlan>,
 ) {
   // Kado is intended for interactive, everyday assistance rather than heavy
   // coding-agent loops. Produce a useful plan and response in one bounded turn.
@@ -109,7 +158,7 @@ export async function execute(
         }),
       },
     ];
-    result = await run(label, messages, last, i);
+    result = await run(label, messages, last, i, proposal);
     signal.throwIfAborted();
     shared.push(label + ": " + result.slice(0, 2200));
   }

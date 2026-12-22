@@ -1,4 +1,4 @@
-import {syntaxWarning} from "@/lib/syntax";
+import { syntaxWarning } from "@/lib/syntax";
 import { makeId } from "@/lib/workspace";
 import { routeIntent } from "@/lib/router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -76,6 +76,11 @@ export function useConversations(
       resolvedMode?: Mode,
     ) {
       setBusy((s) => new Set(s).add(id));
+      let finalStage = "Failed";
+      setStreams((old) => ({
+        ...old,
+        [id]: { stage: "Starting", content: "" },
+      }));
       try {
         const report = (status: Progress) => {
           if (!signal.aborted) setStreams((old) => ({ ...old, [id]: status }));
@@ -114,13 +119,16 @@ export function useConversations(
             conversation: id,
             promptId: prompt.id,
             files: fileIds,
-            structured,automatic:autoMode,
+            structured,
+            automatic: autoMode,
           },
           signal,
           report,
         );
         if (signal.aborted) return;
-        const content = structured ? generated : generated + await syntaxWarning(generated);
+        const content = structured
+          ? generated
+          : generated + (await syntaxWarning(generated));
         if (signal.aborted) return;
         const answer: Message = {
           id: makeId(),
@@ -129,6 +137,7 @@ export function useConversations(
           createdAt: Date.now(),
           replyTo: prompt.id,
         };
+        finalStage = "Completed";
         update((state) => deliver(state, id, answer, original));
       } catch (error) {
         if (!signal.aborted)
@@ -141,7 +150,22 @@ export function useConversations(
         if (mounted.current)
           setStreams((old) => {
             const next = { ...old };
-            delete next[id];
+            if (
+              old[id]?.site ||
+              old[id]?.steps?.some((s) => s.startsWith("Planned "))
+            ) {
+              next[id] = {
+                ...old[id],
+                stage: signal.aborted ? "Cancelled" : finalStage,
+                content: "",
+              };
+              const inactive = Object.keys(next).filter(
+                (k) =>
+                  k !== id &&
+                  ["Completed", "Cancelled", "Failed"].includes(next[k].stage),
+              );
+              for (const k of inactive.slice(0, -2)) delete next[k];
+            } else delete next[id];
             return next;
           });
         if (mounted.current)
@@ -152,7 +176,7 @@ export function useConversations(
           });
       }
     },
-    [current?.mode, mode, update, flash, pending, userId, structured,autoMode],
+    [current?.mode, mode, update, flash, pending, userId, structured, autoMode],
   );
   const submitting = useRef(false);
   function handleSend(text = draft.text) {
@@ -175,7 +199,8 @@ export function useConversations(
       !current && autoMode
         ? routeIntent(content, { hasFiles: draft.files.length > 0 })
         : null;
-    const effectiveMode: Mode = current?.mode ?? decision?.executionMode ?? mode;
+    const effectiveMode: Mode =
+      current?.mode ?? decision?.executionMode ?? mode;
     const id = current?.id ?? makeId();
     const signal = pending.begin(id);
     if (!signal) return;

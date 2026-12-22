@@ -55,6 +55,38 @@ const SIMPLE_QA_PATTERNS: RegExp[] = [
   /^(what\s+is|what's|who\s+is|why\s+is|when\s+did|define|explain\s+briefly|kya\s+hai|matlab\s+kya)\b/i,
 ];
 
+export function researchIntent(p: string) {
+  if (
+    /\b(?:offline|without (?:web|search|browsing)|(?:do not|don't|never) (?:browse|search)|no (?:web|search)|research plan|research workflow)\b/i.test(
+      p,
+    )
+  )
+    return;
+  const urls = [
+    ...new Set(
+      (p.match(/https?:\/\/[^\s<>"']+/gi) ?? []).map((u) =>
+        u.replace(/[.,)]+$/, ""),
+      ),
+    ),
+  ];
+  const browser =
+    /\b(?:deep research|browse the web|open the website|take a screenshot)\b/i.test(
+      p,
+    ) ||
+    (!!urls.length &&
+      /\b(browse|visit|screenshot|scroll|click|read|open|compare|summari[sz]e|analy[sz]e|extract|inspect|check)\b/i.test(
+        p,
+      ));
+  if (
+    !browser &&
+    !/\b(?:search (?:the )?(?:web|online|for)|web search|look up|find sources|latest (?:news|updates|prices|version)|current (?:price|weather)|research\s+(?!workflow|plan|notes|paper)|with citations|search karo)\b|वेब पर खोज/i.test(
+      p,
+    )
+  )
+    return;
+  return { urls, browser: browser || urls.length > 0 };
+}
+
 export function routeIntent(
   prompt: string,
   options: {
@@ -75,6 +107,18 @@ export function routeIntent(
     };
   }
 
+  const research = researchIntent(text);
+  if (research)
+    return {
+      intent: "agent",
+      executionMode: "agent",
+      label: research.browser ? "Auto → Browser" : "Auto → Web Search",
+      reason: research.browser
+        ? "Read approved public pages"
+        : "Search public sources via Tavily",
+      suggestStudio: false,
+    };
+
   // Strong greeting / short factual Q&A stays lightweight unless files or explicit code edits are requested.
   if (
     !hasFiles &&
@@ -94,7 +138,9 @@ export function routeIntent(
   if (
     DEVELOPMENT_PATTERNS.some((p) => p.test(text)) ||
     (hasActiveProject &&
-      /\b(edit|modify|update|rename|add|remove|fix|check|test|run)\b/i.test(text))
+      /\b(edit|modify|update|rename|add|remove|fix|check|test|run)\b/i.test(
+        text,
+      ))
   ) {
     return {
       intent: "development",

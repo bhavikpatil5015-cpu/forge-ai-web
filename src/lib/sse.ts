@@ -16,9 +16,10 @@ export async function* events(
       const { value, done } = await reader.read();
       signal.throwIfAborted();
       buffer += decoder.decode(value, { stream: !done });
-      if (buffer.length > 262144) throw Error("Oversized event");
       const lines = buffer.split(/\r?\n/);
       buffer = done ? "" : (lines.pop() ?? "");
+      if (buffer.length > 262144 || lines.some((line) => line.length > 262144))
+        throw Error("Oversized event");
       for (const line of lines)
         if (line.startsWith("data:")) yield line.slice(5).trim();
       if (done) break;

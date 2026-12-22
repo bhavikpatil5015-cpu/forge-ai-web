@@ -28,7 +28,7 @@ export function sameOrigin(req: Request, origin: string) {
   if (req.method !== "GET" && (!origin || req.headers.get("origin") !== origin))
     throw new Problem(403, "Untrusted request origin.");
 }
-export async function bytes(req: Request, max: number) {
+export async function bytes(req: Request | Response, max: number) {
   if (!req.body || Number(req.headers.get("content-length")) > max)
     throw new Problem(413, "Request too large or empty.");
   const reader = req.body.getReader(),

@@ -1,3 +1,4 @@
+import { verifyBrowser } from "./research-browser.mjs";
 import { BRAND } from "../src/lib/brand.ts";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -56,6 +57,7 @@ async function login(p, email) {
   await input(p).waitFor();
 }
 try {
+  const frames = await verifyBrowser(browser);
   for (const width of [390, 768, 1440]) {
     const context = await browser.newContext({
       baseURL,
@@ -196,6 +198,34 @@ try {
         401,
       );
       await login(p, "other@example.com");
+      await send(p, "Take a screenshot of https://react.dev/");
+      await p
+        .getByText(/Browser unavailable/)
+        .first()
+        .waitFor();
+
+      assert.equal(await p.locator(".browser-frame img").count(), 0);
+      // Replay the real local Chromium captures through the conversation UI.
+      await p.route("**/api/run", (route) =>
+        route.fulfill({
+          contentType: "text/event-stream",
+          body: [...frames, { delta: "Read the docs" }, { done: true }]
+            .map((event) => "data: " + JSON.stringify(event) + "\n\n")
+            .join(""),
+        }),
+      );
+      await send(p, "Take a screenshot of https://react.dev/docs");
+      await p
+        .locator(".stream-card")
+        .getByText("Completed", { exact: true })
+        .waitFor();
+      await p.locator(".browser-frame summary").click();
+      assert.ok(
+        await p
+          .locator(".browser-frame img")
+          .evaluate((img) => img.naturalWidth > 0),
+      );
+      await check(p);
       assert.equal(
         await p.getByTitle("First plan", { exact: true }).count(),
         0,

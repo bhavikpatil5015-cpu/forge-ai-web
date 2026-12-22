@@ -1,6 +1,12 @@
 import { events } from "./sse.ts";
 import type { Job } from "../server/agent";
-export type Progress = { stage: string; content: string };
+export type Progress = {
+  stage: string;
+  content: string;
+  site?: string;
+  image?: string;
+  steps?: string[];
+};
 export async function generateText(
   user: string,
   input: Partial<Job>,
@@ -19,14 +25,24 @@ export async function generateText(
   let content = "",
     stage = "Starting",
     last = 0;
+  let site: string | undefined, image: string | undefined;
+  const steps: string[] = [];
   for await (const line of events(response.body, signal)) {
     const event = JSON.parse(line);
     if (event.error) throw Error(event.error);
-    if (event.stage) stage = event.stage;
+    if (event.stage) {
+      stage = event.stage;
+      steps.push(stage);
+      if (event.site && event.site !== site) {
+        site = event.site;
+        image = undefined;
+      }
+      if (event.image) image = event.image;
+    }
     if (event.delta) content += event.delta;
     if (event.done && content) return content;
     if (event.stage || Date.now() - last > 48) {
-      report({ stage, content });
+      report({ stage, content, site, image, steps: steps.slice(-12) });
       last = Date.now();
     }
   }

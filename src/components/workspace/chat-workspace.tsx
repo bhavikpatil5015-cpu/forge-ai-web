@@ -1,4 +1,4 @@
-import {TaskPanel} from "./studio-task"
+import { TaskPanel } from "./studio-task";
 import { ArrowUpRight, Bot, Sparkles } from "lucide-react";
 import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
@@ -7,7 +7,7 @@ import { OriveloLogo } from "@/components/orivelo-logo";
 import type { Chat } from "./use-conversations";
 
 type Props = {
-  userId?:string;
+  userId?: string;
   current?: Conversation;
   chat: Chat;
   onModeChange: (mode: Mode) => void;
@@ -50,18 +50,16 @@ function ChatWorkspace({
   return (
     <div className="chat-shell">
       <div className="chat-feed">
-        {isAgent&&userId&&<TaskPanel user={userId}/>}
+        {isAgent && userId && <TaskPanel user={userId} />}
         {!current?.messages.length ? (
           <div className="empty-chat">
             <span className="empty-mark" aria-hidden="true">
               {isAgent ? <Bot size={21} /> : <Sparkles size={21} />}
             </span>
-            <h1>
-              {isAgent ? "Agent planning mode" : "How can I help today?"}
-            </h1>
+            <h1>{isAgent ? "Agent planning mode" : "How can I help today?"}</h1>
             <p className="empty-sub">
               {isAgent
-                ? "Decompose goals into ordered text steps, deliverables, and open human actions. No external tools are executed."
+                ? "Plan deliverables or research public sources with configured read-only tools."
                 : "Start a focused conversation with Markdown, tables, code blocks, and optional text attachments."}
             </p>
             {isAgent && (
@@ -69,7 +67,7 @@ function ChatWorkspace({
                 <span className="pill">1. Goal</span>
                 <span className="pill">2. Steps</span>
                 <span className="pill">3. Deliverable</span>
-                <span className="pill pill-accent">Text only</span>
+                <span className="pill pill-accent">Read-only</span>
               </div>
             )}
             <div className="prompts">
@@ -97,20 +95,56 @@ function ChatWorkspace({
           />
         )}
 
-        {busy && (
+        {(busy || chat.progress) && (
           <div className="stream-card">
             <span className="assistant-avatar" aria-hidden="true">
               <OriveloLogo size={20} />
             </span>
             <div className="assistant-body">
               <div className="thinking-row" role="status">
-                <span className="thinking-dots" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                </span>
+                {busy && (
+                  <span className="thinking-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                )}
                 <span>{chat.progress?.stage ?? "Starting…"}</span>
+                {busy && (
+                  <button type="button" className="pill" onClick={chat.stop}>
+                    Cancel
+                  </button>
+                )}
               </div>
+              {!!chat.progress?.steps?.length && (
+                <details className="run-log">
+                  <summary>
+                    Activity · {chat.progress.steps.length} stages
+                  </summary>
+                  <ol>
+                    {chat.progress.steps.map((stage, i) => (
+                      <li key={i}>{stage}</li>
+                    ))}
+                  </ol>
+                </details>
+              )}
+              {chat.progress?.site && (
+                <div className="run-log">
+                  {chat.progress.site}
+                  {chat.progress.image && (
+                    <details className="browser-frame">
+                      <summary>
+                        Browser capture
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          alt="Rendered page capture"
+                          src={"data:image/jpeg;base64," + chat.progress.image}
+                        />
+                      </summary>
+                    </details>
+                  )}
+                </div>
+              )}
               {chat.progress?.content && (
                 <div
                   style={{

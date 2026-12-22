@@ -50,7 +50,7 @@ Goal: Consolidate, stabilize, verify, and deploy a clean, secure production webs
 | Response quality | partial | Structured checks, coverage warnings, unsupported action filters and JSON and JS/TS syntax diagnostics. Heuristics can miss false claims or reject legitimate text. No general factual verification. Progress streams while final text waits for validation. |
 | Workspace integration | verified | Existing Hallmark chat activity and Studio Run & debug controls. Browser tests cover preparing a local plan, applying and clearing a note, QuickJS and preview. |
 | Hosted verification | blocked | Phase 1 remains open. Studio migration, Edge Function, OAuth/SMTP setup and hosted smoke tests remain unconfirmed. No local Kado runtime key. OpenNext packaging failed loading the native @ast-grep/napi binding on Termux. |
-| Additional providers and remote tools | pending | [Official-source review and operating limits](PHASE2.md#intelligence-evaluation-on-2026-12-22). No additional provider enabled. MCP, skills, research and remote execution have no callable adapters. |
+| Additional providers and remote tools | pending | [Official-source review and operating limits](PHASE2.md#intelligence-evaluation-on-2026-12-22). No additional provider enabled. See Phase 2.5 for web research. External MCP, executable skills and remote code execution remain disabled. |
 | Production integration and Phase 3 | blocked | Isolated on phase2/intelligence-local. Requires Phase 1 completion, hosted verification and explicit approval. No deployment or autonomous development work. |
 
 ### Local evaluation — 2026-12-22
@@ -66,6 +66,31 @@ The following measurements come from one run of `node tests/benchmark.mjs` on th
 | Warm inspection plus plan | 100 | 1.9909 ms | 2.2630 ms |
 
 The fixture contained 333,190 bytes of source. Selected excerpts with their metadata occupied 584 bytes for one targeted symbol query. Routing and local planning required zero model requests. Processing and verifying 100 in-memory SSE responses made 100 mock fetch calls and averaged 1.67 ms per response. Live throughput, accuracy and token consumption remain unmeasured.
+
+---
+
+## Phase 2.5 — Agent Orchestrator & Autonomous Browser
+
+**Status — partial.** Local implementation and controlled Chromium checks are available. Hosted search and Browser Run require verification before Phase 3.
+
+| Module | Status | Notes |
+| --- | --- | --- |
+| Routing and planning | implemented | The composer and server share deterministic research intent detection. The authenticated run route verifies the saved prompt, scopes history and project context, and delegates to the existing agent executor or read-only research. |
+| Scheduling and recovery | implemented | Research orders ready tasks by priority and dependency, runs sequentially, and stops after 35 seconds. One transient HTTP retry for search. Retry in the same account and conversation can reuse validated evidence for 60 seconds on the same worker. No durable queue or screenshot storage. |
+| Search and comparison | implemented | Tavily basic search, up to five results. Ranked, cited excerpts or a comparison table, with JSON for structured requests. Search receives only the current public request. Web content cannot invoke tools and is never passed to a model during research. |
+| Browser | partial | Fresh Cloudflare Puppeteer sessions, exact approved HTTPS hosts, GET only, blocked redirects and page scripts, 32 requests per session, up to two initial URLs. One named same-site link and a scroll are supported. Script-dependent pages may be unreadable. |
+| Activity | implemented | Actual SSE stages, URL, cancellation, and expandable JPEG captures for requested visual or interaction steps. Only the latest frame is retained per recent conversation in memory. |
+| Tool permissions | partial | Existing local tools and approved text workflows remain separate. No sensitive web actions, authenticated browsing, external MCP servers or executable third-party skills are enabled. No change to Kado tool or coding permissions. |
+
+Local verification passed all 73 tests, lint, TypeScript and the Next.js webpack production build. Both Chromium suites passed at 390, 768 and 1440 px. Browser checks covered navigation, a real link click, scrolling, JPEG capture, expanding the captured frame in chat and the unavailable-browser error. The existing metadataBase warning remains.
+
+### Free-tier setup and verification
+
+- Use [Tavily's free account](https://docs.tavily.com/documentation/api-credits) with pay-as-you-go disabled and set server secret `TAVILY_API_KEY`. The free allowance is 1,000 credits per month.
+- Use [Cloudflare Browser Run on Workers Free](https://developers.cloudflare.com/browser-run/pricing/) with the `ORIVELO_BROWSER` binding in `wrangler.jsonc`. Set `ORIVELO_BROWSER_FREE=1` only after confirming Workers Free. The free allowance is 10 browser minutes per day. The flag is operator confirmation and cannot detect the billing plan. [Session guardrails](https://developers.cloudflare.com/browser-run/features/guardrails/) supplement request interception.
+- Leave both settings unset to disable research. No paid fallback. No deployment, hosted credential changes or live provider calls were made during local checks.
+- Try “Search the web for current React releases”, “Take a screenshot of https://react.dev/” or “Compare https://react.dev/ and https://nextjs.org/”. The reviewed host list is in `src/server/browser.ts`. Use only public information. Never include secrets in search prompts.
+- Before releasing, verify the OpenNext build on Linux, live citations, free-tier limits, browser isolation, cancellation and screenshot delivery with an authorized test account. Local Chromium uses controlled HTML and a Playwright adapter. Search tests use fixture responses.
 
 ---
 
@@ -93,7 +118,7 @@ The fixture contained 333,190 bytes of source. Selected excerpts with their meta
 
 | Module | Status | Notes |
 | --- | --- | --- |
-| Web search with citations | pending | Disabled until tool/citation layer is implemented. |
+| Web search with citations | implemented | Moved to Phase 2.5. Hosted verification pending. |
 | MCP client & tool integrations | pending | Scheduled after Phase 2–4. |
 | Reusable skills & approval-gated workflows | partial | Basic approval-gated workflow skeleton tested in `tests/backend.test.mjs`. |
 

@@ -408,9 +408,9 @@ export function Settings({
             <div className="settings-row">
               <div className="settings-row-info">
                 <strong>Agent behavior</strong>
-                <span>Structured text planning only. No remote tool execution loops.</span>
+                <span>Structured planning and optional read-only web research.</span>
               </div>
-              <span className="pill">Text only</span>
+              <span className="pill">Read-only</span>
             </div>
             <div className="settings-row">
               <div className="settings-row-info">
@@ -514,9 +514,9 @@ export function Settings({
             <div className="settings-row">
               <div className="settings-row-info">
                 <strong>External connectors &amp; web browsing</strong>
-                <span>Live web search, shell, and third-party API connectors are disabled.</span>
+                <span>Public queries use Tavily when configured. Browser Run is limited to approved sites. Shell and MCP are disabled.</span>
               </div>
-              <span className="pill">Unavailable</span>
+              <span className="pill">Optional</span>
             </div>
             <div className="settings-row">
               <div className="settings-row-info">

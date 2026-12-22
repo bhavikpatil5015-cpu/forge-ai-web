@@ -128,6 +128,8 @@ create table storage.objects(bucket_id text,name text);`);
         SUPABASE_PUBLISHABLE_KEY: "test-public",
         FORGE_ADMIN_IDS: "",
         KADO_API_KEY: "",
+        TAVILY_API_KEY: "",
+        ORIVELO_BROWSER_FREE: "",
         FORGE_AI_URL: "",
         FORGE_AI_MODEL: "",
         FORGE_AI_TOKEN: "",
