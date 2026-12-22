@@ -122,10 +122,18 @@ export class CloudStore {
         !this.edits.length
       ) {
         this.remote = next;
+        // Rebase temporary startup edits onto the authenticated cloud snapshot.
+        // Do not replace the remote history with the initial placeholder state.
+        this.edits.push(...this.localEdits);
         this.localEdits = [];
         this.loaded = true;
-        this.publish("", "synced", "");
-      } else if (next.revision === this.remote.revision) {
+        if (this.edits.length) {
+          this.publish("", "saving", "");
+          await this.flush();
+        } else {
+          this.publish("", "synced", "");
+        }
+      } else if (next.revision === this.remote.revision && !this.edits.length) {
         this.loaded = true;
         this.publish("", "synced", "");
       }
@@ -148,7 +156,7 @@ export class CloudStore {
       this.publish(
         "Cloud sync unavailable",
         "error",
-        this.snapshot.syncError || "Changes are temporary until cloud sync reconnects.",
+        this.snapshot.syncError || "Changes are queued in this tab until cloud sync reconnects. Keep this tab open.",
       );
       return Promise.resolve();
     }

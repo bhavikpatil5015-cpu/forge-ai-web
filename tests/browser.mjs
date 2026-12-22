@@ -118,6 +118,15 @@ try {
     await nav(p, "Forge AI Agent");
     await send(p, "First plan");
     await p.getByText(/authorized AI runtime/).waitFor();
+    const layout = await p.locator(".message-stream").evaluate((stream) => ({
+      gap: getComputedStyle(stream).rowGap,
+      margins: [...stream.querySelectorAll(":scope > .message")].map((row) =>
+        getComputedStyle(row).marginBlockStart + "/" + getComputedStyle(row).marginBlockEnd,
+      ),
+    }));
+    assert.ok(layout.margins.length > 0);
+    assert.ok(layout.margins.every((margin) => margin === "0px/0px"));
+    assert.equal(layout.gap, width <= 600 ? "12px" : "20px");
     await p.reload();
     await input(p).waitFor();
     assert.match(await input(p).getAttribute("placeholder"), /task/);
