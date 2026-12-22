@@ -15,9 +15,10 @@ export async function authClient() {
           try {
             jar.set(name, value, {
               ...options,
+              path: options?.path ?? "/",
               httpOnly: true,
               sameSite: "lax",
-              secure: process.env.APP_ORIGIN!.startsWith("https:"),
+              secure: Boolean(process.env.APP_ORIGIN?.startsWith("https:")),
             });
           } catch {
             /* Server components are read-only. Proxy refreshes the page cookies. */
@@ -57,6 +58,15 @@ export async function identity(req?: Request) {
     data: { user },
     error,
   } = await client.auth.getUser();
+  if (
+    error &&
+    ((typeof error.status === "number" && error.status >= 500) ||
+      error.name === "AuthRetryableFetchError")
+  )
+    throw new Problem(
+      503,
+      "Authentication service temporarily unavailable. Please retry.",
+    );
   const provider = user?.app_metadata?.provider;
   if (
     error ||

@@ -53,9 +53,16 @@ export function Account({
         { action },
         { "x-confirm-delete": action === "delete" ? "DELETE" : "" },
       );
+      try {
+        sessionStorage.removeItem("forge:" + user + ":current");
+        sessionStorage.removeItem("forge:" + user + ":mode");
+        localStorage.removeItem("forge:" + user + ":selection");
+      } catch {
+        /* Ignore storage restrictions on logout. */
+      }
       if (typeof BroadcastChannel !== "undefined") {
         const channel = new BroadcastChannel("orivelo-web-auth");
-        channel.postMessage("changed");
+        channel.postMessage({ type: "signed-out" });
         channel.close();
       }
       window.location.replace("/auth");

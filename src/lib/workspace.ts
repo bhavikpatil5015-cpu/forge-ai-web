@@ -89,6 +89,51 @@ export function selection(state: OriveloState, id: string | null, mode: Mode) {
   const current = state.conversations.find((c) => c.id === id);
   return { id: current?.id ?? null, mode: current?.mode ?? mode };
 }
+
+const VALID_VIEWS: ReadonlySet<string> = new Set<View>([
+  "assistant",
+  "agent",
+  "studio",
+  "team",
+  "lab",
+  "operations",
+  "skills",
+  "settings",
+  "profile",
+]);
+
+export function isView(value: unknown): value is View {
+  return typeof value === "string" && VALID_VIEWS.has(value);
+}
+
+export function restoreSelection(
+  state: OriveloState,
+  sources: {
+    urlView?: string | null;
+    urlChat?: string | null;
+    sessionView?: string | null;
+    sessionChat?: string | null;
+    localView?: string | null;
+    localChat?: string | null;
+  },
+): { id: string | null; view: View } {
+  const rawChat =
+    sources.urlChat || sources.sessionChat || sources.localChat || null;
+  const rawView =
+    sources.urlView || sources.sessionView || sources.localView || null;
+  const current = rawChat
+    ? state.conversations.find((c) => c.id === rawChat)
+    : undefined;
+  if (current) {
+    // Allow non-chat views (e.g., settings/profile) to keep context if explicitly chosen,
+    // otherwise restore the conversation's own mode.
+    const view: View =
+      rawView === "settings" || rawView === "profile" ? rawView : current.mode;
+    return { id: current.id, view };
+  }
+  const view: View = isView(rawView) ? rawView : "assistant";
+  return { id: null, view };
+}
 export function makeId() {
   // randomUUID requires a secure context. Local HTTP previews still need IDs.
   return typeof crypto.randomUUID === "function"

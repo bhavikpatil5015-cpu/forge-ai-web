@@ -65,6 +65,9 @@ export function watchWorkspace(user: string, sync: () => void) {
         user,
         "realtime",
         "POST",
+        undefined,
+        {},
+        { redirectOnAuthError: false },
       );
       if (disposed) return;
       token = session.token;

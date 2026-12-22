@@ -3,14 +3,28 @@ import { initialState, type OriveloState } from "./workspace.ts";
 
 export type SyncState = "loading" | "synced" | "error" | "saving";
 
-export async function api(
+export type ApiOptions = {
+  redirectOnAuthError?: boolean;
+};
+
+let authRetryPending: Promise<boolean> | null = null;
+
+async function confirmAuthExpired(
   user: string,
   path: string,
-  method = "GET",
+  method: string,
   data?: unknown,
   headers: Record<string, string> = {},
-) {
-  const response = await fetch("/api/" + path, {
+): Promise<Response> {
+  if (!authRetryPending) {
+    authRetryPending = new Promise<boolean>((resolve) => {
+      setTimeout(() => resolve(true), 150);
+    }).finally(() => {
+      authRetryPending = null;
+    });
+  }
+  await authRetryPending;
+  return fetch("/api/" + path, {
     method,
     cache: "no-store",
     headers: {
@@ -20,8 +34,39 @@ export async function api(
     },
     body: data === undefined ? undefined : JSON.stringify(data),
   });
-  if (response.status === 401 || response.status === 412)
-    window.location.replace("/auth");
+}
+
+export async function api(
+  user: string,
+  path: string,
+  method = "GET",
+  data?: unknown,
+  headers: Record<string, string> = {},
+  options: ApiOptions = {},
+) {
+  const { redirectOnAuthError = true } = options;
+  let response = await fetch("/api/" + path, {
+    method,
+    cache: "no-store",
+    headers: {
+      "x-forge-user": user,
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  if (response.status === 412 && redirectOnAuthError) {
+    if (typeof window !== "undefined") window.location.replace("/auth");
+  } else if (response.status === 401 && redirectOnAuthError) {
+    // Retry once after a short delay in case a concurrent request just rotated the refresh cookie.
+    response = await confirmAuthExpired(user, path, method, data, headers);
+    if (
+      (response.status === 401 || response.status === 412) &&
+      typeof window !== "undefined"
+    ) {
+      window.location.replace("/auth");
+    }
+  }
   const result = await response.json();
   if (!response.ok)
     throw Object.assign(new Error(result.error || "Request failed."), {

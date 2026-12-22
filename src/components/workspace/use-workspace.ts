@@ -1,7 +1,24 @@
 import { watchWorkspace } from "./realtime";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { CloudStore } from "@/lib/cloud";
-import { selection, type View } from "@/lib/workspace";
+import { restoreSelection, type View } from "@/lib/workspace";
+
+function readStoredSelection(key: string): {
+  view?: string;
+  chat?: string;
+} {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as { view?: unknown; chat?: unknown };
+    return {
+      view: typeof parsed.view === "string" ? parsed.view : undefined,
+      chat: typeof parsed.chat === "string" ? parsed.chat : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
 
 export function useWorkspace(userId: string) {
   const [store] = useState(() => new CloudStore(userId));
@@ -14,6 +31,7 @@ export function useWorkspace(userId: string) {
     imported,
   } = useSyncExternalStore(store.subscribe, store.read, store.read);
   const prefix = "forge:" + userId + ":";
+  const selectionKey = prefix + "selection";
   const [view, setView] = useState<View>("assistant");
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -26,15 +44,18 @@ export function useWorkspace(userId: string) {
     void store.refresh().then(() => {
       if (!active) return;
       try {
-        const selected = selection(
-          store.read().state,
-          sessionStorage.getItem(prefix + "current"),
-          sessionStorage.getItem(prefix + "mode") === "agent"
-            ? "agent"
-            : "assistant",
-        );
+        const urlParams = new URLSearchParams(window.location.search);
+        const saved = readStoredSelection(selectionKey);
+        const selected = restoreSelection(store.read().state, {
+          urlView: urlParams.get("view"),
+          urlChat: urlParams.get("chat"),
+          sessionView: sessionStorage.getItem(prefix + "mode"),
+          sessionChat: sessionStorage.getItem(prefix + "current"),
+          localView: saved.view,
+          localChat: saved.chat,
+        });
         setCurrentId(selected.id);
-        setView(selected.mode);
+        setView(selected.view);
       } catch {
         setSessionWarning("Session selection could not be restored.");
       }
@@ -46,9 +67,22 @@ export function useWorkspace(userId: string) {
         ? new BroadcastChannel("orivelo-web-auth")
         : null;
     if (channel)
-      channel.onmessage = () => window.location.replace("/workspace");
+      channel.onmessage = (event: MessageEvent) => {
+        const data = event.data as { type?: string } | string | null;
+        const type = typeof data === "object" && data ? data.type : data;
+        if (type === "signed-out") {
+          window.location.replace("/auth");
+        } else {
+          window.location.replace(
+            window.location.pathname + window.location.search,
+          );
+        }
+      };
     function restore(e: PageTransitionEvent) {
-      if (e.persisted) window.location.reload();
+      if (e.persisted) {
+        // Re-verify session and sync workspace without discarding in-memory drafts.
+        sync();
+      }
     }
     window.addEventListener("pageshow", restore);
     window.addEventListener("focus", sync);
@@ -69,14 +103,16 @@ export function useWorkspace(userId: string) {
 
       window.removeEventListener("beforeunload", protect);
     };
-  }, [store, prefix, userId]);
+  }, [store, prefix, selectionKey, userId]);
   const current = state.conversations.find((c) => c.id === currentId);
   const mode: "assistant" | "agent" = view === "agent" ? "agent" : "assistant";
   useEffect(() => {
     if (!ready) return;
+    const activeId = current?.id ?? "";
+    const activeView: View = view;
     try {
-      sessionStorage.setItem(prefix + "current", current?.id ?? "");
-      sessionStorage.setItem(prefix + "mode", current?.mode ?? mode);
+      sessionStorage.setItem(prefix + "current", activeId);
+      sessionStorage.setItem(prefix + "mode", activeView);
     } catch {
       const timer = setTimeout(
         () => setSessionWarning("This tab’s selection cannot be saved."),
@@ -84,7 +120,36 @@ export function useWorkspace(userId: string) {
       );
       return () => clearTimeout(timer);
     }
-  }, [prefix, ready, current?.id, current?.mode, mode]);
+    try {
+      localStorage.setItem(
+        selectionKey,
+        JSON.stringify({ view: activeView, chat: activeId }),
+      );
+    } catch {
+      /* Ignore storage quota or private browsing errors for convenience state. */
+    }
+    try {
+      const url = new URL(window.location.href);
+      if (activeView === "assistant" && !activeId) {
+        url.searchParams.delete("view");
+        url.searchParams.delete("chat");
+      } else {
+        url.searchParams.set("view", activeView);
+        if (activeId) url.searchParams.set("chat", activeId);
+        else url.searchParams.delete("chat");
+      }
+      const next = url.pathname + url.search + url.hash;
+      const currentHref =
+        window.location.pathname +
+        window.location.search +
+        window.location.hash;
+      if (next !== currentHref) {
+        window.history.replaceState(window.history.state, "", next);
+      }
+    } catch {
+      /* Ignore History API restrictions. */
+    }
+  }, [prefix, selectionKey, ready, current?.id, view]);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", state.theme === "dark");
     return () => document.documentElement.classList.remove("dark");

@@ -131,6 +131,27 @@ export function Workspace({
     return () => window.removeEventListener("keydown", escape);
   }, [mobile]);
 
+  useEffect(() => {
+    if (!mobile && !panelOpen) return;
+    const marker = mobile ? "orivelo-drawer" : "orivelo-panel";
+    if (window.history.state?.[marker]) return;
+    try {
+      window.history.pushState(
+        { ...(window.history.state ?? {}), [marker]: true },
+        "",
+        window.location.href,
+      );
+    } catch {
+      return;
+    }
+    function onPopState() {
+      setMobile(false);
+      setPanelOpen(false);
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [mobile, panelOpen]);
+
   const title =
     (view === "agent" || view === "assistant") && current?.title
       ? current.title

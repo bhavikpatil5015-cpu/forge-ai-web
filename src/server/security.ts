@@ -25,7 +25,11 @@ export function admin(
   );
 }
 export function sameOrigin(req: Request, origin: string) {
-  if (req.method !== "GET" && (!origin || req.headers.get("origin") !== origin))
+  const expected = origin.replace(/\/+$/, "");
+  if (
+    req.method !== "GET" &&
+    (!expected || req.headers.get("origin") !== expected)
+  )
     throw new Problem(403, "Untrusted request origin.");
 }
 export async function bytes(req: Request | Response, max: number) {
