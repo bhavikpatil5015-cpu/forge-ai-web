@@ -67,12 +67,12 @@ try {
     await check(p);
     const animation = () =>
       p
-        .locator(".hero h1")
+        .locator(".hero-copy.hero-enter")
         .evaluate((e) => [
           getComputedStyle(e).animationName,
           parseFloat(getComputedStyle(e).animationDuration),
         ]);
-    assert.deepEqual(await animation(), ["forge-enter", 0.52]);
+    assert.deepEqual(await animation(), ["forge-enter", 0.42]);
     await p.emulateMedia({ reducedMotion: "reduce" });
     assert.deepEqual(await animation(), ["forge-enter", 0.00001]);
     if (width < 1024) {
@@ -138,12 +138,15 @@ try {
     }));
     assert.ok(layout.margins.length > 0);
     assert.ok(layout.margins.every((margin) => margin === "0px/0px"));
-    assert.equal(layout.gap, width <= 600 ? "12px" : "20px");
+    assert.equal(layout.gap, width <= 600 ? "12px" : "18px");
     await p.locator(".sync-pill.synced").waitFor();
     await p.reload();
     await p.locator(".sync-pill.synced").waitFor();
     await input(p).waitFor();
-    assert.match(await input(p).getAttribute("placeholder"), /Describe a goal/);
+    assert.match(
+      await input(p).getAttribute("placeholder"),
+      /Ask, plan, or describe what to build/,
+    );
     await p.locator(dark ? "html:not(.dark)" : "html.dark").waitFor();
     await input(p).fill("draft A");
     await p.locator("input[type=file]").setInputFiles({

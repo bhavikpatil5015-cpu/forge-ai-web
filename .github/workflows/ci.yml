@@ -1,0 +1,72 @@
+name: CI & Cloudflare Compatibility
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Web & OpenNext Cloudflare Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.22.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Regression & database security tests
+        run: pnpm test
+
+      - name: Standard Next.js production build
+        run: pnpm build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://xmcbdyslpsnjkkqphpvx.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://forge-ai-web.example.com' }}
+
+      - name: OpenNext Cloudflare build (Linux)
+        run: pnpm exec opennextjs-cloudflare build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://xmcbdyslpsnjkkqphpvx.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://forge-ai-web.example.com' }}
+
+      - name: Inspect OpenNext bundle & WASM assets
+        run: |
+          echo "=== .open-next top level ==="
+          ls -lh .open-next
+          echo "=== worker.js size ==="
+          wc -c .open-next/worker.js
+          echo "=== WASM assets ==="
+          find .open-next -name '*.wasm' -exec ls -lh {} + || true
+          echo "=== Largest server chunks ==="
+          find .open-next -type f -printf '%s %p\n' | sort -nr | head -n 20
+
+      - name: Wrangler dry-run bundle check
+        run: pnpm exec wrangler deploy --dry-run --outdir .open-next/dry-run

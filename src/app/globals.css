@@ -80,9 +80,9 @@
   --shadow-accent-top: inset 0 1px 0 oklch(100% 0 0 / 0.34), inset 0 -1px 0 oklch(17% 0.008 55 / 0.14);
 
   /* Typography */
-  --font-display: "Red Hat Display", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Red Hat Text", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: "Red Hat Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: var(--font-red-hat-display), "Red Hat Display", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-red-hat-text), "Red Hat Text", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-red-hat-mono), "Red Hat Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Spacing scale */
   --space-3xs: 2px;

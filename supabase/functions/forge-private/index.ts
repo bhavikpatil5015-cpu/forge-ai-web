@@ -52,10 +52,13 @@ Deno.serve(async (request) => {
       data: { user },
       error,
     } = await auth.getUser(token);
+    const allowedProviders = new Set(["email", "google"]);
+    const provider = user?.app_metadata?.provider;
     if (
       error ||
       !user?.email_confirmed_at ||
-      user.app_metadata.provider !== "email"
+      user.is_anonymous ||
+      (provider && !allowedProviders.has(String(provider)))
     )
       return fail(401);
     const owner = user.id;

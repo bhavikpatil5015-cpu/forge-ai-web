@@ -1,5 +1,27 @@
 import type { Metadata, Viewport } from "next";
+import { Red_Hat_Display, Red_Hat_Mono, Red_Hat_Text } from "next/font/google";
 import "./globals.css";
+
+const redHatDisplay = Red_Hat_Display({
+  subsets: ["latin"],
+  weight: ["500", "600"],
+  variable: "--font-red-hat-display",
+  display: "swap",
+});
+
+const redHatText = Red_Hat_Text({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-red-hat-text",
+  display: "swap",
+});
+
+const redHatMono = Red_Hat_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-red-hat-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: {
@@ -38,19 +60,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;600&family=Red+Hat+Mono:wght@400;500&family=Red+Hat+Text:wght@400;500;600&display=swap"
-          rel="stylesheet"
-        />
-      </head>
+    <html
+      lang="en"
+      className={`dark ${redHatDisplay.variable} ${redHatText.variable} ${redHatMono.variable}`}
+      suppressHydrationWarning
+    >
       <body>{children}</body>
     </html>
   );
