@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   Users,
 } from "lucide-react";
+import { BRAND } from "@/lib/brand";
 
 type Tab = "studio" | "assistant" | "agent" | "team";
 
@@ -66,10 +67,10 @@ export function LandingPreview() {
         </button>
       </div>
 
-      <div className="preview-frame" aria-label="Forge AI interface preview">
+      <div className="preview-frame" aria-label={`${BRAND.name} interface preview`}>
         <div className="preview-bar">
           <span className="preview-url">
-            forge-ai/{tab === "team" ? "dev-team" : tab === "studio" ? "code-studio" : tab}
+            orion-ai/{tab === "team" ? "dev-team" : tab === "studio" ? "studio" : tab}
           </span>
           <span className="pill">Static preview</span>
         </div>
@@ -175,7 +176,7 @@ export function LandingPreview() {
                 </div>
                 <div className="preview-ai-msg">
                   <div className="message-meta">
-                    <strong style={{ color: "var(--color-ink)" }}>Forge AI</strong>
+                    <strong style={{ color: "var(--color-ink)" }}>{BRAND.name}</strong>
                     <span>Assistant</span>
                   </div>
                   <p style={{ margin: "0 0 8px" }}>

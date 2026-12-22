@@ -470,6 +470,18 @@ kbd {
   color: var(--color-danger);
 }
 
+/* Orion AI logo — strict monochrome, transparent background, no shadow/glow/gradient */
+.orion-logo {
+  display: inline-block;
+  flex: none;
+  color: #000000;
+  background: transparent;
+}
+
+.dark .orion-logo {
+  color: #ffffff;
+}
+
 /* Brand mark */
 .logo {
   display: inline-flex;
@@ -1364,14 +1376,15 @@ kbd {
   border-radius: var(--r-sm);
   display: grid;
   place-items: center;
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 600;
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-  box-shadow: var(--shadow-accent-top);
+  background: transparent;
+  color: #000000;
+  box-shadow: none;
   margin-bottom: 8px;
   transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.dark .rail-brand {
+  color: #ffffff;
 }
 
 .rail-brand:hover {
@@ -1992,16 +2005,17 @@ kbd {
   width: 24px;
   height: 24px;
   border-radius: var(--r-sm);
-  background: var(--color-accent-soft);
-  border: 1px solid var(--color-accent-border);
-  color: var(--color-accent-text);
+  background: transparent;
+  border: 0;
+  color: #000000;
   display: grid;
   place-items: center;
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 600;
   flex: none;
   margin-top: 2px;
+}
+
+.dark .assistant-avatar {
+  color: #ffffff;
 }
 
 .assistant-body {

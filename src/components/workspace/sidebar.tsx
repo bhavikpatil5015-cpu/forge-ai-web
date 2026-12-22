@@ -14,6 +14,7 @@ import {
   Check,
   X,
 } from "lucide-react";
+import { BRAND } from "@/lib/brand";
 import {
   togglePin,
   type Conversation,
@@ -274,7 +275,7 @@ export const Sidebar = memo(function Sidebar({
       <div className="side-head">
         {!collapsed && (
           <div className="side-brand">
-            <span className="side-mode-title">Forge AI</span>
+            <span className="side-mode-title">{BRAND.name}</span>
           </div>
         )}
         <div className="side-head-actions">

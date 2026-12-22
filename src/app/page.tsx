@@ -16,6 +16,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { LandingHeader } from "@/components/landing-header";
 import { LandingPreview } from "@/components/landing-preview";
+import { OrionLogo } from "@/components/orion-logo";
+import { BRAND } from "@/lib/brand";
 
 const capabilities = [
   {
@@ -64,12 +66,12 @@ const capabilities = [
 
 const faqs = [
   {
-    q: "What works right now in Forge AI Web?",
-    a: "Edit multi-file projects in Code Studio (CodeMirror 6), import and export ZIP archives, search code, compare diffs, save and restore checkpoints, run static Cortex checks, preview HTML and CSS in a sandboxed iframe, and execute synchronous JavaScript in a browser-local QuickJS worker.",
+    q: "What works right now in Orion AI?",
+    a: "Edit multi-file projects in Orion Studio (CodeMirror 6), import and export ZIP archives, search code, compare diffs, save and restore checkpoints, run static Cortex checks, preview HTML and CSS in a sandboxed iframe, and execute synchronous JavaScript in a browser-local QuickJS worker.",
   },
   {
     q: "Is there a remote shell, Node.js, or package installation runtime?",
-    a: "No. Forge AI Web does not run a remote container, shell, npm/pnpm, or Python server yet. QuickJS runs strictly inside your browser without filesystem, Node APIs, or network access, and the interface states those limits directly.",
+    a: "No. Orion AI does not run a remote container, shell, npm/pnpm, or Python server yet. QuickJS runs strictly inside your browser without filesystem, Node APIs, or network access, and the interface states those limits directly.",
   },
   {
     q: "How are AI responses generated and routed?",
@@ -92,10 +94,11 @@ export default function Home() {
           <section className="hero container">
             <div className="hero-stage">
               <div className="hero-copy hero-enter">
-                <h1>Build, inspect, and plan software calmly.</h1>
+                <h1>{BRAND.tagline}</h1>
                 <p className="hero-sub">
-                  Forge AI pairs automatic Assistant and Agent routing with Code
-                  Studio, diffs, checkpoints, and local QuickJS execution.
+                  {BRAND.name} pairs automatic {BRAND.products.chat} and{" "}
+                  {BRAND.products.agent} routing with {BRAND.products.studio},
+                  diffs, checkpoints, and local QuickJS execution.
                 </p>
                 <div className="hero-actions">
                   <Button asChild variant="accent">
@@ -252,10 +255,10 @@ export default function Home() {
             <div>
               <h3>Terms summary</h3>
               <p>
-                Forge AI Web is a development workspace preview with
-                browser-local Code Studio execution and text-only server AI
-                runtimes. Do not rely on AI output without independent review,
-                and never upload confidential secrets or binaries.
+                {BRAND.name} Web is a development workspace preview with
+                browser-local {BRAND.products.studio} execution and text-only
+                server AI runtimes. Do not rely on AI output without independent
+                review, and never upload confidential secrets or binaries.
               </p>
             </div>
           </div>
@@ -263,7 +266,7 @@ export default function Home() {
 
         <section className="cta-section container">
           <div>
-            <h2>Open your Forge workspace.</h2>
+            <h2>Open your {BRAND.shortName} workspace.</h2>
             <p className="section-lead">
               Sign in with a verified email or Google account to sync threads and launch Code Studio.
             </p>
@@ -284,14 +287,12 @@ export default function Home() {
       <footer className="footer">
         <div className="container footer-inner">
           <span className="logo" style={{ fontSize: 14 }}>
-            <span className="mark mark-accent" style={{ width: 22, height: 22, fontSize: 11 }} aria-hidden="true">
-              F
-            </span>
-            Forge AI 2026
+            <OrionLogo size={20} />
+            {BRAND.name} {BRAND.year}
           </span>
           <div className="footer-links">
             <a href="#features">Capabilities</a>
-            <a href="#studio">Code Studio</a>
+            <a href="#studio">{BRAND.products.studio}</a>
             <a href="#cortex">Cortex</a>
             <a href="#faq">FAQ</a>
             <a href="#legal">Privacy</a>

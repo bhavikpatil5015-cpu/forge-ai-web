@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="104 0 112 104"
+     fill="none">
+  <style>
+    .orion-stroke { stroke: #000000; }
+    .orion-fill { fill: #000000; }
+    @media (prefers-color-scheme: dark) {
+      .orion-stroke { stroke: #ffffff; }
+      .orion-fill { fill: #ffffff; }
+    }
+  </style>
+  <g class="orion-stroke" stroke="currentColor" stroke-width="2.8">
+    <ellipse cx="160" cy="52"
+             rx="47" ry="28"
+             transform="rotate(-38 160 52)"/>
+    <circle cx="160" cy="52" r="32"/>
+  </g>
+  <g class="orion-fill" fill="currentColor">
+    <circle cx="148" cy="60" r="3.5"/>
+    <circle cx="160" cy="52" r="3.5"/>
+    <circle cx="172" cy="44" r="3.5"/>
+  </g>
+</svg>

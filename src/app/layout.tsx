@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Red_Hat_Display, Red_Hat_Mono, Red_Hat_Text } from "next/font/google";
+import { BRAND } from "@/lib/brand";
 import "./globals.css";
 
 const redHatDisplay = Red_Hat_Display({
@@ -25,23 +26,36 @@ const redHatMono = Red_Hat_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Forge AI — AI Software Development Workspace",
-    template: "%s · Forge AI",
+    default: BRAND.title,
+    template: `%s · ${BRAND.name}`,
   },
-  description:
-    "Build, inspect, and plan software in one focused workspace with Code Studio, local QuickJS execution, diffs, checkpoints, and automatic intent routing.",
+  description: BRAND.description,
   openGraph: {
-    title: "Forge AI — AI Software Development Workspace",
-    description:
-      "Build, inspect, and plan software in one focused workspace with Code Studio, local QuickJS execution, diffs, checkpoints, and verified cloud sync.",
+    title: BRAND.title,
+    description: BRAND.ogDescription,
     type: "website",
-    siteName: "Forge AI",
+    siteName: BRAND.name,
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: `${BRAND.name} — ${BRAND.tagline}`,
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Forge AI — AI Software Development Workspace",
-    description:
-      "Build, inspect, and plan software in one focused workspace with Code Studio, local QuickJS execution, diffs, checkpoints, and verified cloud sync.",
+    title: BRAND.title,
+    description: BRAND.ogDescription,
+    images: ["/og-image.png"],
+  },
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
 

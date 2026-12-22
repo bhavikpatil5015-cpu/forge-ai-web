@@ -13,6 +13,8 @@ import {
   User,
 } from "lucide-react";
 import type { View } from "@/lib/workspace";
+import { OrionLogo } from "@/components/orion-logo";
+import { BRAND } from "@/lib/brand";
 
 const primaryItems: [View, string, typeof MessageSquare][] = [
   ["assistant", "Assistant", MessageSquare],
@@ -42,10 +44,10 @@ export function NavRail({
       <Link
         href="/"
         className="rail-brand"
-        title="Forge AI Home"
-        aria-label="Forge AI Home"
+        title={`${BRAND.name} Home`}
+        aria-label={`${BRAND.name} Home`}
       >
-        F
+        <OrionLogo size={26} />
       </Link>
 
       <div className="rail-group">

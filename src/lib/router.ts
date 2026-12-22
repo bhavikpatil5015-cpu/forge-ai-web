@@ -1,5 +1,5 @@
 /**
- * Forge Cortex — Deterministic Automatic Intent Router
+ * Orion Cortex — Deterministic Automatic Intent Router
  *
  * Classifies user prompts instantaneously with zero extra model calls.
  * Supports English, Hindi (Devanagari), and Hinglish requests.

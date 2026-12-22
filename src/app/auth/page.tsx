@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OrionLogo } from "@/components/orion-logo";
+import { BRAND } from "@/lib/brand";
 
 function GoogleLogo() {
   return (
@@ -101,10 +103,8 @@ function AuthContent() {
         <div className="auth-box hero-enter">
           <div className="auth-brand">
             <Link href="/" className="logo">
-              <span className="mark mark-accent" aria-hidden="true">
-                F
-              </span>
-              Forge AI
+              <OrionLogo size={26} />
+              {BRAND.name}
             </Link>
           </div>
 
@@ -123,7 +123,7 @@ function AuthContent() {
                 ? "Enter your verified email to request a recovery link."
                 : mode === "reset"
                   ? "Use at least 8 characters for your new password."
-                  : "Sign in to access your synced Forge AI workspace."}
+                  : `Sign in to access your synced ${BRAND.name} workspace.`}
             </p>
 
             {(mode === "login" || mode === "register") && (
@@ -259,7 +259,7 @@ function AuthContent() {
                 ? "Already have an account? "
                 : mode === "forgot"
                   ? "Remember your password? "
-                  : "New to Forge AI? "}
+                  : `New to ${BRAND.name}? `}
               <button
                 type="button"
                 style={{

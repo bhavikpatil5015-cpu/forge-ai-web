@@ -1,6 +1,6 @@
-# Forge AI — Development Roadmap
+# Orion AI — Development Roadmap
 
-Single source of truth for Forge AI Web development. Phases are fixed unless a concrete technical blocker requires changing them.
+Single source of truth for Orion AI Web development. Phases are fixed unless a concrete technical blocker requires changing them.
 
 Status legend:
 - `verified` — implemented and confirmed by automated checks or live verification.

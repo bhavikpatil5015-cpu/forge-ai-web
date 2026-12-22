@@ -549,7 +549,7 @@ export function CodeStudio({ userId }: { userId: string }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${activeProject.name.toLowerCase().replace(/[^a-z0-9-_]+/g, "-") || "forge-project"}.zip`;
+    link.download = `${activeProject.name.toLowerCase().replace(/[^a-z0-9-_]+/g, "-") || "orion-project"}.zip`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     setStatus(`Exported ${activeProject.files.length} files as ZIP`);
@@ -872,7 +872,7 @@ export function CodeStudio({ userId }: { userId: string }) {
             <span className="empty-mark">
               <Code2 size={22} />
             </span>
-            <h1>Forge Code Studio</h1>
+            <h1>Orion Studio</h1>
             <p className="empty-sub">
               Create an isolated local workspace with real file editing, search,
               line-by-line diffs, checkpoints, Cortex static checks, and ZIP

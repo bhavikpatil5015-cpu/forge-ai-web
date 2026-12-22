@@ -3,6 +3,7 @@ import { Projects } from "./projects";
 import { Button } from "@/components/ui/button";
 import { makeId } from "@/lib/workspace";
 import type { ForgeState, Update } from "@/lib/workspace";
+import { BRAND } from "@/lib/brand";
 import { Plus, Trash2 } from "lucide-react";
 
 const members = [
@@ -51,7 +52,7 @@ export function DevTeam({
   return (
     <div className="module-page">
       <div className="module-header">
-        <h1>Forge Dev Team</h1>
+        <h1>{BRAND.products.team}</h1>
         <p className="module-intro">
           Organize project tasks across seven roles and save development briefs.
           Runs produce text plans and reviews only; no code execution occurs.

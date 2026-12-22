@@ -10,6 +10,8 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { copyResponse, type Message } from "@/lib/workspace";
+import { OrionLogo } from "@/components/orion-logo";
+import { BRAND } from "@/lib/brand";
 import type { Chat } from "./use-conversations";
 
 function formatTime(ts: number) {
@@ -113,14 +115,14 @@ const MessageRenderer = memo(function MessageRenderer({
     <div className={`message ${isUser ? "user" : "assistant"}`}>
       {!isUser && (
         <span className="assistant-avatar" aria-hidden="true">
-          F
+          <OrionLogo size={20} />
         </span>
       )}
       <div className={isUser ? "user-bubble" : "assistant-body"}>
         {!isUser && (
           <div className="message-meta">
             <strong style={{ color: "var(--ink)", fontWeight: 500 }}>
-              Forge AI
+              {BRAND.name}
             </strong>
             <span>{formatTime(m.createdAt)}</span>
           </div>

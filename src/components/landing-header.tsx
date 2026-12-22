@@ -3,6 +3,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OrionLogo } from "@/components/orion-logo";
+import { BRAND } from "@/lib/brand";
 
 export function LandingHeader() {
   const [open, setOpen] = useState(false);
@@ -11,15 +13,13 @@ export function LandingHeader() {
     <header className="landing-header">
       <div className="container landing-nav">
         <Link href="/" className="logo" onClick={() => setOpen(false)}>
-          <span className="mark mark-accent" aria-hidden="true">
-            F
-          </span>
-          Forge AI
+          <OrionLogo size={26} />
+          {BRAND.name}
         </Link>
 
         <nav className="nav-links" aria-label="Main navigation">
           <a href="#features">Capabilities</a>
-          <a href="#studio">Code Studio</a>
+          <a href="#studio">{BRAND.products.studio}</a>
           <a href="#cortex">Cortex</a>
           <a href="#faq">FAQ</a>
         </nav>
@@ -52,7 +52,7 @@ export function LandingHeader() {
             Capabilities
           </a>
           <a href="#studio" onClick={() => setOpen(false)}>
-            Code Studio
+            {BRAND.products.studio}
           </a>
           <a href="#cortex" onClick={() => setOpen(false)}>
             Cortex
