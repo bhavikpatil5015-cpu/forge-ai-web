@@ -3,23 +3,23 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Forge AI — Focused Assistant & Agent Workspace",
+    default: "Forge AI — AI Software Development Workspace",
     template: "%s · Forge AI",
   },
   description:
-    "A fast, distraction-free AI workspace for conversations, structured agent planning, project briefs, and research notes.",
+    "A focused AI development workspace pairing Assistant conversations, structured Agent planning, Code Studio, sandboxed previews, and static Cortex checks.",
   openGraph: {
-    title: "Forge AI — Focused Assistant & Agent Workspace",
+    title: "Forge AI — AI Software Development Workspace",
     description:
-      "Minimalist workspace built for clear thinking, structured planning, and transparent AI workflows.",
+      "Build, inspect, and plan software in one calm workspace with Code Studio, local QuickJS execution, diffs, checkpoints, and verified cloud sync.",
     type: "website",
     siteName: "Forge AI",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Forge AI — Focused Assistant & Agent Workspace",
+    title: "Forge AI — AI Software Development Workspace",
     description:
-      "Minimalist workspace built for clear thinking, structured planning, and transparent AI workflows.",
+      "Build, inspect, and plan software in one calm workspace with Code Studio, local QuickJS execution, diffs, checkpoints, and verified cloud sync.",
   },
 };
 

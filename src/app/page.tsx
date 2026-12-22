@@ -3,13 +3,15 @@ import {
   ArrowRight,
   Bot,
   BrainCircuit,
-  FileText,
-  FlaskConical,
+  Code2,
+  Eye,
+  FileArchive,
+  GitCommitHorizontal,
   Layers,
   Lock,
   MessageSquare,
   ShieldCheck,
-  Users,
+  Terminal,
   Workflow,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,53 +20,65 @@ import { LandingPreview } from "@/components/landing-preview";
 
 const capabilities = [
   {
+    icon: Code2,
+    title: "Code Studio editor",
+    text: "CodeMirror 6 editor with syntax highlighting, file explorer, search & replace, code folding, multi-file tabs, and ZIP import/export.",
+    badge: "Available",
+    tone: "pill-success",
+  },
+  {
+    icon: GitCommitHorizontal,
+    title: "Diffs & checkpoints",
+    text: "Snapshot projects before changes, compare line-by-line diffs against any checkpoint, and roll back cleanly with a safety snapshot.",
+    badge: "Available",
+    tone: "pill-success",
+  },
+  {
+    icon: Terminal,
+    title: "Browser-local QuickJS",
+    text: "Execute synchronous standalone JavaScript scripts and tests inside an isolated WebAssembly worker with stdout/stderr and exit codes.",
+    badge: "Local only",
+    tone: "pill-accent",
+  },
+  {
+    icon: Eye,
+    title: "Sandboxed preview",
+    text: "Preview HTML, CSS, and constrained synchronous JS across desktop, tablet, and mobile viewports with zero external navigation.",
+    badge: "Available",
+    tone: "pill-success",
+  },
+  {
     icon: MessageSquare,
-    title: "Assistant workspace",
-    text: "Clean, streaming conversations with Markdown, tables, copyable code blocks, search, pin, and thread management.",
-  },
-  {
-    icon: Bot,
-    title: "Structured agent mode",
-    text: "Distinct planning workspace that organizes multi-step reasoning, assumptions, and deliverables in text.",
-  },
-  {
-    icon: Users,
-    title: "Forge Dev Team",
-    text: "Seven-role project board with task assignments, completion tracking, and saved development briefs.",
-  },
-  {
-    icon: FlaskConical,
-    title: "Research notebook",
-    text: "Capture notes, experiment logs, and conclusions per project inside your cloud-synced workspace.",
-  },
-  {
-    icon: Workflow,
-    title: "Sequential workflows",
-    text: "Save up to five ordered text steps with explicit manual approval before any authorized runtime run.",
+    title: "Assistant & Agent",
+    text: "Streaming conversations with Markdown, tables, and copyable code blocks—plus structured Agent planning separated from tool execution.",
+    badge: "Text runtime",
+    tone: "pill-accent",
   },
   {
     icon: Lock,
     title: "Verified cloud sync",
-    text: "Supabase authentication, row-level security, private 64 KiB text attachments, export, and account deletion.",
+    text: "Supabase authentication, per-user row-level security, private 64 KiB text attachments, JSON export, and full account deletion.",
+    badge: "Available",
+    tone: "pill-success",
   },
 ];
 
 const faqs = [
   {
-    q: "What can I use right now in Forge AI Web?",
-    a: "Verified accounts can manage cloud-synced conversations, organize Dev Team tasks, record research notes, upload private TXT/MD/CSV files (up to 64 KiB), and run Assistant or Agent requests when a server-side AI runtime is configured.",
+    q: "What development features work right now in Forge AI Web?",
+    a: "You can edit multi-file projects in Code Studio (CodeMirror 6), import/export ZIP archives, search code, compare diffs, save and restore checkpoints, run static Cortex checks, preview HTML/CSS in a sandboxed iframe, and execute synchronous JavaScript in a browser-local QuickJS worker.",
+  },
+  {
+    q: "Is there a remote shell, Node.js, or package installation runtime?",
+    a: "No. Forge AI Web does not run a remote container, shell, npm/pnpm, or Python server yet. QuickJS runs strictly inside your browser without filesystem, Node APIs, or network access, and the UI reports those limits explicitly.",
   },
   {
     q: "How are AI responses generated?",
-    a: "Inference runs exclusively on the server using the configured provider runtime (such as Kado Managed Free). Browser clients never receive API keys, and Forge shows explicit errors if a runtime is unavailable or rate-limited.",
-  },
-  {
-    q: "Can Agent mode execute shell commands or browse the web?",
-    a: "No. Forge AI Web does not simulate tool execution. Agent mode, Dev Team briefs, and workflow steps operate strictly on text and reasoning until an approved execution backend is added.",
+    a: "Assistant and Agent inference runs exclusively on the server using the configured provider runtime (such as Kado Managed Free). Browser clients never receive API keys, and Forge displays explicit errors when a runtime is unavailable or rate-limited.",
   },
   {
     q: "Where is my data stored and can I remove it?",
-    a: "Workspace data, preferences, and attachments are scoped to your authenticated user ID via Supabase row-level security. You can export your data as JSON or permanently delete your account from Settings.",
+    a: "Workspace conversations, tasks, preferences, and attachments are scoped to your authenticated user ID via Supabase row-level security. Code Studio projects are browser-local by default with optional reviewed cloud sync. You can export data or delete your account from Settings.",
   },
 ];
 
@@ -76,28 +90,28 @@ export default function Home() {
         <section className="hero container">
           <div className="hero-badge hero-enter">
             <span className="forge-dot" aria-hidden="true" />
-            <span>Minimalist AI workspace · Built for clarity</span>
+            <span>AI Development Workspace · Web Edition</span>
           </div>
           <h1 className="hero-enter">
-            Focus, plan, and build in one calm workspace.
+            Build, inspect, and plan software in one calm workspace.
           </h1>
           <p className="hero-sub hero-enter">
-            Forge AI pairs a distraction-free assistant with structured agent
-            planning, project briefs, and private cloud sync—without clutter or
-            simulated capabilities.
+            Forge AI combines a focused Assistant and structured Agent with Code
+            Studio, diffs, checkpoints, sandboxed previews, and static Cortex
+            analysis—without fake execution or clutter.
           </p>
           <div className="hero-actions hero-enter-delay">
             <Button asChild variant="accent">
               <Link href="/auth?mode=register">
-                Create free account <ArrowRight size={15} />
+                Get started free <ArrowRight size={15} />
               </Link>
             </Button>
             <Button asChild variant="outline">
-              <Link href="/workspace">Launch workspace</Link>
+              <Link href="/workspace">Open workspace</Link>
             </Button>
           </div>
           <p className="hero-meta hero-enter-delay">
-            Verified email or Google sign-in · Cloud-synced · No credit card required
+            Verified email or Google sign-in · Browser-local Code Studio · No credit card required
           </p>
 
           <LandingPreview />
@@ -105,18 +119,22 @@ export default function Home() {
 
         <section className="section container" id="features">
           <div className="section-header">
-            <span className="eyebrow">Accurate capabilities</span>
-            <h2>Everything useful. Nothing invented.</h2>
+            <span className="eyebrow">Real capabilities</span>
+            <h2>Built for engineering workflows. Honest about limits.</h2>
             <p className="section-lead">
-              Every control in Forge AI Web maps directly to real authentication,
-              storage, and inference contracts.
+              Every workspace panel maps to implemented editing, storage,
+              analysis, or browser-sandbox logic. Unsupported backends are
+              clearly labeled instead of simulated.
             </p>
           </div>
           <div className="grid-3">
-            {capabilities.map(({ icon: Icon, title, text }) => (
+            {capabilities.map(({ icon: Icon, title, text, badge, tone }) => (
               <div className="card feature-card" key={title}>
-                <div className="feature-icon" aria-hidden="true">
-                  <Icon size={17} />
+                <div className="feature-card-head">
+                  <div className="feature-icon" aria-hidden="true">
+                    <Icon size={17} />
+                  </div>
+                  <span className={`pill ${tone}`}>{badge}</span>
                 </div>
                 <h3>{title}</h3>
                 <p>{text}</p>
@@ -125,29 +143,29 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="section container" id="modes">
+        <section className="section container" id="studio">
           <div className="section-header">
-            <span className="eyebrow">Two distinct modes</span>
-            <h2>Conversation when you think. Structure when you plan.</h2>
+            <span className="eyebrow">Development &amp; debugging</span>
+            <h2>From prototype to reviewed checkpoint.</h2>
           </div>
           <div className="grid-2">
             <div className="card split-card">
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <div className="feature-icon" aria-hidden="true">
-                  <MessageSquare size={17} />
+                  <FileArchive size={17} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 16 }}>Assistant</h3>
+                  <h3 style={{ margin: 0, fontSize: 16 }}>Web &amp; app workspace</h3>
                   <span className="muted" style={{ fontSize: 12.5 }}>
-                    Fast, focused dialogue
+                    Code Studio · browser-local by default
                   </span>
                 </div>
               </div>
               <ul>
-                <li>Real-time SSE streaming with stop and regenerate controls</li>
-                <li>Markdown formatting, tables, and copyable code blocks</li>
-                <li>Search, rename, pin, and organize conversation threads</li>
-                <li>Attach UTF-8 TXT, MD, or CSV files up to 64 KiB</li>
+                <li>Multi-file explorer with folder tree, filtering, rename, and delete</li>
+                <li>CodeMirror 6 editor with syntax highlighting, folding, and find/replace</li>
+                <li>Validated ZIP archive import and one-click project ZIP export</li>
+                <li>Responsive sandboxed preview for HTML, CSS, and sync JS</li>
               </ul>
             </div>
             <div className="card split-card">
@@ -156,17 +174,17 @@ export default function Home() {
                   <Bot size={17} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 16 }}>Agent</h3>
+                  <h3 style={{ margin: 0, fontSize: 16 }}>Debugging &amp; planning</h3>
                   <span className="muted" style={{ fontSize: 12.5 }}>
-                    Bounded text planning
+                    QuickJS · Agent · Dev Team
                   </span>
                 </div>
               </div>
               <ul>
-                <li>Separates planning, deliverables, and open human actions</li>
-                <li>Pairs with the Activity drawer for thread &amp; task context</li>
-                <li>Explicitly states limits instead of pretending tools ran</li>
-                <li>Works with saved Dev Team briefs and approval workflows</li>
+                <li>Run standalone synchronous JS scripts with stdout, stderr, and exit codes</li>
+                <li>Snapshot diffs before applying reviewed fixes with rollback safety</li>
+                <li>Pair Agent planning with 7-role Dev Team briefs and Research notes</li>
+                <li>Manual approval required for saved sequential text workflows</li>
               </ul>
             </div>
           </div>
@@ -179,35 +197,38 @@ export default function Home() {
                 <BrainCircuit size={13} />
                 Forge Cortex
               </span>
-              <h2>Memory and reasoning controls, designed honestly.</h2>
+              <h2>Static project intelligence today. Deeper memory later.</h2>
               <p className="section-lead" style={{ marginBottom: 16 }}>
-                Today, Forge AI Web lets you control conversation context
-                sharing, custom instructions, and response language per account.
-                Broader cross-project memory and automated orchestration belong
-                to Forge Cortex as a future capability—not a simulated toggle.
+                Inside Code Studio, Cortex inspects your files locally to report
+                detected languages, dependencies, entry points, token estimates,
+                and static risk findings. Automated cross-project memory graphs
+                remain on the roadmap.
               </p>
-              <span className="pill">Roadmap · Not yet enabled on web</span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                <span className="pill pill-success">Static analysis · Available</span>
+                <span className="pill">Memory graph · Upcoming</span>
+              </div>
             </div>
             <div className="cortex-pillars">
               <div className="cortex-pillar">
                 <Layers size={15} style={{ color: "var(--accent)", marginTop: 2, flex: "none" }} />
                 <div>
-                  <strong style={{ display: "block" }}>Context controls</strong>
-                  <span className="muted">Available now: toggle history sharing in Settings.</span>
+                  <strong style={{ display: "block" }}>Architecture &amp; dependencies</strong>
+                  <span className="muted">Available in Code Studio: inspects imports, scripts, and file layout.</span>
                 </div>
               </div>
               <div className="cortex-pillar">
-                <FileText size={15} style={{ color: "var(--accent)", marginTop: 2, flex: "none" }} />
+                <Workflow size={15} style={{ color: "var(--accent)", marginTop: 2, flex: "none" }} />
                 <div>
-                  <strong style={{ display: "block" }}>Scoped file grounding</strong>
-                  <span className="muted">Available now: attach verified UTF-8 text files.</span>
+                  <strong style={{ display: "block" }}>Scoped context controls</strong>
+                  <span className="muted">Available now: toggle thread history sharing and attach TXT/MD/CSV files.</span>
                 </div>
               </div>
               <div className="cortex-pillar">
                 <ShieldCheck size={15} style={{ color: "var(--muted)", marginTop: 2, flex: "none" }} />
                 <div>
-                  <strong style={{ display: "block" }}>Long-term memory graph</strong>
-                  <span className="muted">Planned: requires separate backend approval.</span>
+                  <strong style={{ display: "block" }}>Remote execution &amp; memory graph</strong>
+                  <span className="muted">Upcoming: requires approved sandbox and storage infrastructure.</span>
                 </div>
               </div>
             </div>
@@ -244,26 +265,31 @@ export default function Home() {
             <div className="card task-panel">
               <h3>Terms summary</h3>
               <p className="muted" style={{ lineHeight: 1.6, margin: 0 }}>
-                Forge AI Web is provided as a text-only workspace preview. Usage
-                is subject to server-side rate limits and configured runtime
-                availability. Do not rely on AI output without independent
-                review, and never upload confidential secrets or binaries.
+                Forge AI Web is provided as a development workspace preview with
+                browser-local Code Studio execution and text-only server AI
+                runtimes. Do not rely on AI output without independent review,
+                and never upload confidential secrets or binaries.
               </p>
             </div>
           </div>
         </section>
 
         <section className="cta-section container">
-          <span className="eyebrow">Ready to start</span>
-          <h2>Open your workspace.</h2>
+          <span className="eyebrow">Ready to build</span>
+          <h2>Open your Forge workspace.</h2>
           <p className="section-lead" style={{ margin: "0 auto 24px" }}>
-            Sign in with a verified email or Google account to sync across devices.
+            Sign in with a verified email or Google account to sync threads and launch Code Studio.
           </p>
-          <Button asChild variant="accent">
-            <Link href="/auth?mode=register">
-              Get started <ArrowRight size={15} />
-            </Link>
-          </Button>
+          <div className="hero-actions">
+            <Button asChild variant="accent">
+              <Link href="/auth?mode=register">
+                Create free account <ArrowRight size={15} />
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/auth">Sign in</Link>
+            </Button>
+          </div>
         </section>
       </main>
 
@@ -277,6 +303,8 @@ export default function Home() {
           </span>
           <div className="footer-links">
             <a href="#features">Capabilities</a>
+            <a href="#studio">Code Studio</a>
+            <a href="#cortex">Cortex</a>
             <a href="#faq">FAQ</a>
             <a href="#legal">Privacy</a>
             <a href="#legal">Terms</a>

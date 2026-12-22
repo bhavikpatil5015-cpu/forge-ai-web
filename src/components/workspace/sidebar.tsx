@@ -1,4 +1,4 @@
-import { useState, memo } from "react";
+import { useState, useEffect, useRef, memo } from "react";
 import {
   PanelLeftOpen,
   PanelLeftClose,
@@ -8,8 +8,11 @@ import {
   Search,
   ListFilter,
   Pin,
-  MoreHorizontal,
+  Pencil,
   Trash2,
+  Code2,
+  Check,
+  X,
 } from "lucide-react";
 import {
   togglePin,
@@ -64,6 +67,23 @@ export const Sidebar = memo(function Sidebar({
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
   const [collapsed, setCollapsed] = useState(false);
   const [openProjects, setOpenProjects] = useState<Record<string, boolean>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCollapsed(false);
+        setSearchOpen(true);
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   function cycleFilter() {
     setFilterMode((prev) =>
@@ -71,24 +91,28 @@ export const Sidebar = memo(function Sidebar({
     );
   }
 
-  function rename(id: string) {
+  function startRename(c: Conversation) {
+    setConfirmDeleteId(null);
+    setEditingId(c.id);
+    setEditingTitle(c.title);
+  }
+
+  function commitRename(id: string) {
+    const trimmed = editingTitle.trim();
     const previous = state.conversations.find((c) => c.id === id)?.title;
-    const title = window.prompt("Conversation title", previous);
-    if (title?.trim())
+    if (trimmed && trimmed !== previous) {
       update((s) =>
         s.conversations.find((c) => c.id === id)?.title !== previous
           ? s
           : {
               ...s,
               conversations: s.conversations.map((c) =>
-                c.id === id ? { ...c, title: title.trim() } : c,
+                c.id === id ? { ...c, title: trimmed } : c,
               ),
             },
       );
-  }
-
-  function confirmDelete(id: string, title: string) {
-    if (window.confirm(`Delete "${title}"?`)) remove(id);
+    }
+    setEditingId(null);
   }
 
   function pin(id: string) {
@@ -120,11 +144,87 @@ export const Sidebar = memo(function Sidebar({
 
   function renderRow(c: Conversation) {
     const active = currentId === c.id;
+    const isEditing = editingId === c.id;
+    const isConfirmingDelete = confirmDeleteId === c.id;
+
+    if (isEditing) {
+      return (
+        <form
+          key={c.id}
+          className="thread-row thread-edit-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            commitRename(c.id);
+          }}
+        >
+          <input
+            className="field side-search-input"
+            aria-label="Edit conversation title"
+            value={editingTitle}
+            maxLength={120}
+            autoFocus
+            onChange={(e) => setEditingTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setEditingId(null);
+            }}
+          />
+          <button
+            type="submit"
+            className="iconbtn thread-action-btn"
+            aria-label="Save title"
+            title="Save"
+          >
+            <Check size={13} />
+          </button>
+          <button
+            type="button"
+            className="iconbtn thread-action-btn"
+            aria-label="Cancel rename"
+            title="Cancel"
+            onClick={() => setEditingId(null)}
+          >
+            <X size={13} />
+          </button>
+        </form>
+      );
+    }
+
+    if (isConfirmingDelete) {
+      return (
+        <div className="thread-row thread-confirm-row" key={c.id}>
+          <span className="thread-title" style={{ fontSize: 12, color: "var(--danger)" }}>
+            Delete thread?
+          </span>
+          <div style={{ display: "flex", gap: 2, marginLeft: "auto" }}>
+            <button
+              type="button"
+              className="iconbtn thread-action-btn"
+              style={{ color: "var(--danger)" }}
+              aria-label={`Confirm delete ${c.title}`}
+              title="Confirm delete"
+              onClick={() => {
+                setConfirmDeleteId(null);
+                remove(c.id);
+              }}
+            >
+              <Check size={13} />
+            </button>
+            <button
+              type="button"
+              className="iconbtn thread-action-btn"
+              aria-label="Cancel delete"
+              title="Cancel"
+              onClick={() => setConfirmDeleteId(null)}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     return (
-      <div
-        className={`thread-row ${active ? "is-active" : ""}`}
-        key={c.id}
-      >
+      <div className={`thread-row ${active ? "is-active" : ""}`} key={c.id}>
         <button
           type="button"
           className={`thread-item ${active ? "active" : ""}`}
@@ -149,16 +249,16 @@ export const Sidebar = memo(function Sidebar({
             className="iconbtn thread-action-btn"
             aria-label={`Rename ${c.title}`}
             title="Rename"
-            onClick={() => rename(c.id)}
+            onClick={() => startRename(c)}
           >
-            <MoreHorizontal size={13} />
+            <Pencil size={12} />
           </button>
           <button
             type="button"
             className="iconbtn thread-action-btn"
             aria-label={`Delete ${c.title}`}
             title="Delete"
-            onClick={() => confirmDelete(c.id, c.title)}
+            onClick={() => setConfirmDeleteId(c.id)}
           >
             <Trash2 size={12} />
           </button>
@@ -204,8 +304,13 @@ export const Sidebar = memo(function Sidebar({
                 type="button"
                 className={`iconbtn side-mini-btn ${searchOpen ? "active-icon" : ""}`}
                 aria-label="Search threads"
-                title="Search"
-                onClick={() => setSearchOpen((v) => !v)}
+                title="Search (Ctrl+K)"
+                onClick={() => {
+                  setSearchOpen((v) => !v);
+                  if (!searchOpen) {
+                    requestAnimationFrame(() => searchInputRef.current?.focus());
+                  }
+                }}
               >
                 <Search size={14} />
               </button>
@@ -240,16 +345,32 @@ export const Sidebar = memo(function Sidebar({
               <SquarePen size={14} />
               <span>New {mode === "agent" ? "agent task" : "chat"}</span>
             </button>
+            <button
+              type="button"
+              className={`side-link ${view === "studio" ? "active-soft" : ""}`}
+              onClick={() => navigate("studio")}
+              title="Open Code Studio"
+            >
+              <Code2 size={14} />
+              <span>Code Studio</span>
+            </button>
           </div>
 
           {searchOpen && (
             <div className="side-search-wrap">
               <input
+                ref={searchInputRef}
                 className="field side-search-input"
                 aria-label="Search conversations"
-                placeholder="Search threads…"
+                placeholder="Search threads… (Ctrl+K)"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setQuery("");
+                    setSearchOpen(false);
+                  }
+                }}
                 autoFocus
               />
             </div>

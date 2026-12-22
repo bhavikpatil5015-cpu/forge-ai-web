@@ -19,7 +19,7 @@ export function LandingHeader() {
 
         <nav className="nav-links" aria-label="Main navigation">
           <a href="#features">Capabilities</a>
-          <a href="#modes">Assistant &amp; Agent</a>
+          <a href="#studio">Code Studio</a>
           <a href="#cortex">Cortex</a>
           <a href="#faq">FAQ</a>
         </nav>
@@ -28,9 +28,9 @@ export function LandingHeader() {
           <Button asChild variant="ghost" size="sm">
             <Link href="/auth">Sign in</Link>
           </Button>
-          <Button asChild size="sm">
-            <Link href="/workspace">
-              Launch workspace <ArrowRight size={14} />
+          <Button asChild variant="accent" size="sm">
+            <Link href="/auth?mode=register">
+              Get started <ArrowRight size={14} />
             </Link>
           </Button>
         </div>
@@ -51,8 +51,8 @@ export function LandingHeader() {
           <a href="#features" onClick={() => setOpen(false)}>
             Capabilities
           </a>
-          <a href="#modes" onClick={() => setOpen(false)}>
-            Assistant &amp; Agent
+          <a href="#studio" onClick={() => setOpen(false)}>
+            Code Studio
           </a>
           <a href="#cortex" onClick={() => setOpen(false)}>
             Cortex
@@ -63,9 +63,9 @@ export function LandingHeader() {
           <Link href="/auth" onClick={() => setOpen(false)}>
             Sign in
           </Link>
-          <Button asChild size="sm">
-            <Link href="/workspace" onClick={() => setOpen(false)}>
-              Launch workspace <ArrowRight size={14} />
+          <Button asChild variant="accent" size="sm">
+            <Link href="/auth?mode=register" onClick={() => setOpen(false)}>
+              Get started <ArrowRight size={14} />
             </Link>
           </Button>
         </nav>

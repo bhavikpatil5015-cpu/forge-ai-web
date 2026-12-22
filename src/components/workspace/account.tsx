@@ -3,12 +3,12 @@ import { useMemo, useState, useEffect } from "react";
 import Link from "next/link";
 import {
   BrainCircuit,
+  Code2,
   Download,
   Eye,
   FileCode2,
   FileSpreadsheet,
   FileText,
-  FolderOpen,
   Info,
   LogOut,
   Moon,
@@ -17,11 +17,13 @@ import {
   Sliders,
   Sparkles,
   Sun,
+  Terminal,
   Trash2,
   User,
 } from "lucide-react";
 import { api } from "@/lib/cloud";
 import { Button } from "@/components/ui/button";
+import { loadProjects } from "@/lib/dev-workspace";
 import { History, Pages } from "./projects";
 import type { ForgeState, Update } from "@/lib/workspace";
 
@@ -91,21 +93,23 @@ export function Account({
 
 type FileItem = { id: string; name: string; bytes: number };
 type Category =
+  | "general"
   | "account"
-  | "preferences"
   | "intelligence"
-  | "workspace"
+  | "development"
+  | "execution"
   | "capabilities"
   | "privacy"
   | "about";
 
 const categories: { id: Category; label: string; icon: typeof User }[] = [
+  { id: "general", label: "General", icon: Sliders },
   { id: "account", label: "Account", icon: User },
-  { id: "preferences", label: "Preferences", icon: Sliders },
   { id: "intelligence", label: "Intelligence", icon: BrainCircuit },
-  { id: "workspace", label: "Workspace", icon: FolderOpen },
+  { id: "development", label: "Development", icon: Code2 },
+  { id: "execution", label: "Execution", icon: Terminal },
   { id: "capabilities", label: "Capabilities", icon: Sparkles },
-  { id: "privacy", label: "Privacy & Security", icon: Shield },
+  { id: "privacy", label: "Data & Privacy", icon: Shield },
   { id: "about", label: "About", icon: Info },
 ];
 
@@ -140,7 +144,7 @@ export function Settings({
   isAdmin?: boolean;
   email?: string;
 }) {
-  const [category, setCategory] = useState<Category>("preferences");
+  const [category, setCategory] = useState<Category>("general");
   const [page, setPage] = useState(0);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [fileQuery, setFileQuery] = useState("");
@@ -152,6 +156,11 @@ export function Settings({
   const [error, setError] = useState("");
   const filesRevision = useSignal(user, "files");
   const [usage, setUsage] = useState("Loading usage…");
+
+  const localProjects = useMemo(() => {
+    if (typeof window === "undefined") return [];
+    return loadProjects(`forge:dev-projects:${user}`);
+  }, [user]);
 
   useEffect(() => {
     let live = true;
@@ -245,55 +254,16 @@ export function Settings({
           </p>
         )}
 
-        {category === "account" && (
+        {category === "general" && (
           <div className="card task-panel">
-            <h3>Account</h3>
+            <h3>General</h3>
             <p className="muted">
-              Manage your profile identity and signed-in session.
-            </p>
-            <label style={{ display: "grid", gap: 6, fontSize: 13 }}>
-              <span>Display name</span>
-              <input
-                className="field"
-                aria-label="Display name"
-                maxLength={100}
-                value={state.name}
-                onChange={(e) => {
-                  const name = e.target.value;
-                  update((s) => (s.name === state.name ? { ...s, name } : s));
-                }}
-              />
-            </label>
-            <div className="settings-row" style={{ marginTop: 12 }}>
-              <div className="settings-row-info">
-                <strong>Verified email</strong>
-                <span>{email || "Authenticated via Supabase"}</span>
-              </div>
-              <span className="pill pill-success">Verified</span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Password recovery</strong>
-                <span>Reset your password from the sign-in screen.</span>
-              </div>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/auth?mode=reset">Update</Link>
-              </Button>
-            </div>
-            <Account user={user} admin={isAdmin} signOutOnly />
-          </div>
-        )}
-
-        {category === "preferences" && (
-          <div className="card task-panel">
-            <h3>Preferences</h3>
-            <p className="muted">
-              Customize appearance and how Forge AI responds.
+              Appearance, response language, and default instructions.
             </p>
             <div className="settings-row">
               <div className="settings-row-info">
                 <strong>Appearance</strong>
-                <span>Switch between dark obsidian and light surfaces.</span>
+                <span>Switch between dark charcoal and light neutral surfaces.</span>
               </div>
               <Button
                 variant="outline"
@@ -311,8 +281,8 @@ export function Settings({
             </div>
             <div className="settings-row" style={{ alignItems: "flex-start" }}>
               <div className="settings-row-info" style={{ flex: 1 }}>
-                <strong>Response language</strong>
-                <span>Preferred language sent with each request.</span>
+                <strong>Language</strong>
+                <span>Preferred response language sent with AI requests.</span>
               </div>
               <input
                 className="field"
@@ -350,11 +320,50 @@ export function Settings({
             </div>
             <div className="settings-row" style={{ marginTop: 12 }}>
               <div className="settings-row-info">
-                <strong>Notifications</strong>
-                <span>Push and email alerts are not supported on web yet.</span>
+                <strong>Reduced motion</strong>
+                <span>Follows your browser&apos;s prefers-reduced-motion setting automatically.</span>
               </div>
-              <span className="pill">Unavailable</span>
+              <span className="pill pill-success">Automatic</span>
             </div>
+          </div>
+        )}
+
+        {category === "account" && (
+          <div className="card task-panel">
+            <h3>Account</h3>
+            <p className="muted">
+              Manage your profile identity and signed-in session.
+            </p>
+            <label style={{ display: "grid", gap: 6, fontSize: 13 }}>
+              <span>Display name</span>
+              <input
+                className="field"
+                aria-label="Display name"
+                maxLength={100}
+                value={state.name}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  update((s) => (s.name === state.name ? { ...s, name } : s));
+                }}
+              />
+            </label>
+            <div className="settings-row" style={{ marginTop: 12 }}>
+              <div className="settings-row-info">
+                <strong>Verified email</strong>
+                <span>{email || "Authenticated via Supabase"}</span>
+              </div>
+              <span className="pill pill-success">Verified</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Password recovery</strong>
+                <span>Reset your password from the sign-in screen.</span>
+              </div>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/auth?mode=reset">Update</Link>
+              </Button>
+            </div>
+            <Account user={user} admin={isAdmin} signOutOnly />
           </div>
         )}
 
@@ -398,28 +407,133 @@ export function Settings({
             </div>
             <div className="settings-row">
               <div className="settings-row-info">
-                <strong>Agent configuration</strong>
-                <span>Bounded text planning only. No tool execution loops.</span>
+                <strong>Agent behavior</strong>
+                <span>Structured text planning only. No remote tool execution loops.</span>
               </div>
               <span className="pill">Text only</span>
             </div>
             <div className="settings-row">
               <div className="settings-row-info">
                 <strong>Forge Cortex</strong>
-                <span>Long-term cross-project memory is not yet enabled on web.</span>
+                <span>Static local project checks work inside Code Studio. Cross-project memory graphs are not enabled yet.</span>
               </div>
-              <span className="pill">Unavailable</span>
+              <span className="pill pill-accent">Static only</span>
             </div>
           </div>
         )}
 
-        {category === "workspace" && (
+        {category === "development" && (
+          <div className="card task-panel">
+            <h3>Development</h3>
+            <p className="muted">
+              Code Studio editor, local storage, and checkpoint defaults.
+            </p>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Local Code Studio projects</strong>
+                <span>
+                  {localProjects.length} project{localProjects.length === 1 ? "" : "s"} currently stored in this browser.
+                </span>
+              </div>
+              <span className="pill">Browser-local</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Editor &amp; auto-save</strong>
+                <span>CodeMirror 6 with syntax highlighting, folding, search/replace, and automatic local persistence on change.</span>
+              </div>
+              <span className="pill pill-success">Enabled</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Checkpoints &amp; rollback</strong>
+                <span>Retains up to 20 snapshots per project locally with automatic safety checkpoint before restore.</span>
+              </div>
+              <span className="pill pill-success">Enabled</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>ZIP import &amp; export</strong>
+                <span>Validated local archive import and client-side ZIP export with traversal protection.</span>
+              </div>
+              <span className="pill pill-success">Enabled</span>
+            </div>
+          </div>
+        )}
+
+        {category === "execution" && (
+          <div className="card task-panel">
+            <h3>Execution</h3>
+            <p className="muted">
+              Runtime availability and isolation boundaries.
+            </p>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>QuickJS browser runtime</strong>
+                <span>Runs synchronous standalone JavaScript inside an isolated WebAssembly worker with stdout, stderr, and exit codes.</span>
+              </div>
+              <span className="pill pill-success">Local only</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Sandboxed website preview</strong>
+                <span>Isolated iframe with blocked external navigation, CSS, and constrained synchronous JS.</span>
+              </div>
+              <span className="pill pill-success">Enabled</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Remote shell, Node.js &amp; network</strong>
+                <span>Container execution, package installs, filesystem access, and outbound network requests are unavailable.</span>
+              </div>
+              <span className="pill">Unavailable</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Workflow &amp; patch approvals</strong>
+                <span>Manual confirmation required before running saved workflows or applying reviewed fixes.</span>
+              </div>
+              <span className="pill pill-accent">Always required</span>
+            </div>
+          </div>
+        )}
+
+        {category === "capabilities" && (
+          <div className="card task-panel">
+            <h3>Capabilities</h3>
+            <p className="muted">
+              Current runtime permissions and template availability.
+            </p>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Supported local tools</strong>
+                <span>CodeMirror editor, file tree, search, diffs, checkpoints, static Cortex, ZIP import/export, QuickJS runner.</span>
+              </div>
+              <span className="pill pill-success">Available</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>External connectors &amp; web browsing</strong>
+                <span>Live web search, shell, and third-party API connectors are disabled.</span>
+              </div>
+              <span className="pill">Unavailable</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Skills templates</strong>
+                <span>Reusable prompt templates are listed in the Skills view.</span>
+              </div>
+              <span className="pill pill-accent">Templates only</span>
+            </div>
+          </div>
+        )}
+
+        {category === "privacy" && (
           <>
             <div className="card task-panel">
               <h3>File Manager</h3>
               <p className="muted">
                 Private UTF-8 TXT, MD, and CSV attachments (max 64 KiB each).
-                Folders and batch uploads are not supported yet.
               </p>
 
               <div className="file-toolbar">
@@ -601,13 +715,22 @@ export function Settings({
             </div>
 
             <div className="card task-panel">
-              <h3>Chat history &amp; sync</h3>
+              <h3>Data &amp; Privacy</h3>
               <div className="settings-row">
                 <div className="settings-row-info">
                   <strong>Cloud synchronization</strong>
                   <span>Backed by Supabase with real-time invalidation signals.</span>
                 </div>
                 <span className="pill pill-success">Active</span>
+              </div>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <strong>Export workspace data</strong>
+                  <span>Download conversations, projects, and file text as JSON.</span>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => void exportData()}>
+                  <Download size={14} /> Export JSON
+                </Button>
               </div>
               {!imported && (
                 <div className="settings-row">
@@ -654,49 +777,6 @@ export function Settings({
                   </Button>
                 </div>
               )}
-            </div>
-          </>
-        )}
-
-        {category === "capabilities" && (
-          <div className="card task-panel">
-            <h3>Capabilities</h3>
-            <p className="muted">
-              Current runtime permissions and template availability.
-            </p>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Tools &amp; connectors</strong>
-                <span>Web browsing, shell, and external APIs are disabled.</span>
-              </div>
-              <span className="pill">Unavailable</span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Skills templates</strong>
-                <span>Reusable prompt templates are listed in the Skills view.</span>
-              </div>
-              <span className="pill pill-accent">Templates only</span>
-            </div>
-          </div>
-        )}
-
-        {category === "privacy" && (
-          <>
-            <div className="card task-panel">
-              <h3>Privacy &amp; Security</h3>
-              <p className="muted">
-                Export your records or permanently remove your account.
-              </p>
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <strong>Export workspace data</strong>
-                  <span>Download conversations, projects, and file text as JSON.</span>
-                </div>
-                <Button variant="outline" size="sm" onClick={() => void exportData()}>
-                  <Download size={14} /> Export JSON
-                </Button>
-              </div>
               <div className="settings-row">
                 <div className="settings-row-info">
                   <strong>Active sessions</strong>

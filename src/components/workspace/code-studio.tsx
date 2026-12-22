@@ -5,7 +5,7 @@ import { inspect } from "@/lib/cortex";
 import { TaskPanel } from "./studio-task";
 const Editor = dynamic(() => import("./source-editor"), {
   ssr: false,
-  loading: () => <p>Loading editor…</p>,
+  loading: () => <p className="muted" style={{ padding: 16, fontSize: 13 }}>Loading editor…</p>,
 });
 const Preview = dynamic(() => import("./site-preview"), { ssr: false });
 import { useRef, useCallback, useEffect, useMemo, useState } from "react";
@@ -14,7 +14,12 @@ import {
   AlertTriangle,
   Archive,
   CheckCircle2,
+  Cloud,
+  CloudDownload,
   Code2,
+  Eye,
+  FileCode2,
+  FileJson,
   FilePlus,
   FileText,
   Folder,
@@ -23,6 +28,9 @@ import {
   GitCommitHorizontal,
   History,
   Info,
+  Maximize2,
+  Minimize2,
+  PanelLeft,
   Play,
   RotateCcw,
   Save,
@@ -30,6 +38,8 @@ import {
   ShieldAlert,
   Terminal,
   Trash2,
+  Upload,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -52,7 +62,13 @@ import {
 import { analyzeProject } from "@/lib/cortex";
 
 type StudioTab =
-  "preview" | "terminal" | "editor" | "search" | "diff" | "cortex" | "activity";
+  | "preview"
+  | "terminal"
+  | "editor"
+  | "search"
+  | "diff"
+  | "cortex"
+  | "activity";
 
 function nowMs() {
   return Date.now();
@@ -65,25 +81,38 @@ function eventId() {
     : `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function FileTypeIcon({ name, active }: { name: string; active: boolean }) {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  const color = active ? "var(--accent)" : "var(--muted)";
+  if (ext === "json") return <FileJson size={13} style={{ color, flex: "none" }} />;
+  if (["js", "jsx", "ts", "tsx", "mjs", "cjs", "py", "html", "css"].includes(ext))
+    return <FileCode2 size={13} style={{ color, flex: "none" }} />;
+  return <FileText size={13} style={{ color, flex: "none" }} />;
+}
+
 function TreeView({
   nodes,
   activePath,
+  filter,
   onSelect,
   onDelete,
   depth = 0,
 }: {
   nodes: TreeNode[];
   activePath: string | null;
+  filter: string;
   onSelect: (path: string) => void;
   onDelete: (path: string) => void;
   depth?: number;
 }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const q = filter.trim().toLowerCase();
+
   return (
     <div style={{ display: "grid", gap: 1 }}>
       {nodes.map((node) => {
         if (node.kind === "folder") {
-          const isOpen = open[node.path] ?? true;
+          const isOpen = q ? true : (open[node.path] ?? true);
           return (
             <div key={node.path}>
               <button
@@ -95,9 +124,9 @@ function TreeView({
                 }
               >
                 {isOpen ? (
-                  <FolderOpen size={13} style={{ color: "var(--muted)" }} />
+                  <FolderOpen size={13} style={{ color: "var(--muted)", flex: "none" }} />
                 ) : (
-                  <Folder size={13} style={{ color: "var(--muted)" }} />
+                  <Folder size={13} style={{ color: "var(--muted)", flex: "none" }} />
                 )}
                 <span className="thread-title">{node.name}</span>
               </button>
@@ -105,6 +134,7 @@ function TreeView({
                 <TreeView
                   nodes={node.children}
                   activePath={activePath}
+                  filter={filter}
                   onSelect={onSelect}
                   onDelete={onDelete}
                   depth={depth + 1}
@@ -113,6 +143,7 @@ function TreeView({
             </div>
           );
         }
+        if (q && !node.path.toLowerCase().includes(q)) return null;
         const active = activePath === node.path;
         return (
           <div
@@ -126,10 +157,7 @@ function TreeView({
               onClick={() => onSelect(node.path)}
               title={node.path}
             >
-              <FileText
-                size={13}
-                style={{ color: active ? "var(--accent)" : "var(--muted)" }}
-              />
+              <FileTypeIcon name={node.name} active={active} />
               <span className="thread-title">{node.name}</span>
             </button>
             <button
@@ -176,11 +204,14 @@ export function CodeStudio({ userId }: { userId: string }) {
   const [showNewProject, setShowNewProject] = useState(false);
   const [newFilePath, setNewFilePath] = useState("");
   const [showNewFile, setShowNewFile] = useState(false);
+  const [fileFilter, setFileFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [checkpointLabel, setCheckpointLabel] = useState("");
   const [compareId, setCompareId] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [events, setEvents] = useState<DevActivityEvent[]>([]);
+  const [explorerOpen, setExplorerOpen] = useState(true);
+  const [fullscreen, setFullscreen] = useState(false);
 
   const [opened, setOpened] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -279,14 +310,29 @@ export function CodeStudio({ userId }: { userId: string }) {
     const file = project?.files.find((f) => f.path === path);
     if (!file || dirty) return;
     setOpened((prev) =>
-      Array.from(new Set([...prev, activeFilePath ?? "", file.path])).slice(
-        -12,
-      ),
+      Array.from(
+        new Set([...prev.filter(Boolean), ...(activeFilePath ? [activeFilePath] : []), file.path]),
+      ).slice(-12),
     );
     setActiveFilePath(file.path);
     setDraftContent(file.content);
     setTab("editor");
     logEvent("reading", `Opened ${file.path}`, `${file.content.length} chars`);
+  }
+
+  function closeTab(path: string) {
+    if (dirty && path === activeFilePath) return;
+    setOpened((prev) => prev.filter((p) => p !== path));
+    if (activeFilePath === path) {
+      const remaining = opened.filter((p) => p !== path);
+      const nextPath =
+        remaining.at(-1) ??
+        activeProject?.files.find((f) => f.path !== path)?.path ??
+        null;
+      const nextFile = activeProject?.files.find((f) => f.path === nextPath);
+      setActiveFilePath(nextFile?.path ?? null);
+      setDraftContent(nextFile?.content ?? "");
+    }
   }
 
   function handleCreateProject() {
@@ -300,6 +346,7 @@ export function CodeStudio({ userId }: { userId: string }) {
     setActiveFilePath(proj.files[0]?.path ?? null);
     setDraftContent(proj.files[0]?.content ?? "");
     setCompareId(proj.checkpoints[0]?.id ?? null);
+    setOpened(proj.files[0] ? [proj.files[0].path] : []);
     setNewProjectName("");
     setShowNewProject(false);
     setStatus(`Created project "${proj.name}"`);
@@ -352,6 +399,7 @@ export function CodeStudio({ userId }: { userId: string }) {
     if (!persist(next)) return;
     setActiveFilePath(normalized);
     setDraftContent("");
+    setOpened((prev) => Array.from(new Set([...prev, normalized])).slice(-12));
     setNewFilePath("");
     setShowNewFile(false);
     setTab("editor");
@@ -369,6 +417,7 @@ export function CodeStudio({ userId }: { userId: string }) {
         : p,
     );
     if (!persist(next)) return;
+    setOpened((prev) => prev.filter((p) => p !== path));
     if (activeFilePath === path) {
       setActiveFilePath(remaining[0]?.path ?? null);
       setDraftContent(remaining[0]?.content ?? "");
@@ -516,9 +565,10 @@ export function CodeStudio({ userId }: { userId: string }) {
     setActiveFilePath(p.files[0]?.path ?? null);
     setDraftContent(p.files[0]?.content ?? "");
     setCompareId(null);
-    setOpened([]);
+    setOpened(p.files[0] ? [p.files[0].path] : []);
     setTab("editor");
   }
+
   async function transfer(action: "push" | "restore" | "remove" | File) {
     if (busy || dirty) return;
     setBusy(true);
@@ -601,6 +651,7 @@ export function CodeStudio({ userId }: { userId: string }) {
       setBusy(false);
     }
   }
+
   function move() {
     if (!activeFile || !activeProject) return;
     const path = normalizePath(
@@ -617,52 +668,47 @@ export function CodeStudio({ userId }: { userId: string }) {
       return setFailure("Path conflicts with an existing file or folder");
     const next = { ...activeProject, files, updatedAt: Date.now() };
     if (persist(projects.map((p) => (p === activeProject ? next : p)))) {
+      setOpened((prev) => prev.map((p) => (p === activeFile.path ? path : p)));
       openFile(path, next);
       logEvent("editing", "Moved " + activeFile.path + " → " + path);
     }
   }
+
+  const openTabFiles = activeProject
+    ? activeProject.files.filter(
+        (f) => opened.includes(f.path) || f.path === activeFilePath,
+      )
+    : [];
+
   return (
-    <div className="studio-shell">
-      {
-        <div role="status" className="studio-status">
-          {busy
-            ? "Processing…"
-            : failure ||
-              status ||
-              "Local workspace · cloud sync requires reviewed migration"}
-        </div>
-      }
+    <div className={`studio-shell ${fullscreen ? "is-fullscreen" : ""}`}>
+      <div
+        role="status"
+        className={`studio-status ${failure ? "is-error" : busy ? "is-busy" : ""}`}
+      >
+        {busy
+          ? "Processing…"
+          : failure ||
+            status ||
+            "Local workspace · cloud sync requires reviewed migration"}
+      </div>
       <div style={{ display: "contents" }} inert={busy}>
         <div className="studio-topbar">
           <div className="studio-topbar-left">
-            <Code2 size={16} style={{ color: "var(--accent)" }} />
-            <strong style={{ fontSize: 13.5 }}>Code Studio</strong>
-            <label className="studio-tab">
-              Import ZIP
-              <input
-                hidden
-                type="file"
-                accept=".zip"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void transfer(f);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-            <button className="studio-tab" onClick={() => transfer("restore")}>
-              Restore cloud
-            </button>
             {activeProject && (
-              <button className="studio-tab" onClick={() => transfer("push")}>
-                Push changes
+              <button
+                type="button"
+                className={`iconbtn side-mini-btn ${explorerOpen ? "active-icon" : ""}`}
+                aria-label={explorerOpen ? "Hide explorer" : "Show explorer"}
+                title={explorerOpen ? "Hide file explorer" : "Show file explorer"}
+                onClick={() => setExplorerOpen((v) => !v)}
+              >
+                <PanelLeft size={15} />
               </button>
             )}
-            {activeProject?.cloud && (
-              <button className="studio-tab" onClick={() => transfer("remove")}>
-                Delete cloud
-              </button>
-            )}
+            <Code2 size={16} style={{ color: "var(--accent)", flex: "none" }} />
+            <strong style={{ fontSize: 13.5, whiteSpace: "nowrap" }}>Code Studio</strong>
+
             {projects.length > 0 && (
               <select
                 className="field studio-project-select"
@@ -672,7 +718,7 @@ export function CodeStudio({ userId }: { userId: string }) {
                 onChange={(e) => {
                   const proj =
                     projects.find((p) => p.id === e.target.value) ?? null;
-                  setOpened([]);
+                  setOpened(proj?.files[0] ? [proj.files[0].path] : []);
                   setActiveProjectId(proj?.id ?? null);
                   setActiveFilePath(proj?.files[0]?.path ?? null);
                   setDraftContent(proj?.files[0]?.content ?? "");
@@ -686,6 +732,7 @@ export function CodeStudio({ userId }: { userId: string }) {
                 ))}
               </select>
             )}
+
             <Button
               variant="outline"
               size="sm"
@@ -694,22 +741,69 @@ export function CodeStudio({ userId }: { userId: string }) {
             >
               <FolderPlus size={13} /> New
             </Button>
+
+            <label className="studio-action-chip" title="Import ZIP archive">
+              <Upload size={12} />
+              <span>Import ZIP</span>
+              <input
+                hidden
+                type="file"
+                accept=".zip"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void transfer(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+
             {activeProject && (
-              <>
-                <Button variant="outline" size="sm" onClick={handleExportZip}>
-                  <Archive size={13} /> Export ZIP
-                </Button>
-                <button
-                  type="button"
-                  className="iconbtn"
-                  title="Delete project"
-                  aria-label="Delete project"
-                  disabled={dirty}
-                  onClick={handleDeleteProject}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </>
+              <Button variant="outline" size="sm" onClick={handleExportZip}>
+                <Archive size={13} /> Export ZIP
+              </Button>
+            )}
+
+            <button
+              type="button"
+              className="studio-action-chip"
+              onClick={() => transfer("restore")}
+              title="Restore projects from cloud"
+            >
+              <CloudDownload size={12} />
+              <span>Restore cloud</span>
+            </button>
+            {activeProject && (
+              <button
+                type="button"
+                className="studio-action-chip"
+                onClick={() => transfer("push")}
+                title="Push changes to cloud"
+              >
+                <Cloud size={12} />
+                <span>Push changes</span>
+              </button>
+            )}
+            {activeProject?.cloud && (
+              <button
+                type="button"
+                className="studio-action-chip is-danger"
+                onClick={() => transfer("remove")}
+                title="Delete cloud copy"
+              >
+                <span>Delete cloud</span>
+              </button>
+            )}
+            {activeProject && (
+              <button
+                type="button"
+                className="iconbtn side-mini-btn"
+                title="Delete project"
+                aria-label="Delete project"
+                disabled={dirty}
+                onClick={handleDeleteProject}
+              >
+                <Trash2 size={14} />
+              </button>
             )}
           </div>
 
@@ -717,6 +811,17 @@ export function CodeStudio({ userId }: { userId: string }) {
             <span className="pill">
               <Terminal size={11} /> QuickJS · local only · shell offline
             </span>
+            {activeProject && (
+              <button
+                type="button"
+                className="iconbtn side-mini-btn"
+                aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen editor"}
+                title={fullscreen ? "Exit fullscreen" : "Fullscreen editor"}
+                onClick={() => setFullscreen((v) => !v)}
+              >
+                {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
+            )}
           </div>
         </div>
 
@@ -724,7 +829,7 @@ export function CodeStudio({ userId }: { userId: string }) {
           <div className="studio-inline-bar">
             <input
               className="field"
-              style={{ maxWidth: 240 }}
+              style={{ maxWidth: 240, minHeight: 34 }}
               placeholder="Project name…"
               value={newProjectName}
               onChange={(e) => setNewProjectName(e.target.value)}
@@ -732,7 +837,7 @@ export function CodeStudio({ userId }: { userId: string }) {
             />
             <select
               className="field"
-              style={{ maxWidth: 160 }}
+              style={{ maxWidth: 160, minHeight: 34 }}
               value={newProjectTemplate}
               onChange={(e) =>
                 setNewProjectTemplate(e.target.value as DevProject["template"])
@@ -774,7 +879,7 @@ export function CodeStudio({ userId }: { userId: string }) {
               export. Stored strictly in your browser until cloud project
               storage is enabled.
             </p>
-            <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
               <Button
                 variant="accent"
                 disabled={dirty}
@@ -782,57 +887,81 @@ export function CodeStudio({ userId }: { userId: string }) {
               >
                 <FolderPlus size={15} /> Create project
               </Button>
+              <Button
+                variant="outline"
+                onClick={() => transfer("restore")}
+              >
+                <CloudDownload size={14} /> Restore cloud
+              </Button>
             </div>
           </div>
         ) : (
-          <div className="studio-body">
-            <aside
-              inert={dirty}
-              className="studio-explorer"
-              aria-label="Project files"
-            >
-              <div className="studio-explorer-head">
-                <span>Files ({activeProject.files.length})</span>
-                <button
-                  type="button"
-                  className="iconbtn side-mini-btn"
-                  title="New file"
-                  aria-label="New file"
-                  onClick={() => setShowNewFile((v) => !v)}
-                >
-                  <FilePlus size={13} />
-                </button>
-              </div>
-              {showNewFile && (
-                <div style={{ padding: "0 6px 8px", display: "grid", gap: 6 }}>
+          <div className={`studio-body ${explorerOpen ? "" : "explorer-hidden"}`}>
+            {explorerOpen && (
+              <aside
+                inert={dirty}
+                className="studio-explorer"
+                aria-label="Project files"
+              >
+                <div className="studio-explorer-head">
+                  <span>Files ({activeProject.files.length})</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+                    <span className="pill" style={{ fontSize: 9.5, padding: "1px 6px" }}>
+                      {activeProject.cloud ? "Cloud" : "Local"}
+                    </span>
+                    <button
+                      type="button"
+                      className="iconbtn side-mini-btn"
+                      title="New file"
+                      aria-label="New file"
+                      onClick={() => setShowNewFile((v) => !v)}
+                    >
+                      <FilePlus size={13} />
+                    </button>
+                  </div>
+                </div>
+                <div style={{ padding: "0 6px 6px" }}>
                   <input
                     className="field side-search-input"
-                    placeholder="src/utils.ts"
-                    value={newFilePath}
-                    onChange={(e) => setNewFilePath(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && handleCreateFile()}
+                    aria-label="Filter files"
+                    placeholder="Filter files…"
+                    value={fileFilter}
+                    onChange={(e) => setFileFilter(e.target.value)}
                   />
-                  <Button size="sm" variant="accent" onClick={handleCreateFile}>
-                    Add file
-                  </Button>
                 </div>
-              )}
-              <div className="side-scroll">
-                <TreeView
-                  nodes={tree}
-                  activePath={activeFilePath}
-                  onSelect={(p) => openFile(p)}
-                  onDelete={handleDeleteFile}
-                />
-              </div>
-            </aside>
+                {showNewFile && (
+                  <div style={{ padding: "0 6px 8px", display: "grid", gap: 6 }}>
+                    <input
+                      className="field side-search-input"
+                      placeholder="src/utils.ts"
+                      value={newFilePath}
+                      onChange={(e) => setNewFilePath(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && handleCreateFile()}
+                      autoFocus
+                    />
+                    <Button size="sm" variant="accent" onClick={handleCreateFile}>
+                      Add file
+                    </Button>
+                  </div>
+                )}
+                <div className="side-scroll">
+                  <TreeView
+                    nodes={tree}
+                    activePath={activeFilePath}
+                    filter={fileFilter}
+                    onSelect={(p) => openFile(p)}
+                    onDelete={handleDeleteFile}
+                  />
+                </div>
+              </aside>
+            )}
 
             <section className="studio-main">
               <div className="studio-tabs" role="tablist">
                 {[
                   ["editor", "Editor", Code2],
                   ["terminal", "Run & debug", Play],
-                  ["preview", "Preview", Terminal],
+                  ["preview", "Preview", Eye],
                   ["search", "Search", Search],
                   ["diff", "Diff & Checkpoints", GitCommitHorizontal],
                   ["cortex", "Cortex", ShieldAlert],
@@ -868,14 +997,24 @@ export function CodeStudio({ userId }: { userId: string }) {
               {tab === "preview" && (
                 <Preview key={activeProject.id} files={activeProject.files} />
               )}
+
               {tab === "terminal" && (
                 <div className="studio-pane">
-                  <p>
-                    QuickJS · synchronous .js only · no Node, modules,
-                    filesystem or network. Select a script in Files before
-                    running.
-                  </p>
-                  <strong>{activeFilePath}</strong>
+                  <div className="studio-pane-head">
+                    <div>
+                      <strong style={{ fontSize: 13.5 }}>Run &amp; debug</strong>
+                      <p className="muted" style={{ margin: "2px 0 0", fontSize: 12.5 }}>
+                        QuickJS · synchronous <code>.js</code> only · no Node,
+                        modules, filesystem or network. Select a script in Files
+                        before running.
+                      </p>
+                    </div>
+                    {activeFilePath && (
+                      <span className="pill" style={{ fontFamily: "var(--font-mono)" }}>
+                        {activeFilePath}
+                      </span>
+                    )}
+                  </div>
                   <TaskPanel
                     user={userId}
                     project={activeProject}
@@ -901,24 +1040,41 @@ export function CodeStudio({ userId }: { userId: string }) {
                   />
                 </div>
               )}
+
               <div style={{ display: tab === "editor" ? "contents" : "none" }}>
-                <div className="studio-tabs">
-                  {activeProject.files
-                    .filter(
-                      (f) =>
-                        opened.includes(f.path) || f.path === activeFilePath,
-                    )
-                    .map((f) => (
-                      <button
+                <div className="studio-file-tabs">
+                  {openTabFiles.map((f) => {
+                    const isActive = f === activeFile;
+                    return (
+                      <div
                         key={f.path}
-                        className={
-                          "studio-tab " + (f === activeFile ? "active" : "")
-                        }
-                        onClick={() => openFile(f.path)}
+                        className={`studio-file-tab ${isActive ? "active" : ""}`}
                       >
-                        {f.path}
-                      </button>
-                    ))}
+                        <button
+                          type="button"
+                          className="studio-file-tab-btn"
+                          onClick={() => openFile(f.path)}
+                          title={f.path}
+                        >
+                          <FileTypeIcon name={f.path} active={isActive} />
+                          <span>{f.path.split("/").pop()}</span>
+                          {isActive && dirty && (
+                            <span className="studio-dirty-dot" aria-label="unsaved" />
+                          )}
+                        </button>
+                        {openTabFiles.length > 1 && (
+                          <button
+                            type="button"
+                            className="iconbtn studio-file-tab-close"
+                            aria-label={`Close ${f.path}`}
+                            onClick={() => closeTab(f.path)}
+                          >
+                            <X size={11} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
                 <div className="studio-editor-wrap">
                   <div className="studio-editor-bar">
@@ -936,7 +1092,8 @@ export function CodeStudio({ userId }: { userId: string }) {
                       style={{ display: "flex", alignItems: "center", gap: 6 }}
                     >
                       <button
-                        className="studio-tab"
+                        type="button"
+                        className="studio-tool-btn"
                         disabled={dirty}
                         onClick={move}
                       >
@@ -984,6 +1141,7 @@ export function CodeStudio({ userId }: { userId: string }) {
                     aria-label="Search code"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
+                    autoFocus
                   />
                   <div style={{ marginTop: 12, display: "grid", gap: 6 }}>
                     {!searchQuery.trim() ? (
@@ -996,27 +1154,32 @@ export function CodeStudio({ userId }: { userId: string }) {
                         No matches for &ldquo;{searchQuery}&rdquo;.
                       </p>
                     ) : (
-                      matches.map((m, idx) => (
-                        <button
-                          key={`${m.path}:${m.line}:${idx}`}
-                          type="button"
-                          className="studio-search-hit"
-                          onClick={() => openFile(m.path)}
-                        >
-                          <span
-                            style={{
-                              fontFamily: "var(--font-mono)",
-                              fontSize: 12,
-                              color: "var(--accent)",
-                            }}
+                      <>
+                        <span className="muted" style={{ fontSize: 12 }}>
+                          {matches.length} match{matches.length === 1 ? "" : "es"}
+                        </span>
+                        {matches.map((m, idx) => (
+                          <button
+                            key={`${m.path}:${m.line}:${idx}`}
+                            type="button"
+                            className="studio-search-hit"
+                            onClick={() => openFile(m.path)}
                           >
-                            {m.path}:{m.line}:{m.column}
-                          </span>
-                          <code style={{ fontSize: 12, color: "var(--ink-2)" }}>
-                            {m.preview}
-                          </code>
-                        </button>
-                      ))
+                            <span
+                              style={{
+                                fontFamily: "var(--font-mono)",
+                                fontSize: 12,
+                                color: "var(--accent)",
+                              }}
+                            >
+                              {m.path}:{m.line}:{m.column}
+                            </span>
+                            <code style={{ fontSize: 12, color: "var(--ink-2)" }}>
+                              {m.preview}
+                            </code>
+                          </button>
+                        ))}
+                      </>
                     )}
                   </div>
                 </div>
@@ -1027,7 +1190,7 @@ export function CodeStudio({ userId }: { userId: string }) {
                   <div className="studio-checkpoint-bar">
                     <input
                       className="field"
-                      style={{ maxWidth: 260 }}
+                      style={{ maxWidth: 260, minHeight: 34 }}
                       placeholder="Checkpoint label…"
                       value={checkpointLabel}
                       onChange={(e) => setCheckpointLabel(e.target.value)}
@@ -1077,10 +1240,11 @@ export function CodeStudio({ userId }: { userId: string }) {
                   </div>
 
                   {activeFile && fileDiff && (
-                    <div style={{ marginTop: 14 }}>
+                    <div style={{ marginTop: 16 }}>
                       <div
                         style={{
                           display: "flex",
+                          flexWrap: "wrap",
                           alignItems: "center",
                           gap: 8,
                           marginBottom: 8,
@@ -1095,13 +1259,13 @@ export function CodeStudio({ userId }: { userId: string }) {
                         <span className="pill pill-danger">
                           -{fileDiff.stats.removed}
                         </span>
+                        <span className="muted" style={{ fontSize: 12 }}>
+                          Checkpoint → Current
+                          {fileDiff.lines.length > 2500
+                            ? " · first 2500 rows"
+                            : ""}
+                        </span>
                       </div>
-                      <p>
-                        Checkpoint → Current{" "}
-                        {fileDiff.lines.length > 2500
-                          ? " · first 2500 rows"
-                          : ""}
-                      </p>
                       <div className="studio-diff-view">
                         {fileDiff.lines.slice(0, 2500).map((line, i) => (
                           <div
@@ -1127,19 +1291,6 @@ export function CodeStudio({ userId }: { userId: string }) {
 
               {tab === "cortex" && cortex && (
                 <div className="studio-pane">
-                  <details>
-                    <summary>
-                      Architecture · entry points · scripts · dependency graph
-                    </summary>
-                    <pre
-                      style={{
-                        whiteSpace: "pre-wrap",
-                        overflowWrap: "anywhere",
-                      }}
-                    >
-                      {JSON.stringify(inspect(activeProject.files), null, 2)}
-                    </pre>
-                  </details>
                   <div className="grid-4" style={{ marginBottom: 14 }}>
                     <div className="card kpi-card">
                       <span className="kpi-label">Files</span>
@@ -1163,7 +1314,7 @@ export function CodeStudio({ userId }: { userId: string }) {
                     </div>
                   </div>
 
-                  <div className="grid-2">
+                  <div className="grid-2" style={{ marginBottom: 14 }}>
                     <div className="card task-panel">
                       <h3>Detected stack &amp; dependencies</h3>
                       <div
@@ -1191,7 +1342,7 @@ export function CodeStudio({ userId }: { userId: string }) {
                           ))}
                         </div>
                       ) : (
-                        <p className="muted" style={{ fontSize: 12.5 }}>
+                        <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
                           No external dependencies detected.
                         </p>
                       )}
@@ -1264,13 +1415,27 @@ export function CodeStudio({ userId }: { userId: string }) {
                       )}
                     </div>
                   </div>
+
+                  <details className="card task-panel">
+                    <summary style={{ fontSize: 13, fontWeight: 600 }}>
+                      Architecture · entry points · scripts · dependency graph
+                    </summary>
+                    <pre
+                      className="task-output-pre"
+                      style={{ marginTop: 10 }}
+                    >
+                      {JSON.stringify(inspect(activeProject.files), null, 2)}
+                    </pre>
+                  </details>
                 </div>
               )}
 
               {tab === "activity" && (
                 <div className="studio-pane">
-                  <h3>Genuine workspace activity</h3>
-                  <p className="muted">
+                  <h3 style={{ margin: "0 0 4px", fontSize: 15 }}>
+                    Genuine workspace activity
+                  </h3>
+                  <p className="muted" style={{ margin: "0 0 12px", fontSize: 12.5 }}>
                     Logs reflect actual local file, diff, checkpoint, search,
                     and Cortex operations. No simulated terminal output is
                     recorded.
@@ -1294,7 +1459,7 @@ export function CodeStudio({ userId }: { userId: string }) {
                               <div className="file-row-size">{ev.detail}</div>
                             )}
                           </div>
-                          <span className="muted" style={{ fontSize: 11.5 }}>
+                          <span className="muted" style={{ fontSize: 11.5, flex: "none" }}>
                             {new Date(ev.timestamp).toLocaleTimeString()}
                           </span>
                         </div>
