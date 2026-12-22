@@ -11,6 +11,7 @@
  */
 
 import type { Mode } from "./workspace.ts";
+import { solveMathPrompt } from "./math.ts";
 
 export type IntentRoute = "assistant" | "agent" | "development";
 
@@ -118,6 +119,16 @@ export function routeIntent(
         : "Search public sources via Tavily",
       suggestStudio: false,
     };
+
+  if (!hasFiles && solveMathPrompt(text)) {
+    return {
+      intent: "assistant",
+      executionMode: "assistant",
+      label: "Auto → Calculator",
+      reason: "Deterministic calculation (zero model calls)",
+      suggestStudio: false,
+    };
+  }
 
   // Strong greeting / short factual Q&A stays lightweight unless files or explicit code edits are requested.
   if (

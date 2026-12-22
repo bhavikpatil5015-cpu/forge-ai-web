@@ -78,15 +78,19 @@ export function preparePlan(
   const matches = domains.filter(([pattern]) => pattern.test(request));
   const files = info?.focus ?? [];
   const questions = [];
-  if (!files.length)
+  const hasStack =
+    /\b(?:react|next(?:\.?js)?|vue|svelte|node|python|typescript|javascript|html|css|sql|postgres|supabase|api|flutter|android|ios|tailwind|cloudflare)\b/i.test(
+      request,
+    );
+  if (!files.length && !hasStack)
     questions.push("Which existing project or new stack should this target?");
-  if (request.length < 24)
+  if (request.length < 18 && parts.length === 1)
     questions.push("What observable outcome should change?");
   if (parts.length > 8 || parts.some((s) => s.length > 500))
     questions.push(
       "Confirm remaining details from the full request before implementation.",
     );
-  if (/error|bug|crash|बग|त्रुटि/i.test(request) && !/:\d+/.test(request))
+  if (/error|bug|crash|बग|त्रुटि/i.test(request) && !/:\d+|stack|trace|at\s+\w+/i.test(request))
     questions.push(
       "What input, stack trace and environment reproduce the failure?",
     );

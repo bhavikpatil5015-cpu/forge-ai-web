@@ -3,6 +3,7 @@ import {
   hosts,
   approved,
   browse,
+  browseMany,
   publicLink,
   type Activity,
   type Evidence,
@@ -80,7 +81,7 @@ export function checkResearchAccess(plan: ReturnType<typeof researchPlan>) {
       503,
       "Browser unavailable. Free Browser Run is not enabled.",
     );
-  if (plan?.search && !process.env.TAVILY_API_KEY)
+  if (plan?.search && !process.env.TAVILY_API_KEY?.trim())
     throw new Problem(
       503,
       "Web search unavailable. No free search key configured.",
@@ -96,7 +97,7 @@ export async function search(
   send: Activity,
   docsOnly = false,
 ) {
-  const key = process.env.TAVILY_API_KEY;
+  const key = process.env.TAVILY_API_KEY?.trim();
   if (!key)
     throw new Problem(
       503,
@@ -154,7 +155,11 @@ export async function research(
   structured: boolean,
   parent: AbortSignal,
   send: Activity,
-  tools = { search, browse },
+  tools: {
+    search?: typeof search;
+    browse?: typeof browse;
+    browseMany?: typeof browseMany;
+  } = { search, browse, browseMany },
 ) {
   const signal = AbortSignal.any([parent, AbortSignal.timeout(35000)]);
   const sources: Evidence[] = [];
@@ -179,9 +184,13 @@ export async function research(
       results.some((r) => !publicLink(r.url) || !r.text.trim())
     )
       throw new Problem(422, "No verified source.");
+    const now = Date.now();
+    for (const [k, v] of checkpoints) {
+      if (v.until <= now) checkpoints.delete(k);
+    }
     if (checkpoints.size >= 48)
       checkpoints.delete(checkpoints.keys().next().value!);
-    checkpoints.set(key, { until: Date.now() + 60000, results });
+    checkpoints.set(key, { until: now + 60000, results });
     return results;
   };
   let hits: Evidence[] = [];
@@ -192,7 +201,7 @@ export async function research(
       after: [],
       run: async () => {
         hits = await cached("search", () =>
-          tools.search(plan.query, signal, send, plan.browser),
+          (tools.search ?? search)(plan.query, signal, send, plan.browser),
         );
         if (!plan.browser) sources.push(...hits);
       },
@@ -214,9 +223,48 @@ export async function research(
             422,
             "No approved browser destination found. Try a direct documentation URL.",
           );
+        const browseFn = tools.browse ?? browse;
+        if (targets.length > 1 && tools.browseMany && !plan.actions.capture) {
+          const uncached: string[] = [];
+          for (const site of targets) {
+            const key = JSON.stringify([scope, plan.query, site]);
+            const prior = checkpoints.get(key);
+            if (prior && prior.until > Date.now()) {
+              send({ stage: "Resuming from validated " + site });
+              sources.push(...prior.results);
+            } else {
+              uncached.push(site);
+            }
+          }
+          if (uncached.length) {
+            const batch = await tools.browseMany(
+              uncached,
+              plan.actions,
+              send,
+              signal,
+            );
+            signal.throwIfAborted();
+            if (
+              !batch.length ||
+              batch.some((r) => !publicLink(r.url) || !r.text.trim())
+            )
+              throw new Problem(422, "No verified source.");
+            for (const site of uncached) {
+              const siteResults = batch.filter((r) => r.url.startsWith(site));
+              if (siteResults.length) {
+                checkpoints.set(JSON.stringify([scope, plan.query, site]), {
+                  until: Date.now() + 60000,
+                  results: siteResults,
+                });
+              }
+            }
+            sources.push(...batch);
+          }
+          return;
+        }
         for (const site of targets) {
           signal.throwIfAborted();
-          const run = () => tools.browse(site, plan.actions, send, signal);
+          const run = () => browseFn(site, plan.actions, send, signal);
           sources.push(
             ...(plan.actions.capture ? await run() : await cached(site, run)),
           );

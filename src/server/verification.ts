@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Problem } from "./security.ts";
 import { planSchema } from "../lib/planning.ts";
+import { verifyMathClaims } from "../lib/math.ts";
 
 const unsupported =
   /\b(?:i|we)(?:['’]ve| have)?\s+(?:successfully\s+)?(?:ran|executed|tested|deployed|edited|created|modified|updated|deleted|installed|browsed|searched|pushed|committed|changed)\b|\b(?:tests?|build|checks?)\s+(?:all\s+)?passed\b|\b(?:files?|website|site|commands?)\s+(?:(?:has|have) been |were |was )?(?:modified|deployed|executed|updated)\b|मैंने.{0,50}(?:कर दिया|चलाया|बदला)|maine.{0,50}(?:kar diya|chalaya)|<\/?(?:think|tool_call)>/iu;
@@ -35,15 +36,22 @@ export function verify(
   } catch {
     throw reject();
   }
+  const mathCheck = verifyMathClaims(text);
+  if (!mathCheck.valid && structured) throw reject();
   const gaps =
     plan?.requirements.filter((r) => {
       const terms = r.toLowerCase().match(/[\p{L}\p{M}\d]{3,}/gu) ?? [];
       return terms.length && !terms.some((t) => text.toLowerCase().includes(t));
     }) ?? [];
+  let output = text;
+  if (!mathCheck.valid && !structured) {
+    output +=
+      "\n\nMath verification note: " + mathCheck.mismatches.join("; ") + ".";
+  }
   return gaps.length && !structured
-    ? text +
+    ? output +
         "\n\nCoverage uncertain for " +
         gaps.length +
         " requirement(s). Review the original request."
-    : text;
+    : output;
 }

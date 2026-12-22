@@ -139,13 +139,14 @@ export async function inspectPage(
   return results;
 }
 
-export async function browse(
-  site: string,
+export async function browseMany(
+  sites: string[],
   actions: Actions,
   send: Activity,
   signal: AbortSignal,
 ) {
-  if (!approved(site))
+  const validSites = sites.filter((s) => approved(s));
+  if (!validSites.length || validSites.length !== sites.length)
     throw new Problem(403, "Unapproved browser destination.");
   if (process.env.ORIVELO_BROWSER_FREE !== "1")
     throw new Problem(
@@ -159,37 +160,58 @@ export async function browse(
   if (!binding) throw new Problem(503, "Browser binding unavailable.");
   const { launch } = await import("@cloudflare/puppeteer");
   signal.throwIfAborted();
+  const allowedDomains = [
+    ...new Set(validSites.map((s) => new URL(s).hostname)),
+  ];
   const browser = await launch(binding, {
-    guardrails: { allowedDomains: [new URL(site).hostname] },
+    guardrails: { allowedDomains },
   });
   const close = () => {
     void browser.close().catch(() => {});
   };
   signal.addEventListener("abort", close, { once: true });
   try {
-    signal.throwIfAborted();
-    const page = await browser.newPage();
-    await page.setViewport({ width: 960, height: 620 });
-    await page.setJavaScriptEnabled(false);
-    await page.setRequestInterception(true);
-    let requests = 0;
-    page.on("request", (req) => {
-      const link = approved(req.url());
-      const allowed =
-        ++requests <= 32 &&
-        link &&
-        new URL(link).origin === new URL(site).origin &&
-        req.method() === "GET" &&
-        !req.redirectChain().length &&
-        req.frame() === page.mainFrame() &&
-        ["document", "stylesheet", "image", "font"].includes(
-          req.resourceType(),
-        );
-      void (allowed ? req.continue() : req.abort()).catch(() => {});
-    });
-    return await inspectPage(page, site, actions, send, signal);
+    const collected: Evidence[] = [];
+    for (const site of validSites) {
+      signal.throwIfAborted();
+      const page = await browser.newPage();
+      try {
+        await page.setViewport({ width: 960, height: 620 });
+        await page.setJavaScriptEnabled(false);
+        await page.setRequestInterception(true);
+        let requests = 0;
+        const origin = new URL(site).origin;
+        page.on("request", (req) => {
+          const link = approved(req.url());
+          const allowed =
+            ++requests <= 32 &&
+            link &&
+            new URL(link).origin === origin &&
+            req.method() === "GET" &&
+            !req.redirectChain().length &&
+            req.frame() === page.mainFrame() &&
+            ["document", "stylesheet", "image", "font"].includes(
+              req.resourceType(),
+            );
+          void (allowed ? req.continue() : req.abort()).catch(() => {});
+        });
+        collected.push(...(await inspectPage(page, site, actions, send, signal)));
+      } finally {
+        await page.close().catch(() => {});
+      }
+    }
+    return collected;
   } finally {
     signal.removeEventListener("abort", close);
     await browser.close().catch(() => {});
   }
+}
+
+export async function browse(
+  site: string,
+  actions: Actions,
+  send: Activity,
+  signal: AbortSignal,
+) {
+  return browseMany([site], actions, send, signal);
 }

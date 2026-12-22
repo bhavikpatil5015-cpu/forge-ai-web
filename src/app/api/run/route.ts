@@ -65,12 +65,19 @@ export const POST = route(async (req) => {
   }
   const pipeline = orchestrate(input, history);
   checkResearchAccess(pipeline.web);
-  const provider = pipeline.web ? undefined : runtime();
+  const provider =
+    pipeline.web || pipeline.deterministic ? undefined : runtime();
   const requestId = input.request;
   console.info("[orivelo:run] request_validated", {
     requestId,
     kind: input.kind,
-    provider: pipeline.web ? "research" : provider?.kado ? "kado" : "legacy",
+    provider: pipeline.deterministic
+      ? "deterministic"
+      : pipeline.web
+        ? "research"
+        : provider?.kado
+          ? "kado"
+          : "legacy",
     hasConversation: Boolean(input.conversation),
     fileCount: input.files.length,
     structured: input.structured,
