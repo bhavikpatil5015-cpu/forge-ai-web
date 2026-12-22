@@ -1,5 +1,14 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { validTree, unpack } from "@/lib/archive";
+import { inspect } from "@/lib/cortex";
+import { TaskPanel } from "./studio-task";
+const Editor = dynamic(() => import("./source-editor"), {
+  ssr: false,
+  loading: () => <p>Loading editor…</p>,
+});
+const Preview = dynamic(() => import("./site-preview"), { ssr: false });
+import { useRef, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -42,14 +51,16 @@ import {
 } from "@/lib/dev-workspace";
 import { analyzeProject } from "@/lib/cortex";
 
-type StudioTab = "editor" | "search" | "diff" | "cortex" | "activity";
+type StudioTab =
+  "preview" | "terminal" | "editor" | "search" | "diff" | "cortex" | "activity";
 
 function nowMs() {
   return Date.now();
 }
 
 function eventId() {
-  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+  return typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -171,13 +182,19 @@ export function CodeStudio({ userId }: { userId: string }) {
   const [status, setStatus] = useState("");
   const [events, setEvents] = useState<DevActivityEvent[]>([]);
 
+  const [opened, setOpened] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const [initial] = useState(() =>
+    typeof window === "undefined" ? null : localStorage.getItem(storageKey),
+  );
+  const baseline = useRef(initial);
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) ?? null,
     [projects, activeProjectId],
   );
   const activeFile = useMemo(
-    () =>
-      activeProject?.files.find((f) => f.path === activeFilePath) ?? null,
+    () => activeProject?.files.find((f) => f.path === activeFilePath) ?? null,
     [activeProject, activeFilePath],
   );
   const dirty = activeFile !== null && draftContent !== activeFile.content;
@@ -196,11 +213,30 @@ export function CodeStudio({ userId }: { userId: string }) {
 
   const persist = useCallback(
     (next: DevProject[]) => {
+      if (
+        baseline.current &&
+        !projects.length &&
+        baseline.current.trim() !== "[]"
+      ) {
+        setFailure("Unreadable workspace. Original storage preserved.");
+        return false;
+      }
+      if (localStorage.getItem(storageKey) !== baseline.current) {
+        setFailure(
+          "Another tab changed this workspace. Copy unsaved edits, then reload to reconcile.",
+        );
+        return false;
+      }
+      if (!saveProjects(storageKey, next)) {
+        setFailure("Storage full. Copy unsaved edits or export ZIP.");
+        return false;
+      }
+      baseline.current = JSON.stringify(next);
+      setFailure("");
       setProjects(next);
-      const ok = saveProjects(storageKey, next);
-      if (!ok) setStatus("Local storage quota reached. Export your project.");
+      return true;
     },
-    [storageKey],
+    [storageKey, projects.length],
   );
 
   const tree = useMemo(
@@ -213,8 +249,13 @@ export function CodeStudio({ userId }: { userId: string }) {
     [activeProject, searchQuery],
   );
   const cortex = useMemo(
-    () => (activeProject ? analyzeProject(activeProject.files) : null),
-    [activeProject],
+    () =>
+      activeProject && tab === "cortex"
+        ? analyzeProject(activeProject.files)
+        : activeFile && tab === "editor"
+          ? analyzeProject([activeFile])
+          : null,
+    [activeProject, activeFile, tab],
   );
 
   const comparedCheckpoint = useMemo(
@@ -226,17 +267,22 @@ export function CodeStudio({ userId }: { userId: string }) {
   );
 
   const fileDiff = useMemo(() => {
-    if (!activeFile) return null;
+    if (!activeFile || tab !== "diff") return null;
     const base =
       comparedCheckpoint?.files.find((f) => f.path === activeFile.path)
         ?.content ?? "";
     const lines = computeDiff(base, draftContent);
     return { lines, stats: diffStats(lines) };
-  }, [activeFile, comparedCheckpoint, draftContent]);
+  }, [activeFile, comparedCheckpoint, draftContent, tab]);
 
   function openFile(path: string, project = activeProject) {
     const file = project?.files.find((f) => f.path === path);
-    if (!file) return;
+    if (!file || dirty) return;
+    setOpened((prev) =>
+      Array.from(new Set([...prev, activeFilePath ?? "", file.path])).slice(
+        -12,
+      ),
+    );
     setActiveFilePath(file.path);
     setDraftContent(file.content);
     setTab("editor");
@@ -244,11 +290,12 @@ export function CodeStudio({ userId }: { userId: string }) {
   }
 
   function handleCreateProject() {
+    if (dirty) return;
     const name = newProjectName.trim();
     if (!name) return;
     const proj = createProject(name, newProjectTemplate);
     const next = [proj, ...projects];
-    persist(next);
+    if (!persist(next)) return;
     setActiveProjectId(proj.id);
     setActiveFilePath(proj.files[0]?.path ?? null);
     setDraftContent(proj.files[0]?.content ?? "");
@@ -256,14 +303,19 @@ export function CodeStudio({ userId }: { userId: string }) {
     setNewProjectName("");
     setShowNewProject(false);
     setStatus(`Created project "${proj.name}"`);
-    logEvent("editing", `Created project ${proj.name}`, `${proj.files.length} starter files`);
+    logEvent(
+      "editing",
+      `Created project ${proj.name}`,
+      `${proj.files.length} starter files`,
+    );
   }
 
   function handleDeleteProject() {
     if (!activeProject) return;
-    if (!window.confirm(`Delete local project "${activeProject.name}"?`)) return;
+    if (!window.confirm(`Delete local project "${activeProject.name}"?`))
+      return;
     const next = projects.filter((p) => p.id !== activeProject.id);
-    persist(next);
+    if (!persist(next)) return;
     const fallback = next[0] ?? null;
     setActiveProjectId(fallback?.id ?? null);
     setActiveFilePath(fallback?.files[0]?.path ?? null);
@@ -283,7 +335,7 @@ export function CodeStudio({ userId }: { userId: string }) {
       setStatus(`File limit reached (${MAX_PROJECT_FILES} files per project).`);
       return;
     }
-    if (activeProject.files.some((f) => f.path === normalized)) {
+    if (!validTree([...activeProject.files.map((f) => f.path), normalized])) {
       setStatus(`File "${normalized}" already exists.`);
       return;
     }
@@ -297,7 +349,7 @@ export function CodeStudio({ userId }: { userId: string }) {
         ? { ...p, updatedAt: Date.now(), files: [...p.files, created] }
         : p,
     );
-    persist(next);
+    if (!persist(next)) return;
     setActiveFilePath(normalized);
     setDraftContent("");
     setNewFilePath("");
@@ -316,7 +368,7 @@ export function CodeStudio({ userId }: { userId: string }) {
         ? { ...p, updatedAt: Date.now(), files: remaining }
         : p,
     );
-    persist(next);
+    if (!persist(next)) return;
     if (activeFilePath === path) {
       setActiveFilePath(remaining[0]?.path ?? null);
       setDraftContent(remaining[0]?.content ?? "");
@@ -324,31 +376,34 @@ export function CodeStudio({ userId }: { userId: string }) {
     logEvent("editing", `Deleted file ${path}`);
   }
 
-  const handleSaveFile = useCallback(() => {
-    if (!activeProject || !activeFile) return;
-    const byteSize = new TextEncoder().encode(draftContent).length;
-    if (byteSize > MAX_FILE_BYTES) {
-      setStatus(`File exceeds ${MAX_FILE_BYTES / 1024} KiB limit.`);
-      return;
-    }
-    const now = Date.now();
-    const next = projects.map((p) =>
-      p.id === activeProject.id
-        ? {
-            ...p,
-            updatedAt: now,
-            files: p.files.map((f) =>
-              f.path === activeFile.path
-                ? { ...f, content: draftContent, updatedAt: now }
-                : f,
-            ),
-          }
-        : p,
-    );
-    persist(next);
-    setStatus(`Saved ${activeFile.path}`);
-    logEvent("editing", `Saved ${activeFile.path}`, `${byteSize} bytes`);
-  }, [activeProject, activeFile, draftContent, projects, persist, logEvent]);
+  const handleSaveFile = useCallback(
+    (content: string = draftContent) => {
+      if (!activeProject || !activeFile) return;
+      const byteSize = new TextEncoder().encode(content).length;
+      if (byteSize > MAX_FILE_BYTES) {
+        setFailure(`File exceeds ${MAX_FILE_BYTES / 1024} KiB limit.`);
+        return;
+      }
+      const now = Date.now();
+      const next = projects.map((p) =>
+        p.id === activeProject.id
+          ? {
+              ...p,
+              updatedAt: now,
+              files: p.files.map((f) =>
+                f.path === activeFile.path
+                  ? { ...f, content, updatedAt: now }
+                  : f,
+              ),
+            }
+          : p,
+      );
+      if (!persist(next)) return;
+      setStatus(`Autosaved ${activeFile.path}`);
+      logEvent("editing", `Saved ${activeFile.path}`, `${byteSize} bytes`);
+    },
+    [activeProject, activeFile, draftContent, projects, persist, logEvent],
+  );
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -383,11 +438,15 @@ export function CodeStudio({ userId }: { userId: string }) {
           }
         : p,
     );
-    persist(next);
+    if (!persist(next)) return;
     setCompareId(snap.id);
     setCheckpointLabel("");
     setStatus(`Saved checkpoint "${label}"`);
-    logEvent("checkpoint", `Saved checkpoint: ${label}`, `${snap.files.length} files`);
+    logEvent(
+      "checkpoint",
+      `Saved checkpoint: ${label}`,
+      `${snap.files.length} files`,
+    );
   }
 
   function handleRollback(checkpointId: string) {
@@ -418,17 +477,26 @@ export function CodeStudio({ userId }: { userId: string }) {
           }
         : p,
     );
-    persist(next);
-    const updatedFile = restored.find((f) => f.path === activeFilePath) ?? restored[0] ?? null;
+    if (!persist(next)) return;
+    const updatedFile =
+      restored.find((f) => f.path === activeFilePath) ?? restored[0] ?? null;
     setActiveFilePath(updatedFile?.path ?? null);
     setDraftContent(updatedFile?.content ?? "");
     setStatus(`Rolled back to "${target.label}"`);
-    logEvent("checkpoint", `Rolled back to ${target.label}`, `${restored.length} files restored`);
+    logEvent(
+      "checkpoint",
+      `Rolled back to ${target.label}`,
+      `${restored.length} files restored`,
+    );
   }
 
   function handleExportZip() {
     if (!activeProject) return;
-    const blob = buildZipBlob(activeProject.files);
+    const blob = buildZipBlob(
+      activeProject.files.map((f) =>
+        f.path === activeFilePath ? { ...f, content: draftContent } : f,
+      ),
+    );
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -436,517 +504,809 @@ export function CodeStudio({ userId }: { userId: string }) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     setStatus(`Exported ${activeProject.files.length} files as ZIP`);
-    logEvent("export", `Exported ${activeProject.name}.zip`, `${blob.size} bytes`);
+    logEvent(
+      "export",
+      `Exported ${activeProject.name}.zip`,
+      `${blob.size} bytes`,
+    );
   }
 
+  function select(p: DevProject) {
+    setActiveProjectId(p.id);
+    setActiveFilePath(p.files[0]?.path ?? null);
+    setDraftContent(p.files[0]?.content ?? "");
+    setCompareId(null);
+    setOpened([]);
+    setTab("editor");
+  }
+  async function transfer(action: "push" | "restore" | "remove" | File) {
+    if (busy || dirty) return;
+    setBusy(true);
+    const base = baseline.current;
+    try {
+      if (action instanceof File) {
+        const files = await unpack(action);
+        const p = createProject(
+          action.name.replace(/\.zip$/i, "") || "Import",
+          "blank",
+        );
+        p.files = files;
+        p.checkpoints = [{ ...p.checkpoints[0], label: "Imported", files }];
+        if (base === baseline.current && persist([p, ...projects])) {
+          select(p);
+          setTab("cortex");
+          logEvent(
+            "reading",
+            "Imported " + action.name,
+            files.map((f) => f.path).join(", "),
+          );
+        }
+        return;
+      }
+      const cloud = await import("@/lib/studio-cloud");
+      if (action === "restore") {
+        const remote = await cloud.restore(userId);
+        const additions = remote
+          .filter(
+            (p) =>
+              !projects.some(
+                (l) => l.id === p.id && l.cloud?.revision === p.cloud?.revision,
+              ),
+          )
+          .map((p) =>
+            projects.some((l) => l.id === p.id)
+              ? {
+                  ...p,
+                  id: eventId(),
+                  name: p.name + " (cloud copy)",
+                  cloud: undefined,
+                }
+              : p,
+          );
+        if (base === baseline.current && persist([...additions, ...projects])) {
+          if (additions[0]) select(additions[0]);
+          setStatus(
+            "Restored " +
+              additions.length +
+              " projects. Conflicts kept as separate local copies.",
+          );
+        }
+      } else if (activeProject) {
+        if (
+          !window.confirm(
+            action === "remove"
+              ? "Delete cloud copy? Local files will remain."
+              : "Upload project source files to your Supabase account? Check for secrets first.",
+          )
+        )
+          return;
+        const synced = await cloud.push(
+          userId,
+          activeProject,
+          action === "remove",
+        );
+        if (
+          base === baseline.current &&
+          persist(projects.map((p) => (p === activeProject ? synced : p)))
+        )
+          setStatus(
+            action === "remove"
+              ? "Cloud copy deleted"
+              : "Cloud revision " + synced.cloud?.revision,
+          );
+      }
+    } catch (e) {
+      setFailure(String(e) + " · Local projects unchanged.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function move() {
+    if (!activeFile || !activeProject) return;
+    const path = normalizePath(
+      window.prompt(
+        "Move or rename file · use / for folders",
+        activeFile.path,
+      ) ?? "",
+    );
+    if (!path) return;
+    const files = activeProject.files.map((f) =>
+      f === activeFile ? { ...f, path, updatedAt: Date.now() } : f,
+    );
+    if (!validTree(files.map((f) => f.path)))
+      return setFailure("Path conflicts with an existing file or folder");
+    const next = { ...activeProject, files, updatedAt: Date.now() };
+    if (persist(projects.map((p) => (p === activeProject ? next : p)))) {
+      openFile(path, next);
+      logEvent("editing", "Moved " + activeFile.path + " → " + path);
+    }
+  }
   return (
     <div className="studio-shell">
-      <div className="studio-topbar">
-        <div className="studio-topbar-left">
-          <Code2 size={16} style={{ color: "var(--accent)" }} />
-          <strong style={{ fontSize: 13.5 }}>Code Studio</strong>
-          {projects.length > 0 && (
-            <select
-              className="field studio-project-select"
-              aria-label="Select project"
-              value={activeProjectId ?? ""}
-              onChange={(e) => {
-                const proj = projects.find((p) => p.id === e.target.value) ?? null;
-                setActiveProjectId(proj?.id ?? null);
-                setActiveFilePath(proj?.files[0]?.path ?? null);
-                setDraftContent(proj?.files[0]?.content ?? "");
-                setCompareId(proj?.checkpoints.at(-1)?.id ?? null);
-              }}
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.files.length})
-                </option>
-              ))}
-            </select>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowNewProject((v) => !v)}
-          >
-            <FolderPlus size={13} /> New
-          </Button>
-          {activeProject && (
-            <>
-              <Button variant="outline" size="sm" onClick={handleExportZip}>
-                <Archive size={13} /> Export ZIP
-              </Button>
-              <button
-                type="button"
-                className="iconbtn"
-                title="Delete project"
-                aria-label="Delete project"
-                onClick={handleDeleteProject}
-              >
-                <Trash2 size={14} />
+      {
+        <div role="status" className="studio-status">
+          {busy
+            ? "Processing…"
+            : failure ||
+              status ||
+              "Local workspace · cloud sync requires reviewed migration"}
+        </div>
+      }
+      <div style={{ display: "contents" }} inert={busy}>
+        <div className="studio-topbar">
+          <div className="studio-topbar-left">
+            <Code2 size={16} style={{ color: "var(--accent)" }} />
+            <strong style={{ fontSize: 13.5 }}>Code Studio</strong>
+            <label className="studio-tab">
+              Import ZIP
+              <input
+                hidden
+                type="file"
+                accept=".zip"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void transfer(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <button className="studio-tab" onClick={() => transfer("restore")}>
+              Restore cloud
+            </button>
+            {activeProject && (
+              <button className="studio-tab" onClick={() => transfer("push")}>
+                Push changes
               </button>
-            </>
-          )}
-        </div>
-
-        <div className="studio-topbar-right">
-          <span
-            className="pill"
-            title="Untrusted code execution is disabled on Cloudflare Workers / Supabase"
-          >
-            <Terminal size={11} /> Sandbox unavailable
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled
-            title="Execution runtime is not attached to this deployment"
-          >
-            <Play size={12} /> Run
-          </Button>
-        </div>
-      </div>
-
-      {showNewProject && (
-        <div className="studio-inline-bar">
-          <input
-            className="field"
-            style={{ maxWidth: 240 }}
-            placeholder="Project name…"
-            value={newProjectName}
-            onChange={(e) => setNewProjectName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleCreateProject()}
-          />
-          <select
-            className="field"
-            style={{ maxWidth: 160 }}
-            value={newProjectTemplate}
-            onChange={(e) =>
-              setNewProjectTemplate(e.target.value as DevProject["template"])
-            }
-          >
-            <option value="web">HTML / CSS / JS</option>
-            <option value="ts-api">TypeScript API</option>
-            <option value="python">Python Starter</option>
-            <option value="blank">Blank</option>
-          </select>
-          <Button
-            size="sm"
-            variant="accent"
-            disabled={!newProjectName.trim()}
-            onClick={handleCreateProject}
-          >
-            Create
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setShowNewProject(false)}
-          >
-            Cancel
-          </Button>
-        </div>
-      )}
-
-      {!activeProject ? (
-        <div className="empty-chat" style={{ minHeight: "60vh" }}>
-          <span className="empty-mark">
-            <Code2 size={22} />
-          </span>
-          <h1>Forge Code Studio</h1>
-          <p className="empty-sub">
-            Create an isolated local workspace with real file editing, search,
-            line-by-line diffs, checkpoints, Cortex static checks, and ZIP
-            export. Stored strictly in your browser until cloud project storage
-            is enabled.
-          </p>
-          <div style={{ display: "flex", gap: 8 }}>
+            )}
+            {activeProject?.cloud && (
+              <button className="studio-tab" onClick={() => transfer("remove")}>
+                Delete cloud
+              </button>
+            )}
+            {projects.length > 0 && (
+              <select
+                className="field studio-project-select"
+                disabled={dirty}
+                aria-label="Select project"
+                value={activeProjectId ?? ""}
+                onChange={(e) => {
+                  const proj =
+                    projects.find((p) => p.id === e.target.value) ?? null;
+                  setOpened([]);
+                  setActiveProjectId(proj?.id ?? null);
+                  setActiveFilePath(proj?.files[0]?.path ?? null);
+                  setDraftContent(proj?.files[0]?.content ?? "");
+                  setCompareId(proj?.checkpoints.at(-1)?.id ?? null);
+                }}
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.files.length})
+                  </option>
+                ))}
+              </select>
+            )}
             <Button
-              variant="accent"
-              onClick={() => setShowNewProject(true)}
+              variant="outline"
+              size="sm"
+              disabled={dirty}
+              onClick={() => setShowNewProject((v) => !v)}
             >
-              <FolderPlus size={15} /> Create project
+              <FolderPlus size={13} /> New
             </Button>
+            {activeProject && (
+              <>
+                <Button variant="outline" size="sm" onClick={handleExportZip}>
+                  <Archive size={13} /> Export ZIP
+                </Button>
+                <button
+                  type="button"
+                  className="iconbtn"
+                  title="Delete project"
+                  aria-label="Delete project"
+                  disabled={dirty}
+                  onClick={handleDeleteProject}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="studio-topbar-right">
+            <span className="pill">
+              <Terminal size={11} /> QuickJS · local only · shell offline
+            </span>
           </div>
         </div>
-      ) : (
-        <div className="studio-body">
-          <aside className="studio-explorer" aria-label="Project files">
-            <div className="studio-explorer-head">
-              <span>Files ({activeProject.files.length})</span>
-              <button
-                type="button"
-                className="iconbtn side-mini-btn"
-                title="New file"
-                aria-label="New file"
-                onClick={() => setShowNewFile((v) => !v)}
+
+        {showNewProject && (
+          <div className="studio-inline-bar">
+            <input
+              className="field"
+              style={{ maxWidth: 240 }}
+              placeholder="Project name…"
+              value={newProjectName}
+              onChange={(e) => setNewProjectName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleCreateProject()}
+            />
+            <select
+              className="field"
+              style={{ maxWidth: 160 }}
+              value={newProjectTemplate}
+              onChange={(e) =>
+                setNewProjectTemplate(e.target.value as DevProject["template"])
+              }
+            >
+              <option value="web">HTML / CSS / JS</option>
+              <option value="ts-api">TypeScript API</option>
+              <option value="python">Python Starter</option>
+              <option value="blank">Blank</option>
+            </select>
+            <Button
+              size="sm"
+              variant="accent"
+              disabled={!newProjectName.trim()}
+              onClick={handleCreateProject}
+            >
+              Create
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={dirty}
+              onClick={() => setShowNewProject(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        )}
+
+        {!activeProject ? (
+          <div className="empty-chat" style={{ minHeight: "60vh" }}>
+            <span className="empty-mark">
+              <Code2 size={22} />
+            </span>
+            <h1>Forge Code Studio</h1>
+            <p className="empty-sub">
+              Create an isolated local workspace with real file editing, search,
+              line-by-line diffs, checkpoints, Cortex static checks, and ZIP
+              export. Stored strictly in your browser until cloud project
+              storage is enabled.
+            </p>
+            <div style={{ display: "flex", gap: 8 }}>
+              <Button
+                variant="accent"
+                disabled={dirty}
+                onClick={() => setShowNewProject(true)}
               >
-                <FilePlus size={13} />
-              </button>
+                <FolderPlus size={15} /> Create project
+              </Button>
             </div>
-            {showNewFile && (
-              <div style={{ padding: "0 6px 8px", display: "grid", gap: 6 }}>
-                <input
-                  className="field side-search-input"
-                  placeholder="src/utils.ts"
-                  value={newFilePath}
-                  onChange={(e) => setNewFilePath(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleCreateFile()}
-                />
-                <Button size="sm" variant="accent" onClick={handleCreateFile}>
-                  Add file
-                </Button>
+          </div>
+        ) : (
+          <div className="studio-body">
+            <aside
+              inert={dirty}
+              className="studio-explorer"
+              aria-label="Project files"
+            >
+              <div className="studio-explorer-head">
+                <span>Files ({activeProject.files.length})</span>
+                <button
+                  type="button"
+                  className="iconbtn side-mini-btn"
+                  title="New file"
+                  aria-label="New file"
+                  onClick={() => setShowNewFile((v) => !v)}
+                >
+                  <FilePlus size={13} />
+                </button>
               </div>
-            )}
-            <div className="side-scroll">
-              <TreeView
-                nodes={tree}
-                activePath={activeFilePath}
-                onSelect={(p) => openFile(p)}
-                onDelete={handleDeleteFile}
-              />
-            </div>
-          </aside>
-
-          <section className="studio-main">
-            <div className="studio-tabs" role="tablist">
-              {[
-                ["editor", "Editor", Code2],
-                ["search", "Search", Search],
-                ["diff", "Diff & Checkpoints", GitCommitHorizontal],
-                ["cortex", "Cortex", ShieldAlert],
-                ["activity", `Activity (${events.length})`, Activity],
-              ].map(([id, label, Icon]) => {
-                const Ico = Icon as typeof Code2;
-                const active = tab === id;
-                return (
-                  <button
-                    key={String(id)}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`studio-tab ${active ? "active" : ""}`}
-                    onClick={() => {
-                      setTab(id as StudioTab);
-                      if (id === "cortex")
-                        logEvent(
-                          "analyzing",
-                          `Cortex scanned ${activeProject.files.length} files`,
-                          `${cortex?.findings.length ?? 0} findings`,
-                        );
-                    }}
-                  >
-                    <Ico size={13} />
-                    <span>{String(label)}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {tab === "editor" && (
-              <div className="studio-editor-wrap">
-                <div className="studio-editor-bar">
-                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 12 }}>
-                    {activeFile?.path ?? "No file selected"}
-                    {dirty && (
-                      <span style={{ color: "var(--accent)", marginLeft: 6 }}>
-                        ● unsaved
-                      </span>
-                    )}
-                  </span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    {status && (
-                      <span className="muted" style={{ fontSize: 11.5 }}>
-                        {status}
-                      </span>
-                    )}
-                    <Button
-                      size="sm"
-                      variant={dirty ? "accent" : "outline"}
-                      disabled={!activeFile || !dirty}
-                      onClick={handleSaveFile}
-                    >
-                      <Save size={13} /> Save
-                    </Button>
-                  </div>
+              {showNewFile && (
+                <div style={{ padding: "0 6px 8px", display: "grid", gap: 6 }}>
+                  <input
+                    className="field side-search-input"
+                    placeholder="src/utils.ts"
+                    value={newFilePath}
+                    onChange={(e) => setNewFilePath(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleCreateFile()}
+                  />
+                  <Button size="sm" variant="accent" onClick={handleCreateFile}>
+                    Add file
+                  </Button>
                 </div>
-                {activeFile ? (
-                  <textarea
-                    className="studio-editor"
-                    aria-label={`Edit ${activeFile.path}`}
-                    spellCheck={false}
-                    value={draftContent}
-                    onChange={(e) => setDraftContent(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Tab") {
-                        e.preventDefault();
-                        const target = e.currentTarget;
-                        const start = target.selectionStart;
-                        const end = target.selectionEnd;
-                        const next =
-                          draftContent.slice(0, start) +
-                          "  " +
-                          draftContent.slice(end);
-                        setDraftContent(next);
-                        requestAnimationFrame(() => {
-                          target.selectionStart = target.selectionEnd =
-                            start + 2;
-                        });
-                      }
+              )}
+              <div className="side-scroll">
+                <TreeView
+                  nodes={tree}
+                  activePath={activeFilePath}
+                  onSelect={(p) => openFile(p)}
+                  onDelete={handleDeleteFile}
+                />
+              </div>
+            </aside>
+
+            <section className="studio-main">
+              <div className="studio-tabs" role="tablist">
+                {[
+                  ["editor", "Editor", Code2],
+                  ["terminal", "Run & debug", Play],
+                  ["preview", "Preview", Terminal],
+                  ["search", "Search", Search],
+                  ["diff", "Diff & Checkpoints", GitCommitHorizontal],
+                  ["cortex", "Cortex", ShieldAlert],
+                  ["activity", `Activity (${events.length})`, Activity],
+                ].map(([id, label, Icon]) => {
+                  const Ico = Icon as typeof Code2;
+                  const active = tab === id;
+                  return (
+                    <button
+                      key={String(id)}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`studio-tab ${active ? "active" : ""}`}
+                      disabled={dirty}
+                      onClick={() => {
+                        setTab(id as StudioTab);
+                        if (id === "cortex")
+                          logEvent(
+                            "analyzing",
+                            `Cortex scanned ${activeProject.files.length} files`,
+                            `${cortex?.findings.length ?? 0} findings`,
+                          );
+                      }}
+                    >
+                      <Ico size={13} />
+                      <span>{String(label)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {tab === "preview" && (
+                <Preview key={activeProject.id} files={activeProject.files} />
+              )}
+              {tab === "terminal" && (
+                <div className="studio-pane">
+                  <p>
+                    QuickJS · synchronous .js only · no Node, modules,
+                    filesystem or network. Select a script in Files before
+                    running.
+                  </p>
+                  <strong>{activeFilePath}</strong>
+                  <TaskPanel
+                    user={userId}
+                    project={activeProject}
+                    file={activeFile}
+                    update={(next) => {
+                      if (
+                        !persist(
+                          projects.map((p) => (p === activeProject ? next : p)),
+                        )
+                      )
+                        return false;
+                      setDraftContent(
+                        next.files.find((f) => f.path === activeFilePath)
+                          ?.content ?? "",
+                      );
+                      logEvent(
+                        "editing",
+                        "Applied reviewed change",
+                        activeFilePath ?? "",
+                      );
+                      return true;
                     }}
                   />
-                ) : (
-                  <p className="muted" style={{ padding: 20 }}>
-                    Select or create a file to start editing.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {tab === "search" && (
-              <div className="studio-pane">
-                <input
-                  className="field"
-                  placeholder="Search across all project files…"
-                  aria-label="Search code"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-                <div style={{ marginTop: 12, display: "grid", gap: 6 }}>
-                  {!searchQuery.trim() ? (
-                    <p className="muted" style={{ fontSize: 13 }}>
-                      Type a keyword or symbol to search {activeProject.files.length}{" "}
-                      file(s).
-                    </p>
-                  ) : matches.length === 0 ? (
-                    <p className="muted" style={{ fontSize: 13 }}>
-                      No matches for &ldquo;{searchQuery}&rdquo;.
-                    </p>
-                  ) : (
-                    matches.map((m, idx) => (
+                </div>
+              )}
+              <div style={{ display: tab === "editor" ? "contents" : "none" }}>
+                <div className="studio-tabs">
+                  {activeProject.files
+                    .filter(
+                      (f) =>
+                        opened.includes(f.path) || f.path === activeFilePath,
+                    )
+                    .map((f) => (
                       <button
-                        key={`${m.path}:${m.line}:${idx}`}
-                        type="button"
-                        className="studio-search-hit"
-                        onClick={() => openFile(m.path)}
+                        key={f.path}
+                        className={
+                          "studio-tab " + (f === activeFile ? "active" : "")
+                        }
+                        onClick={() => openFile(f.path)}
                       >
-                        <span style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--accent)" }}>
-                          {m.path}:{m.line}:{m.column}
-                        </span>
-                        <code style={{ fontSize: 12, color: "var(--ink-2)" }}>
-                          {m.preview}
-                        </code>
+                        {f.path}
                       </button>
-                    ))
+                    ))}
+                </div>
+                <div className="studio-editor-wrap">
+                  <div className="studio-editor-bar">
+                    <span
+                      style={{ fontFamily: "var(--font-mono)", fontSize: 12 }}
+                    >
+                      {activeFile?.path ?? "No file selected"}
+                      {dirty && (
+                        <span style={{ color: "var(--accent)", marginLeft: 6 }}>
+                          ● unsaved
+                        </span>
+                      )}
+                    </span>
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 6 }}
+                    >
+                      <button
+                        className="studio-tab"
+                        disabled={dirty}
+                        onClick={move}
+                      >
+                        Move
+                      </button>
+                      <span className="pill">
+                        {cortex?.findings.filter(
+                          (f) => f.path === activeFilePath,
+                        ).length ?? 0}{" "}
+                        findings
+                      </span>
+                      <Button
+                        size="sm"
+                        variant={dirty ? "accent" : "outline"}
+                        disabled={!activeFile || !dirty}
+                        onClick={() => handleSaveFile()}
+                      >
+                        <Save size={13} /> Save
+                      </Button>
+                    </div>
+                  </div>
+                  {activeFile ? (
+                    <Editor
+                      key={activeProject.id + ":" + activeFile.path}
+                      path={activeFile.path}
+                      value={draftContent}
+                      change={(value) => {
+                        setDraftContent(value);
+                        handleSaveFile(value);
+                      }}
+                    />
+                  ) : (
+                    <p className="muted" style={{ padding: 20 }}>
+                      Select or create a file to start editing.
+                    </p>
                   )}
                 </div>
               </div>
-            )}
 
-            {tab === "diff" && (
-              <div className="studio-pane">
-                <div className="studio-checkpoint-bar">
+              {tab === "search" && (
+                <div className="studio-pane">
                   <input
                     className="field"
-                    style={{ maxWidth: 260 }}
-                    placeholder="Checkpoint label…"
-                    value={checkpointLabel}
-                    onChange={(e) => setCheckpointLabel(e.target.value)}
+                    placeholder="Search across all project files…"
+                    aria-label="Search code"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
                   />
-                  <Button size="sm" variant="accent" onClick={handleCheckpoint}>
-                    <History size={13} /> Save checkpoint
-                  </Button>
-                </div>
-
-                <div className="studio-checkpoint-list">
-                  {activeProject.checkpoints
-                    .slice()
-                    .reverse()
-                    .map((cp) => (
-                      <div className="file-row" key={cp.id}>
-                        <div style={{ minWidth: 0 }}>
-                          <div className="file-row-name">{cp.label}</div>
-                          <div className="file-row-size">
-                            {new Date(cp.createdAt).toLocaleString()} ·{" "}
-                            {cp.files.length} files
-                          </div>
-                        </div>
-                        <div className="file-row-actions">
-                          <Button
-                            size="sm"
-                            variant={compareId === cp.id ? "accent" : "outline"}
-                            onClick={() => setCompareId(cp.id)}
-                          >
-                            Compare
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleRollback(cp.id)}
-                          >
-                            <RotateCcw size={12} /> Restore
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-
-                {activeFile && fileDiff && (
-                  <div style={{ marginTop: 14 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                      <strong style={{ fontSize: 13 }}>
-                        Diff: {activeFile.path}
-                      </strong>
-                      <span className="pill pill-success">+{fileDiff.stats.added}</span>
-                      <span className="pill pill-danger">-{fileDiff.stats.removed}</span>
-                    </div>
-                    <div className="studio-diff-view">
-                      {fileDiff.lines.map((line, i) => (
-                        <div
-                          key={i}
-                          className={`diff-line diff-${line.type}`}
-                        >
-                          <span className="diff-gutter">
-                            {line.type === "add"
-                              ? "+"
-                              : line.type === "del"
-                                ? "−"
-                                : " "}
-                          </span>
-                          <span>{line.text || " "}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {tab === "cortex" && cortex && (
-              <div className="studio-pane">
-                <div className="grid-4" style={{ marginBottom: 14 }}>
-                  <div className="card kpi-card">
-                    <span className="kpi-label">Files</span>
-                    <span className="kpi-value">{cortex.fileCount}</span>
-                  </div>
-                  <div className="card kpi-card">
-                    <span className="kpi-label">Lines</span>
-                    <span className="kpi-value">{cortex.totalLines}</span>
-                  </div>
-                  <div className="card kpi-card">
-                    <span className="kpi-label">Size</span>
-                    <span className="kpi-value">
-                      {(cortex.totalBytes / 1024).toFixed(1)}k
-                    </span>
-                  </div>
-                  <div className="card kpi-card">
-                    <span className="kpi-label">Est. tokens</span>
-                    <span className="kpi-value">{cortex.estimatedTokens}</span>
-                  </div>
-                </div>
-
-                <div className="grid-2">
-                  <div className="card task-panel">
-                    <h3>Detected stack &amp; dependencies</h3>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-                      {cortex.languages.map((l) => (
-                        <span className="pill" key={l.name}>
-                          {l.name} ({l.count})
-                        </span>
-                      ))}
-                    </div>
-                    {cortex.dependencies.length ? (
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                        {cortex.dependencies.map((d) => (
-                          <span className="pill pill-accent" key={d}>
-                            {d}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="muted" style={{ fontSize: 12.5 }}>
-                        No external dependencies detected.
+                  <div style={{ marginTop: 12, display: "grid", gap: 6 }}>
+                    {!searchQuery.trim() ? (
+                      <p className="muted" style={{ fontSize: 13 }}>
+                        Type a keyword or symbol to search{" "}
+                        {activeProject.files.length} file(s).
                       </p>
-                    )}
-                  </div>
-
-                  <div className="card task-panel">
-                    <h3>Static findings ({cortex.findings.length})</h3>
-                    {cortex.findings.length === 0 ? (
-                      <div style={{ display: "flex", alignItems: "center", gap: 7, color: "var(--success)", fontSize: 13 }}>
-                        <CheckCircle2 size={15} />
-                        <span>No static issues detected.</span>
-                      </div>
+                    ) : matches.length === 0 ? (
+                      <p className="muted" style={{ fontSize: 13 }}>
+                        No matches for &ldquo;{searchQuery}&rdquo;.
+                      </p>
                     ) : (
-                      <div style={{ display: "grid", gap: 6 }}>
-                        {cortex.findings.map((f, i) => (
-                          <div
-                            key={i}
+                      matches.map((m, idx) => (
+                        <button
+                          key={`${m.path}:${m.line}:${idx}`}
+                          type="button"
+                          className="studio-search-hit"
+                          onClick={() => openFile(m.path)}
+                        >
+                          <span
                             style={{
-                              display: "flex",
-                              alignItems: "flex-start",
-                              gap: 8,
-                              fontSize: 12.5,
+                              fontFamily: "var(--font-mono)",
+                              fontSize: 12,
+                              color: "var(--accent)",
                             }}
                           >
-                            {f.severity === "high" ? (
-                              <ShieldAlert size={14} style={{ color: "var(--danger)", flex: "none", marginTop: 2 }} />
-                            ) : f.severity === "warn" ? (
-                              <AlertTriangle size={14} style={{ color: "var(--warning)", flex: "none", marginTop: 2 }} />
-                            ) : (
-                              <Info size={14} style={{ color: "var(--muted)", flex: "none", marginTop: 2 }} />
-                            )}
-                            <span>
-                              <code>{f.path}:{f.line}</code> — {f.message}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+                            {m.path}:{m.line}:{m.column}
+                          </span>
+                          <code style={{ fontSize: 12, color: "var(--ink-2)" }}>
+                            {m.preview}
+                          </code>
+                        </button>
+                      ))
                     )}
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {tab === "activity" && (
-              <div className="studio-pane">
-                <h3>Genuine workspace activity</h3>
-                <p className="muted">
-                  Logs reflect actual local file, diff, checkpoint, search, and
-                  Cortex operations. No simulated terminal output is recorded.
-                </p>
-                {events.length === 0 ? (
-                  <p className="muted" style={{ fontSize: 13 }}>
-                    No activity recorded yet in this session.
-                  </p>
-                ) : (
-                  <div style={{ display: "grid", gap: 6 }}>
-                    {events.map((ev) => (
-                      <div className="file-row" key={ev.id}>
-                        <div style={{ minWidth: 0 }}>
-                          <div className="file-row-name">
-                            <span className="pill" style={{ marginRight: 8 }}>
-                              {ev.stage}
-                            </span>
-                            {ev.label}
+              {tab === "diff" && (
+                <div className="studio-pane">
+                  <div className="studio-checkpoint-bar">
+                    <input
+                      className="field"
+                      style={{ maxWidth: 260 }}
+                      placeholder="Checkpoint label…"
+                      value={checkpointLabel}
+                      onChange={(e) => setCheckpointLabel(e.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      variant="accent"
+                      onClick={handleCheckpoint}
+                    >
+                      <History size={13} /> Save checkpoint
+                    </Button>
+                  </div>
+
+                  <div className="studio-checkpoint-list">
+                    {activeProject.checkpoints
+                      .slice()
+                      .reverse()
+                      .map((cp) => (
+                        <div className="file-row" key={cp.id}>
+                          <div style={{ minWidth: 0 }}>
+                            <div className="file-row-name">{cp.label}</div>
+                            <div className="file-row-size">
+                              {new Date(cp.createdAt).toLocaleString()} ·{" "}
+                              {cp.files.length} files
+                            </div>
                           </div>
-                          {ev.detail && (
-                            <div className="file-row-size">{ev.detail}</div>
-                          )}
+                          <div className="file-row-actions">
+                            <Button
+                              size="sm"
+                              variant={
+                                compareId === cp.id ? "accent" : "outline"
+                              }
+                              onClick={() => setCompareId(cp.id)}
+                            >
+                              Compare
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleRollback(cp.id)}
+                            >
+                              <RotateCcw size={12} /> Restore
+                            </Button>
+                          </div>
                         </div>
-                        <span className="muted" style={{ fontSize: 11.5 }}>
-                          {new Date(ev.timestamp).toLocaleTimeString()}
+                      ))}
+                  </div>
+
+                  {activeFile && fileDiff && (
+                    <div style={{ marginTop: 14 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          marginBottom: 8,
+                        }}
+                      >
+                        <strong style={{ fontSize: 13 }}>
+                          Diff: {activeFile.path}
+                        </strong>
+                        <span className="pill pill-success">
+                          +{fileDiff.stats.added}
+                        </span>
+                        <span className="pill pill-danger">
+                          -{fileDiff.stats.removed}
                         </span>
                       </div>
-                    ))}
+                      <p>
+                        Checkpoint → Current{" "}
+                        {fileDiff.lines.length > 2500
+                          ? " · first 2500 rows"
+                          : ""}
+                      </p>
+                      <div className="studio-diff-view">
+                        {fileDiff.lines.slice(0, 2500).map((line, i) => (
+                          <div
+                            key={i}
+                            className={`diff-line diff-${line.type}`}
+                          >
+                            <span className="diff-gutter">
+                              {line.type === "add"
+                                ? "+"
+                                : line.type === "del"
+                                  ? "−"
+                                  : " "}
+                            </span>
+                            <span>{line.type !== "add" ? line.text : ""}</span>
+                            <span>{line.type !== "del" ? line.text : ""}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tab === "cortex" && cortex && (
+                <div className="studio-pane">
+                  <details>
+                    <summary>
+                      Architecture · entry points · scripts · dependency graph
+                    </summary>
+                    <pre
+                      style={{
+                        whiteSpace: "pre-wrap",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {JSON.stringify(inspect(activeProject.files), null, 2)}
+                    </pre>
+                  </details>
+                  <div className="grid-4" style={{ marginBottom: 14 }}>
+                    <div className="card kpi-card">
+                      <span className="kpi-label">Files</span>
+                      <span className="kpi-value">{cortex.fileCount}</span>
+                    </div>
+                    <div className="card kpi-card">
+                      <span className="kpi-label">Lines</span>
+                      <span className="kpi-value">{cortex.totalLines}</span>
+                    </div>
+                    <div className="card kpi-card">
+                      <span className="kpi-label">Size</span>
+                      <span className="kpi-value">
+                        {(cortex.totalBytes / 1024).toFixed(1)}k
+                      </span>
+                    </div>
+                    <div className="card kpi-card">
+                      <span className="kpi-label">Est. tokens</span>
+                      <span className="kpi-value">
+                        {cortex.estimatedTokens}
+                      </span>
+                    </div>
                   </div>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
-      )}
+
+                  <div className="grid-2">
+                    <div className="card task-panel">
+                      <h3>Detected stack &amp; dependencies</h3>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          gap: 6,
+                          marginBottom: 10,
+                        }}
+                      >
+                        {cortex.languages.map((l) => (
+                          <span className="pill" key={l.name}>
+                            {l.name} ({l.count})
+                          </span>
+                        ))}
+                      </div>
+                      {cortex.dependencies.length ? (
+                        <div
+                          style={{ display: "flex", flexWrap: "wrap", gap: 6 }}
+                        >
+                          {cortex.dependencies.map((d) => (
+                            <span className="pill pill-accent" key={d}>
+                              {d}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="muted" style={{ fontSize: 12.5 }}>
+                          No external dependencies detected.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="card task-panel">
+                      <h3>Static findings ({cortex.findings.length})</h3>
+                      {cortex.findings.length === 0 ? (
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 7,
+                            color: "var(--success)",
+                            fontSize: 13,
+                          }}
+                        >
+                          <CheckCircle2 size={15} />
+                          <span>No static issues detected.</span>
+                        </div>
+                      ) : (
+                        <div style={{ display: "grid", gap: 6 }}>
+                          {cortex.findings.map((f, i) => (
+                            <div
+                              key={i}
+                              style={{
+                                display: "flex",
+                                alignItems: "flex-start",
+                                gap: 8,
+                                fontSize: 12.5,
+                              }}
+                            >
+                              {f.severity === "high" ? (
+                                <ShieldAlert
+                                  size={14}
+                                  style={{
+                                    color: "var(--danger)",
+                                    flex: "none",
+                                    marginTop: 2,
+                                  }}
+                                />
+                              ) : f.severity === "warn" ? (
+                                <AlertTriangle
+                                  size={14}
+                                  style={{
+                                    color: "var(--warning)",
+                                    flex: "none",
+                                    marginTop: 2,
+                                  }}
+                                />
+                              ) : (
+                                <Info
+                                  size={14}
+                                  style={{
+                                    color: "var(--muted)",
+                                    flex: "none",
+                                    marginTop: 2,
+                                  }}
+                                />
+                              )}
+                              <span>
+                                <code>
+                                  {f.path}:{f.line}
+                                </code>{" "}
+                                — {f.message}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {tab === "activity" && (
+                <div className="studio-pane">
+                  <h3>Genuine workspace activity</h3>
+                  <p className="muted">
+                    Logs reflect actual local file, diff, checkpoint, search,
+                    and Cortex operations. No simulated terminal output is
+                    recorded.
+                  </p>
+                  {events.length === 0 ? (
+                    <p className="muted" style={{ fontSize: 13 }}>
+                      No activity recorded yet in this session.
+                    </p>
+                  ) : (
+                    <div style={{ display: "grid", gap: 6 }}>
+                      {events.map((ev) => (
+                        <div className="file-row" key={ev.id}>
+                          <div style={{ minWidth: 0 }}>
+                            <div className="file-row-name">
+                              <span className="pill" style={{ marginRight: 8 }}>
+                                {ev.stage}
+                              </span>
+                              {ev.label}
+                            </div>
+                            {ev.detail && (
+                              <div className="file-row-size">{ev.detail}</div>
+                            )}
+                          </div>
+                          <span className="muted" style={{ fontSize: 11.5 }}>
+                            {new Date(ev.timestamp).toLocaleTimeString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

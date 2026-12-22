@@ -9,7 +9,8 @@ export async function startFixture() {
   const db = new PGlite();
   await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
 create schema auth;create schema storage;create table auth.users(id uuid primary key);
-create function auth.uid() returns uuid language sql as $$select null::uuid$$;
+create function auth.uid() returns uuid language sql as $$select current_setting('test.uid',true)::uuid$$;
+grant usage on schema auth to authenticated;
 create table storage.buckets(id text,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);
 create table storage.objects(bucket_id text,name text);`);
   for (const file of readdirSync("supabase/migrations").sort())
@@ -73,26 +74,31 @@ create table storage.objects(bucket_id text,name text);`);
         tokens.delete(token);
         return send({});
       }
-      if (path === "/rest/v1/rpc/forge_read")
-        return send(
-          (
-            await db.query("select forge_read($1,$2) as value", [
-              data.u,
-              data.known,
-            ])
-          ).rows[0].value,
-        );
-      if (path === "/rest/v1/rpc/forge_save")
-        return send(
-          (
-            await db.query("select forge_save($1,$2,$3,$4) as value", [
-              data.u,
-              data.expected,
-              JSON.stringify(data.value),
-              data.importing,
-            ])
-          ).rows[0].value,
-        );
+      if (
+        path === "/rest/v1/rpc/forge_read" ||
+        path === "/rest/v1/rpc/forge_save_own"
+      ) {
+        const owner = tokens.get(token);
+        if (!owner) return send({}, 401);
+        const value = await db.transaction(async (tx) => {
+          await tx.exec("set local role authenticated");
+          await tx.query("select set_config('test.uid',$1,true)", [owner.id]);
+          const result = path.endsWith("forge_read")
+            ? await tx.query("select forge_read($1,$2) as value", [
+                data.u,
+                data.known,
+              ])
+            : await tx.query("select forge_save_own($1,$2,$3) as value", [
+                data.expected,
+                JSON.stringify(data.value),
+                data.importing,
+              ]);
+          return result.rows[0].value;
+        });
+        return send(value);
+      }
+      if (path.startsWith("/rest/v1/rpc/"))
+        return send({ message: "Unknown fixture RPC" }, 404);
       if (path.startsWith("/rest/v1/")) return send([]);
       return send({}, 404);
     } catch (err) {

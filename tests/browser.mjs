@@ -67,11 +67,14 @@ try {
     await check(p);
     const animation = () =>
       p
-        .locator(".hero")
-        .evaluate((e) => getComputedStyle(e, "::before").animationName);
-    assert.equal(await animation(), "hero-breathe");
+        .locator(".hero h1")
+        .evaluate((e) => [
+          getComputedStyle(e).animationName,
+          parseFloat(getComputedStyle(e).animationDuration),
+        ]);
+    assert.deepEqual(await animation(), ["forge-enter", 0.52]);
     await p.emulateMedia({ reducedMotion: "reduce" });
-    assert.equal(await animation(), "none");
+    assert.deepEqual(await animation(), ["forge-enter", 0.00001]);
     if (width < 1024) {
       await p.locator(".landing-menu-button").click();
       await p.locator(".landing-mobile-nav").waitFor();
@@ -110,65 +113,74 @@ try {
     await check(p);
     assert.equal(
       await button(p, "Send message").evaluate(
-        (e) => getComputedStyle(e).paddingLeft,
+        (e) => getComputedStyle(e).width,
       ),
-      "12px",
+      "30px",
     );
+    await p.locator(".sync-pill.synced").waitFor();
+    const dark = await p
+      .locator("html")
+      .evaluate((e) => e.classList.contains("dark"));
     await button(p, "Toggle theme").click();
-    await nav(p, "Forge AI Agent");
+    await p.locator(dark ? "html:not(.dark)" : "html.dark").waitFor();
+    await p.locator(".sync-pill.synced").waitFor();
+    await nav(p, "Agent");
     await send(p, "First plan");
     await p.getByText(/authorized AI runtime/).waitFor();
     const layout = await p.locator(".message-stream").evaluate((stream) => ({
       gap: getComputedStyle(stream).rowGap,
-      margins: [...stream.querySelectorAll(":scope > .message")].map((row) =>
-        getComputedStyle(row).marginBlockStart + "/" + getComputedStyle(row).marginBlockEnd,
+      margins: [...stream.querySelectorAll(":scope > .message")].map(
+        (row) =>
+          getComputedStyle(row).marginBlockStart +
+          "/" +
+          getComputedStyle(row).marginBlockEnd,
       ),
     }));
     assert.ok(layout.margins.length > 0);
     assert.ok(layout.margins.every((margin) => margin === "0px/0px"));
     assert.equal(layout.gap, width <= 600 ? "12px" : "20px");
+    await p.locator(".sync-pill.synced").waitFor();
     await p.reload();
+    await p.locator(".sync-pill.synced").waitFor();
     await input(p).waitFor();
-    assert.match(await input(p).getAttribute("placeholder"), /task/);
-    await p.locator("html.dark").waitFor();
+    assert.match(await input(p).getAttribute("placeholder"), /Describe a goal/);
+    await p.locator(dark ? "html:not(.dark)" : "html.dark").waitFor();
     await input(p).fill("draft A");
-    await p
-      .locator("input[type=file]")
-      .setInputFiles({
-        name: "note.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from("local"),
-      });
-    await nav(p, "Forge AI Assistant");
+    await p.locator("input[type=file]").setInputFiles({
+      name: "note.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("local"),
+    });
+    await nav(p, "Assistant");
     assert.equal(await input(p).inputValue(), "");
     assert.equal(await p.locator(".attachment").count(), 0);
     await nav(p, "First plan");
     assert.equal(await input(p).inputValue(), "draft A");
     assert.equal(await p.locator(".attachment").textContent(), "note.txt");
     await check(p);
-    await nav(p, "Forge Dev Team");
+    await nav(p, "Dev Team");
     await check(p);
     await nav(p, "Intelligence Lab");
     await check(p);
-    await nav(p, "Autonomous Operations");
+    await nav(p, "Automations");
     await check(p);
     if (width === 1440) {
       const q = await context.newPage();
       await ready(q);
-      await nav(p, "Forge Dev Team");
+      await nav(p, "Dev Team");
       await p.locator('input[type="checkbox"]').first().click();
-      await p.getByText("Cloud", { exact: true }).waitFor();
-      await nav(q, "Forge AI Assistant");
+      await p.locator(".sync-pill.synced").waitFor();
+      await nav(q, "Assistant");
       await send(q, "From tab B");
       await q.getByText(/authorized AI runtime/).waitFor();
       await p.evaluate(() => window.dispatchEvent(new Event("focus")));
       await p.getByTitle("From tab B", { exact: true }).waitFor();
-      await nav(q, "Forge Dev Team");
+      await nav(q, "Dev Team");
       assert.equal(
         await q.locator('input[type="checkbox"]').first().isChecked(),
         false,
       );
-      await button(p, "Profile").click();
+      await p.locator(".rail-avatar-btn").click();
       await button(p, "Sign out").click();
       await p.waitForURL("**/auth");
       assert.equal(

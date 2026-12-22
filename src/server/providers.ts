@@ -3,6 +3,8 @@ import { runtime } from "./intelligence.ts";
 export type ProviderId = "kado" | "legacy" | "coding-runtime";
 
 export interface ProviderDescriptor {
+  contextLimit?: number;
+  retryAfter?: number;
   id: ProviderId;
   label: string;
   configured: boolean;
@@ -61,4 +63,23 @@ export function providerCapabilities(): ProviderDescriptor[] {
       note: "Reserved for a future authorized coding model provider. No paid provider is enabled.",
     },
   ];
+}
+
+export function codingRoute(
+  contextTokens: number,
+  providers = providerCapabilities(),
+) {
+  return (
+    providers.find(
+      (p) =>
+        p.id === "coding-runtime" &&
+        p.configured &&
+        p.supportsAutonomousCoding &&
+        p.supportsToolExecution &&
+        Number.isSafeInteger(contextTokens) &&
+        contextTokens > 0 &&
+        contextTokens <= (p.contextLimit ?? 0) &&
+        Date.now() >= (p.retryAfter ?? 0),
+    ) ?? null
+  );
 }

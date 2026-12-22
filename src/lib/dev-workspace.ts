@@ -27,6 +27,7 @@ export interface Checkpoint {
 }
 
 export interface DevProject {
+  cloud?: {revision:number; hashes:Record<string,string>};
   id: string;
   name: string;
   template: "blank" | "web" | "ts-api" | "python";

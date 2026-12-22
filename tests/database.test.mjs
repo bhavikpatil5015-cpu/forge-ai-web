@@ -41,7 +41,10 @@ insert into storage.objects values('forge-private','${a}/file');`);
     assert.equal(await save(1, true), -1);
     assert.deepEqual(
       (await scalar("select forge_read($1,-1)", a)).state.conversations,
-      state.conversations.map((conversation) => ({ ...conversation, pinned: false })),
+      state.conversations.map((conversation) => ({
+        ...conversation,
+        pinned: false,
+      })),
     );
     state.conversations[0] = {
       ...state.conversations[0],
@@ -67,6 +70,50 @@ insert into storage.objects values('forge-private','${a}/file');`);
     await db.exec(`set role authenticated; set test.uid='${a}'`);
     assert.equal(await scalar("select count(*) from messages"), 1);
     assert.equal(await scalar("select count(*) from storage.objects"), 1);
+    const push = (rev, patch, del = false) =>
+      scalar(
+        "select studio_push('p','demo',$1,$2,$3)",
+        rev,
+        JSON.stringify(patch),
+        del,
+      );
+    const v = await push(0, { "a.js": "one", "b.js": "two" });
+    await assert.rejects(push(0, {}), /Revision conflict/);
+    await assert.rejects(push(v, { "../bad": "x" }), /Invalid path/);
+    await assert.rejects(
+      push(v, { "a.js": "x".repeat(262145) }),
+      /Invalid file/,
+    );
+    await assert.rejects(push(v, { "A.js": "bad" }), /Duplicate path/);
+    await assert.rejects(
+      push(
+        v,
+        Object.fromEntries(
+          Array.from({ length: 121 }, (_, i) => [i + ".js", ""]),
+        ),
+      ),
+      /Project quota/,
+    );
+    const v2 = await push(v, { "a.js": "three" });
+    const files = await scalar("select files from studio_projects");
+    assert.equal(files["a.js"].previous, "one");
+    assert.equal(files["b.js"].content, "two");
+    await assert.rejects(
+      db.exec("delete from studio_projects"),
+      /permission denied/,
+    );
+    await db.exec(`set test.uid='${b}'`);
+    assert.equal(await scalar("select count(*) from studio_projects"), 0);
+    await assert.rejects(push(v2, {}, true), /Revision conflict/);
+    await db.exec(`set test.uid='${a}'`);
+    assert.equal(await push(v2, {}, true), 0);
+    let current = 0;
+    for (let i = 0; i < 27; i++) current = await push(current, {});
+    await assert.rejects(push(current, {}), /Write rate limited/);
+    await assert.rejects(
+      db.exec("select * from studio_limits"),
+      /permission denied/,
+    );
     await db.exec(`set test.uid='${b}'`);
     for (const table of [
       "messages",
