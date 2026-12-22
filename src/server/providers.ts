@@ -1,0 +1,64 @@
+import { runtime } from "./intelligence.ts";
+
+export type ProviderId = "kado" | "legacy" | "coding-runtime";
+
+export interface ProviderDescriptor {
+  id: ProviderId;
+  label: string;
+  configured: boolean;
+  supportsStreaming: boolean;
+  supportsAutonomousCoding: boolean;
+  supportsToolExecution: boolean;
+  requiresSafetyIdentifier: boolean;
+  note: string;
+}
+
+/**
+ * Modular provider registry. Preserves existing Kado Managed Free usage
+ * restrictions and never routes prohibited autonomous coding workloads
+ * through Kado or silently falls back to unapproved providers.
+ */
+export function providerCapabilities(): ProviderDescriptor[] {
+  let activeKado = false;
+  let activeLegacy = false;
+  try {
+    const active = runtime();
+    activeKado = active.kado;
+    activeLegacy = !active.kado;
+  } catch {
+    // No runtime configured; report honestly.
+  }
+
+  return [
+    {
+      id: "kado",
+      label: "Kado Managed Free",
+      configured: activeKado,
+      supportsStreaming: true,
+      supportsAutonomousCoding: false,
+      supportsToolExecution: false,
+      requiresSafetyIdentifier: true,
+      note: "Permitted for interactive Assistant and bounded text planning only. Web search and autonomous coding loops remain disabled.",
+    },
+    {
+      id: "legacy",
+      label: "Configured Server Runtime",
+      configured: activeLegacy,
+      supportsStreaming: true,
+      supportsAutonomousCoding: false,
+      supportsToolExecution: false,
+      requiresSafetyIdentifier: false,
+      note: "Explicitly configured via FORGE_AI_URL / FORGE_AI_MODEL / FORGE_AI_TOKEN.",
+    },
+    {
+      id: "coding-runtime",
+      label: "Coding-Specialized Provider Slot",
+      configured: false,
+      supportsStreaming: false,
+      supportsAutonomousCoding: false,
+      supportsToolExecution: false,
+      requiresSafetyIdentifier: false,
+      note: "Reserved for a future authorized coding model provider. No paid provider is enabled.",
+    },
+  ];
+}

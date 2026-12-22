@@ -13,6 +13,7 @@ import { ActivityPanel } from "./activity-panel";
 import { useWorkspace } from "./use-workspace";
 import { useConversations } from "./use-conversations";
 import { AgentWorkspace, AssistantWorkspace } from "./chat-workspace";
+import { CodeStudio } from "./code-studio";
 import { DevTeam } from "./dev-team";
 import { Modules } from "./modules";
 
@@ -252,6 +253,8 @@ export function Workspace({
                 chat={chat}
                 onModeChange={handleModeChange}
               />
+            ) : view === "studio" ? (
+              <CodeStudio userId={userId} />
             ) : view === "team" ? (
               <DevTeam user={userId} state={state} update={update} />
             ) : (

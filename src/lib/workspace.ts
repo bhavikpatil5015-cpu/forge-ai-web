@@ -74,7 +74,14 @@ export const initialState: ForgeState = {
 };
 export type Mode = Conversation["mode"];
 export type View =
-  Mode | "team" | "lab" | "operations" | "skills" | "settings" | "profile";
+  | Mode
+  | "studio"
+  | "team"
+  | "lab"
+  | "operations"
+  | "skills"
+  | "settings"
+  | "profile";
 export type Update = (fn: (s: ForgeState) => ForgeState) => void;
 export type Draft = { text: string; files: File[] };
 

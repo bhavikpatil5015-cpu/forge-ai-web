@@ -23,6 +23,7 @@ import {
 export const names: Record<View, string> = {
   assistant: "Assistant",
   agent: "Agent",
+  studio: "Code Studio",
   team: "Dev Team",
   lab: "Intelligence Lab",
   operations: "Automations",

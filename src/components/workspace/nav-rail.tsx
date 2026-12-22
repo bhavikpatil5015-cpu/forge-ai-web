@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   MessageSquare,
   Bot,
+  Code2,
   Clock,
   Sparkles,
   Users,
@@ -16,6 +17,7 @@ import type { View } from "@/lib/workspace";
 const primaryItems: [View, string, typeof MessageSquare][] = [
   ["assistant", "Assistant", MessageSquare],
   ["agent", "Agent", Bot],
+  ["studio", "Code Studio", Code2],
   ["operations", "Automations", Clock],
   ["skills", "Skills", Sparkles],
   ["team", "Dev Team", Users],
