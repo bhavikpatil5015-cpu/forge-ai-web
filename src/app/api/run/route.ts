@@ -2,7 +2,13 @@ import { identity } from "@/server/auth";
 import { body, route, Problem, privateHeaders } from "@/server/security";
 import { database, checked } from "@/server/database";
 import { readWorkspace } from "@/server/conversations";
-import { runtime, complete, context, type Turn } from "@/server/intelligence";
+import {
+  runtime,
+  complete,
+  context,
+  sanitizeErrorMessage,
+  type Turn,
+} from "@/server/intelligence";
 import { job, execute } from "@/server/agent";
 import { documentText } from "@/server/files";
 import { reserve, finish } from "@/server/usage";
@@ -10,6 +16,15 @@ export const POST = route(async (req) => {
   const { id, client } = await identity(req);
   const input = await body(req, job);
   const provider = runtime();
+  const requestId = input.request;
+  console.info("[forge:run] request_validated", {
+    requestId,
+    kind: input.kind,
+    provider: provider.kado ? "kado" : "legacy",
+    hasConversation: Boolean(input.conversation),
+    fileCount: input.files.length,
+    structured: input.structured,
+  });
   if (provider.kado && (input.kind === "team" || input.kind === "workflow"))
     throw new Problem(
       503,
@@ -61,7 +76,15 @@ export const POST = route(async (req) => {
   }
   const db = database(),
     key = input.request;
+  console.info("[forge:run] workspace_loaded", {
+    requestId: key,
+    historyTurns: history.length,
+  });
   await reserve(id, key, input.kind);
+  console.info("[forge:run] usage_reserved", {
+    requestId: key,
+    kind: input.kind,
+  });
   const cancel = new AbortController();
   const signal = AbortSignal.any([
     req.signal,
@@ -74,13 +97,18 @@ export const POST = route(async (req) => {
       cancel.abort();
     },
     start(controller) {
+      let closed = false;
       void processJob();
       async function processJob() {
         function send(event: object) {
-          if (!cancel.signal.aborted && !req.signal.aborted)
+          if (closed || cancel.signal.aborted || req.signal.aborted) return;
+          try {
             controller.enqueue(
               encoder.encode("data: " + JSON.stringify(event) + "\n\n"),
             );
+          } catch {
+            closed = true;
+          }
         }
         const heartbeat = setInterval(() => {
           if (!signal.aborted) send({ heartbeat: true });
@@ -98,6 +126,11 @@ export const POST = route(async (req) => {
             [state.language, state.instructions].filter(Boolean).join(". "),
             signal,
             async (label, messages, last, step) => {
+              console.info("[forge:run] stage_start", {
+                requestId: key,
+                step,
+                stage: label,
+              });
               send({ stage: label, step });
               const base = { user_id: id, task_id: key, step };
               const answer = await complete(
@@ -122,6 +155,11 @@ export const POST = route(async (req) => {
                     .from("agent_execution_events")
                     .insert({ ...base, label, result: answer.text }),
                 );
+              console.info("[forge:run] stage_done", {
+                requestId: key,
+                step,
+                stage: label,
+              });
               return answer.text;
             },
             provider.kado,
@@ -132,9 +170,23 @@ export const POST = route(async (req) => {
               throw new Problem(502, "Invalid structured output.");
           }
           await finish(id, key, "done");
+          console.info("[forge:run] completed", {
+            requestId: key,
+            kind: input.kind,
+          });
           send({ done: true });
         } catch (err) {
           const stopped = cancel.signal.aborted || req.signal.aborted;
+          console.error("[forge:run] failed", {
+            requestId: key,
+            kind: input.kind,
+            stopped,
+            aborted: signal.aborted,
+            isProblem: err instanceof Problem,
+            status: err instanceof Problem ? err.status : null,
+            errorName: err instanceof Error ? err.name : "UnknownError",
+            detail: sanitizeErrorMessage(err),
+          });
           await finish(id, key, stopped ? "cancelled" : "failed").catch(
             () => {},
           );
@@ -147,7 +199,10 @@ export const POST = route(async (req) => {
           });
         } finally {
           clearInterval(heartbeat);
-          if (!cancel.signal.aborted) controller.close();
+          if (!closed && !cancel.signal.aborted) {
+            closed = true;
+            controller.close();
+          }
         }
       }
     },

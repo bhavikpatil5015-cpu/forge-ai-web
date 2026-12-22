@@ -53,6 +53,15 @@ export function context(turns: Turn[], budget = 12000) {
   }
   return recent;
 }
+export function sanitizeErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  return raw
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
+    .replace(/kado_live_[A-Za-z0-9._-]+/gi, "[REDACTED_KEY]")
+    .replace(/sb_(?:secret|publishable)_[A-Za-z0-9._-]+/gi, "[REDACTED_KEY]")
+    .slice(0, 160);
+}
+
 export async function complete(
   messages: Turn[],
   signal: AbortSignal,
@@ -61,30 +70,61 @@ export async function complete(
   userId?: string,
 ) {
   const { url, model, token, kado } = runtime();
+  const provider = kado ? "kado" : "legacy";
   const safety = kado ? await kadoIdentifier(userId) : undefined;
-  const response = await fetch(url, {
-    method: "POST",
-    redirect: "error",
-    headers: {
-      Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-      Accept: "text/event-stream",
-      // Tool-enabled research is a separate upgrade. Keep built-in search off
-      // while the workspace advertises text-only execution.
-      ...(kado ? { "x-kado-web-search": "off" } : {}),
-    },
-    signal,
-    cache: "no-store",
-    body: JSON.stringify({
-      model,
-      messages,
-      ...(safety ? { safety_identifier: safety } : {}),
-      stream: true,
-      stream_options: { include_usage: true },
-      max_tokens: 1600,
-      ...(structured ? { response_format: { type: "json_object" } } : {}),
-    }),
+  console.info("[forge:run] upstream_request", {
+    provider,
+    model,
+    structured,
+    messageCount: messages.length,
+    hasSafetyId: Boolean(safety),
   });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      // Fail closed without depending on workerd's fetch_redirect_error flag
+      // (only enabled by default starting compatibility_date 2026-12-22).
+      redirect: "manual",
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+        // Tool-enabled research is a separate upgrade. Keep built-in search off
+        // while the workspace advertises text-only execution.
+        ...(kado ? { "x-kado-web-search": "off" } : {}),
+      },
+      signal,
+      cache: "no-store",
+      body: JSON.stringify({
+        model,
+        messages,
+        ...(safety ? { safety_identifier: safety } : {}),
+        stream: true,
+        stream_options: { include_usage: true },
+        max_tokens: 1600,
+        ...(structured ? { response_format: { type: "json_object" } } : {}),
+      }),
+    });
+  } catch (err) {
+    console.error("[forge:run] upstream_fetch_error", {
+      provider,
+      errorName: err instanceof Error ? err.name : "UnknownError",
+      detail: sanitizeErrorMessage(err),
+    });
+    if (signal.aborted) throw err;
+    throw new Problem(502, "Unable to reach the configured AI runtime.");
+  }
+  console.info("[forge:run] upstream_response", {
+    provider,
+    status: response.status,
+    contentType: response.headers.get("content-type"),
+    hasBody: Boolean(response.body),
+    requestId: response.headers.get("x-request-id"),
+    cfRay: response.headers.get("cf-ray"),
+  });
+  if (response.status >= 300 && response.status < 400)
+    throw new Problem(502, "The runtime returned an unexpected redirect.");
   if (response.status === 429)
     throw new Problem(429, "The runtime is rate limited. Retry later.");
   if (response.status === 401 || response.status === 403)
@@ -94,20 +134,42 @@ export async function complete(
   let text = "",
     done = false,
     input: number | null = null,
-    output: number | null = null;
+    output: number | null = null,
+    eventCount = 0;
   for await (const data of events(response.body, signal)) {
+    if (!data) continue;
     if (data === "[DONE]") {
       done = true;
       break;
     }
-    const event = JSON.parse(data);
-    if (event.error) throw new Problem(502, "The runtime returned an error.");
+    let event: {
+      error?: unknown;
+      usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+      choices?: Array<{ delta?: { content?: unknown } }>;
+    };
+    try {
+      event = JSON.parse(data);
+    } catch {
+      console.error("[forge:run] upstream_sse_parse_error", {
+        provider,
+        eventCount,
+      });
+      throw new Problem(502, "The runtime returned an unreadable event.");
+    }
+    eventCount += 1;
+    if (event.error) {
+      console.error("[forge:run] upstream_sse_error_event", {
+        provider,
+        eventCount,
+      });
+      throw new Problem(502, "The runtime returned an error.");
+    }
     if (event.usage) {
       input = Number.isSafeInteger(event.usage.prompt_tokens)
-        ? event.usage.prompt_tokens
+        ? (event.usage.prompt_tokens as number)
         : null;
       output = Number.isSafeInteger(event.usage.completion_tokens)
-        ? event.usage.completion_tokens
+        ? (event.usage.completion_tokens as number)
         : null;
     }
     const chunk = event.choices?.[0]?.delta?.content;
@@ -117,6 +179,15 @@ export async function complete(
       delta(chunk);
     }
   }
+  console.info("[forge:run] upstream_stream_complete", {
+    provider,
+    done,
+    eventCount,
+    hasText: Boolean(text.trim()),
+    textLength: text.length,
+    inputTokens: input,
+    outputTokens: output,
+  });
   if (!done || !text.trim())
     throw new Problem(502, "Incomplete response. Retry when connected.");
   return { text, input, output };
