@@ -170,11 +170,6 @@ export function Workspace({
               <Menu size={18} />
             </button>
             <strong className="app-top-title">{title}</strong>
-            {(view === "assistant" || view === "agent") && (
-              <span className="pill" style={{ fontSize: 10.5 }}>
-                {view === "agent" ? "Agent" : "Assistant"}
-              </span>
-            )}
           </div>
           <div className="app-top-right">
             {syncState === "error" ? (

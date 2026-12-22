@@ -85,33 +85,37 @@ export default function Home() {
   return (
     <>
       <LandingHeader />
-      <main>
-        <section className="hero container">
-          <div className="hero-stage">
-            <div className="hero-copy hero-enter">
-              <h1>Build, inspect, and plan software calmly.</h1>
-              <p className="hero-sub">
-                Forge AI pairs automatic Assistant and Agent routing with Code
-                Studio, diffs, checkpoints, and local QuickJS execution.
-              </p>
-              <div className="hero-actions">
-                <Button asChild variant="accent">
-                  <Link href="/auth?mode=register">
-                    Get started <ArrowRight size={15} />
-                  </Link>
-                </Button>
-                <Button asChild variant="outline">
-                  <Link href="/workspace">Open workspace</Link>
-                </Button>
+      <main className="landing-main">
+        <div className="hero-backdrop">
+          <div className="hero-ambient" aria-hidden="true" />
+          <div className="hero-grid-lines" aria-hidden="true" />
+          <section className="hero container">
+            <div className="hero-stage">
+              <div className="hero-copy hero-enter">
+                <h1>Build, inspect, and plan software calmly.</h1>
+                <p className="hero-sub">
+                  Forge AI pairs automatic Assistant and Agent routing with Code
+                  Studio, diffs, checkpoints, and local QuickJS execution.
+                </p>
+                <div className="hero-actions">
+                  <Button asChild variant="accent">
+                    <Link href="/auth?mode=register">
+                      Get started <ArrowRight size={15} />
+                    </Link>
+                  </Button>
+                  <Button asChild variant="outline">
+                    <Link href="/workspace">Open workspace</Link>
+                  </Button>
+                </div>
+                <p className="hero-meta">
+                  Verified email or Google sign-in, browser-local Code Studio, no card required.
+                </p>
               </div>
-              <p className="hero-meta">
-                Verified email or Google sign-in, browser-local Code Studio, no card required.
-              </p>
-            </div>
 
-            <LandingPreview />
-          </div>
-        </section>
+              <LandingPreview />
+            </div>
+          </section>
+        </div>
 
         <section className="section container" id="features">
           <div className="section-header">

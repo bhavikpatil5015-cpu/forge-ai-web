@@ -124,6 +124,7 @@ export function LandingPreview() {
           </div>
 
           <div className="preview-main">
+            <div key={tab} className="preview-panel-enter">
             {tab === "studio" && (
               <>
                 <div className="preview-studio-bar">
@@ -243,6 +244,7 @@ export function LandingPreview() {
                 </div>
               </>
             )}
+            </div>
           </div>
         </div>
       </div>

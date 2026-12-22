@@ -123,23 +123,15 @@ export function Composer({
             >
               <Plus size={16} />
             </button>
-            <span
-              className="composer-model-pill"
-              title={
-                previewRoute
-                  ? previewRoute.reason
-                  : "Model selection is managed server-side by the configured runtime"
-              }
-            >
-              <Sparkles size={11} style={{ color: "var(--accent)" }} aria-hidden="true" />
-              <span>
-                {previewRoute
-                  ? previewRoute.label
-                  : view === "agent"
-                    ? "Text-only Agent"
-                    : "Server Runtime"}
+            {previewRoute && draft.trim().length > 0 && (
+              <span
+                className="composer-model-pill"
+                title={previewRoute.reason}
+              >
+                <Sparkles size={11} style={{ color: "var(--accent)" }} aria-hidden="true" />
+                <span>{previewRoute.label}</span>
               </span>
-            </span>
+            )}
             {previewRoute?.suggestStudio && onOpenStudio && (
               <button
                 type="button"

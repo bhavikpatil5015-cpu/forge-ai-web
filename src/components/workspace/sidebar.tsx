@@ -58,7 +58,6 @@ export const Sidebar = memo(function Sidebar({
   state,
   update,
   navigate,
-  onModeChange,
   choose,
   remove,
 }: Props) {
@@ -274,19 +273,9 @@ export const Sidebar = memo(function Sidebar({
     >
       <div className="side-head">
         {!collapsed && (
-          <button
-            type="button"
-            className="side-mode-switch"
-            onClick={() =>
-              onModeChange(mode === "assistant" ? "agent" : "assistant")
-            }
-            title="Switch between Assistant and Agent"
-          >
+          <div className="side-brand">
             <span className="side-mode-title">Forge AI</span>
-            <span className="side-mode-badge">
-              {mode === "agent" ? "Agent" : "Assistant"}
-            </span>
-          </button>
+          </div>
         )}
         <div className="side-head-actions">
           {!collapsed && (
