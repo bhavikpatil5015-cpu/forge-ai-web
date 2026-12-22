@@ -1,5 +1,6 @@
 import { RuntimeManager } from "./runtime-manager.ts";
-import { inspect, diagnose, analyzeProject } from "./cortex.ts";
+import {reviewProject,runLocal} from "./tools.ts";
+import { diagnose } from "./cortex.ts";
 import { loadProjects, type DevProject } from "./dev-workspace.ts";
 
 export type StudioTask = {
@@ -94,7 +95,7 @@ export async function runTask(
       try {
         localStorage.removeItem(key(user) + ":stop");
         task.state = "running";
-        const info = inspect(project.files, request);
+        const {info,report} = reviewProject(project.files, request);
         const files = path ? [path] : info.tests.slice(0, 5);
         save(
           "Read " +
@@ -102,7 +103,6 @@ export async function runTask(
             "\n" +
             info.context,
         );
-        const report = analyzeProject(project.files);
         save(
           "Static analysis · " +
             report.findings.length +
@@ -121,7 +121,7 @@ export async function runTask(
           save("QuickJS · " + file.path);
           let last = 0,
             buffer = "";
-          const r = await state.runtime.execute(file, stdin, (line) => {
+          const r = await runLocal(state.runtime,file, stdin, (line) => {
             buffer += line;
             if (performance.now() - last > 120) {
               save(buffer);

@@ -11,7 +11,7 @@ import {
   Tablet,
   Terminal,
 } from "lucide-react";
-import { preview } from "@/lib/preview";
+import { inspectPreview as preview, runLocal } from "@/lib/tools";
 import { RuntimeManager } from "@/lib/runtime-manager";
 import type { ProjectFile } from "@/lib/dev-workspace";
 
@@ -45,7 +45,7 @@ export default function SitePreview({ files }: { files: ProjectFile[] }) {
       try {
         const p = preview(files);
         if (!p.hasJS) return;
-        const r = await manager.execute(
+        const r = await runLocal(manager,
           { path: "preview.js", content: p.code, updatedAt: 0 },
           p.stdin,
         );

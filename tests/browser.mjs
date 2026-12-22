@@ -1,3 +1,4 @@
+import { BRAND } from "../src/lib/brand.ts";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { startFixture } from "./fixture.mjs";
@@ -124,7 +125,7 @@ try {
     await button(p, "Toggle theme").click();
     await p.locator(dark ? "html:not(.dark)" : "html.dark").waitFor();
     await p.locator(".sync-pill.synced").waitFor();
-    await nav(p, "Agent");
+    await nav(p, BRAND.products.agent);
     await send(p, "First plan");
     await p.getByText(/authorized AI runtime/).waitFor();
     const layout = await p.locator(".message-stream").evaluate((stream) => ({
@@ -154,7 +155,7 @@ try {
       mimeType: "text/plain",
       buffer: Buffer.from("local"),
     });
-    await nav(p, "Assistant");
+    await nav(p, BRAND.products.chat);
     assert.equal(await input(p).inputValue(), "");
     assert.equal(await p.locator(".attachment").count(), 0);
     await nav(p, "First plan");
@@ -163,7 +164,7 @@ try {
     await check(p);
     await nav(p, "Dev Team");
     await check(p);
-    await nav(p, "Intelligence Lab");
+    await nav(p, BRAND.products.labs);
     await check(p);
     await nav(p, "Automations");
     await check(p);
@@ -173,7 +174,7 @@ try {
       await nav(p, "Dev Team");
       await p.locator('input[type="checkbox"]').first().click();
       await p.locator(".sync-pill.synced").waitFor();
-      await nav(q, "Assistant");
+      await nav(q, BRAND.products.chat);
       await send(q, "From tab B");
       await q.getByText(/authorized AI runtime/).waitFor();
       await p.evaluate(() => window.dispatchEvent(new Event("focus")));

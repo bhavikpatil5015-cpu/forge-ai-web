@@ -122,7 +122,7 @@ const MessageRenderer = memo(function MessageRenderer({
         {!isUser && (
           <div className="message-meta">
             <strong style={{ color: "var(--ink)", fontWeight: 500 }}>
-              {BRAND.name}
+              {BRAND.name} · Generated
             </strong>
             <span>{formatTime(m.createdAt)}</span>
           </div>

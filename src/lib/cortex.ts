@@ -169,6 +169,24 @@ export function analyzeProject(files: ProjectFile[]): CortexReport {
   };
 }
 
+// Identity-scoped cache. Also compare content for in-place editor updates.
+const index = new WeakMap<ProjectFile, ReturnType<typeof scan>>();
+function scan(content: string) {
+  const symbols = Array.from(
+    content.matchAll(
+      /\b(?:function|class|const|def|interface|type|let|var)\s+([\w$]+)/g,
+    ),
+    (m) => m[1],
+  ).slice(0, 128);
+  const imports = [];
+  for (const m of content.matchAll(
+    /(?:from\s+|import\s*|require\(\s*|(?:src|href)=)["']([^"'\n]{1,200})["']/g,
+  )) {
+    imports.push(m[1]);
+    if (imports.length >= 80) break;
+  }
+  return { content, symbols, imports, lower: content.toLowerCase() };
+}
 export function inspect(files: ProjectFile[], request = "") {
   const graph = new Map<string, string[]>(),
     scripts: string[] = [],
@@ -177,7 +195,17 @@ export function inspect(files: ProjectFile[], request = "") {
     entries: string[] = [],
     frameworks = new Set<string>();
   const names = new Set(files.map((f) => f.path));
-  for (const { path, content } of files) {
+  const records = new Map<string, ReturnType<typeof scan>>();
+  let indexed = 0;
+  for (const file of files) {
+    const { path, content } = file;
+    let record = index.get(file);
+    if (!record || record.content !== content) {
+      record = scan(content);
+      index.set(file, record);
+      indexed++;
+    }
+    records.set(path, record);
     if (
       /(^|\/)(index|main|app|server|page)\.[jt]sx?$|\.html$|(^|\/)main.py$/i.test(
         path,
@@ -209,11 +237,7 @@ export function inspect(files: ProjectFile[], request = "") {
       }
     }
     const edges = new Set<string>();
-    for (const m of content.matchAll(
-      /(?:from\s+|import\s*|require\(\s*|(?:src|href)=)["']([^"'\n]{1,200})["']/g,
-    )) {
-      if (edges.size >= 80) break;
-      const spec = m[1];
+    for (const spec of record.imports) {
       if (!spec.startsWith(".") && !path.endsWith(".html")) {
         edges.add(spec);
         continue;
@@ -249,7 +273,7 @@ export function inspect(files: ProjectFile[], request = "") {
   const terms =
     request
       .toLowerCase()
-      .match(/[\w.-]{3,}/g)
+      .match(/[\p{L}\p{M}\d_.-]{3,}/gu)
       ?.slice(0, 16) ?? [];
   const ranked = files
     .map((f) => ({
@@ -259,19 +283,48 @@ export function inspect(files: ProjectFile[], request = "") {
           n +
           (f.path.toLowerCase().includes(t)
             ? 5
-            : f.content.includes(t)
-              ? 1
-              : 0),
+            : records.get(f.path)!.symbols.some((s) => s.toLowerCase() === t)
+              ? 8
+              : records.get(f.path)!.lower.includes(t)
+                ? 1
+                : 0),
         Number(entries.includes(f.path)),
       ),
     }))
     .sort((a, b) => b.score - a.score);
-  const focus = ranked.slice(0, 6).map((x) => x.path);
+  const seeds = ranked
+    .filter((r) => r.score > 0)
+    .slice(0, 4)
+    .map((r) => r.path);
+  if (!seeds.length && ranked.length) seeds.push(ranked[0].path);
+  const focus = [
+    ...new Set([
+      ...seeds,
+      ...seeds.flatMap((p) => graph.get(p) ?? []).filter((p) => names.has(p)),
+      ...files
+        .filter((f) => graph.get(f.path)?.some((p) => seeds.includes(p)))
+        .map((f) => f.path),
+    ]),
+  ].slice(0, 6);
+  const snippets = focus.map((path) => {
+    const r = records.get(path)!;
+    const needle =
+      terms.find((t) => r.symbols.some((s) => s.toLowerCase() === t)) ??
+      terms.find((t) => r.lower.includes(t));
+    const start = needle ? Math.max(0, r.lower.indexOf(needle) - 100) : 0;
+    return {
+      path,
+      symbols: r.symbols.slice(0, 24),
+      excerpt: r.content.slice(start, start + 480),
+    };
+  });
   const tests = files
     .filter((f) => /(?:^|[./_-])(?:spec|test)\.js$/i.test(f.path))
     .map((f) => f.path);
   return {
     frameworks: [...frameworks],
+    indexed,
+    snippets,
     entries,
     config,
     scripts: scripts.slice(0, 50),

@@ -1,7 +1,8 @@
+import { BRAND } from "../src/lib/brand.ts";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { startFixture } from "./fixture.mjs";
-const { baseURL, stop, accounts } = await startFixture();
+const { baseURL, stop, accounts } = await startFixture(3457);
 const android = process.platform === "android";
 // Playwright's registry doesn't recognize Termux. Launch the system Chromium binary.
 if (android) Object.defineProperty(process, "platform", { value: "linux" });
@@ -45,7 +46,7 @@ try {
     await input(p).waitFor();
     await p.locator(".sync-pill.synced").waitFor();
     const user = accounts.get(email).id;
-    await nav(p, "Code Studio");
+    await nav(p, BRAND.products.studio);
     await button(p, "Create project").click();
     await p.getByPlaceholder("Project name…").fill("Browser project");
     await button(p, "Create").click();
@@ -70,6 +71,19 @@ try {
     await p.getByText("Autosaved app.js").waitFor();
     const run = p.getByRole("tab", { name: "Run & debug" });
     await run.click();
+    await p
+      .getByLabel("Review focus or requirement")
+      .fill("Fix website and improve mobile layout");
+    await p.getByText(/Project memory ·/).click();
+    await p
+      .getByLabel("Remember project note")
+      .selectOption({ label: "Keep data local" });
+    await button(p, "Prepare local plan").click();
+    await p
+      .locator("pre")
+      .filter({ hasText: "Apply project constraint · Keep data local" })
+      .waitFor();
+    await button(p, "Forget project notes").click();
     await button(p, "Run JS").click();
     const state = async (s) =>
       p.waitForFunction(
@@ -78,7 +92,7 @@ try {
         { key: "forge:studio-task:" + user, s },
       );
     await state("completed");
-    await nav(p, "Agent");
+    await nav(p, BRAND.products.agent);
     await p
       .locator(".task-console")
       .getByText(/app.js · exit 0/)
@@ -91,7 +105,7 @@ try {
       .first()
       .waitFor();
     if (width === 1440) {
-      await nav(p, "Code Studio");
+      await nav(p, BRAND.products.studio);
       await p.getByTitle("app.js", { exact: true }).click();
       await editor.click();
       await p.keyboard.press("Control+a");

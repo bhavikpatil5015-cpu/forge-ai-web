@@ -1,4 +1,36 @@
-import { runtime } from "./intelligence.ts";
+import { Problem } from "./security.ts";
+const KADO_ENDPOINT = "https://api.kado.so/v1/chat/completions";
+function managedKado(token: string) {
+  if (!token.startsWith("kado_live_") || token.startsWith("kado_live_byok_"))
+    throw new Problem(503, "A Kado Managed Free key is required.");
+  return { url: KADO_ENDPOINT, model: "kado", token, kado: true };
+}
+
+export function runtime() {
+  // A single configured server-side runtime; no browser keys or automatic fallback.
+  const kadoKey = process.env.KADO_API_KEY?.trim();
+  if (kadoKey) return managedKado(kadoKey);
+
+  // Preserve explicit legacy runtime configuration (including local fixtures).
+  // Never send a Kado key to an alternate endpoint.
+  const {
+    FORGE_AI_URL: url,
+    FORGE_AI_MODEL: model,
+    FORGE_AI_TOKEN: token,
+  } = process.env;
+  if (url === KADO_ENDPOINT && token) return managedKado(token.trim());
+  if (token?.trim().startsWith("kado_live_"))
+    throw new Problem(
+      503,
+      "Kado credentials require the official Kado endpoint.",
+    );
+  if (!url || !model || !token || !url.startsWith("https://"))
+    throw new Problem(
+      503,
+      "No authorized AI runtime is configured. Your work can still be saved.",
+    );
+  return { url, model, token, kado: false };
+}
 
 export type ProviderId = "kado" | "legacy" | "coding-runtime";
 
@@ -35,6 +67,7 @@ export function providerCapabilities(): ProviderDescriptor[] {
     {
       id: "kado",
       label: "Kado Managed Free",
+      contextLimit: 16384, // local policy ceiling, not advertised provider capacity
       configured: activeKado,
       supportsStreaming: true,
       supportsAutonomousCoding: false,
@@ -45,6 +78,7 @@ export function providerCapabilities(): ProviderDescriptor[] {
     {
       id: "legacy",
       label: "Configured Server Runtime",
+      contextLimit: 16384, // local policy ceiling, not advertised provider capacity
       configured: activeLegacy,
       supportsStreaming: true,
       supportsAutonomousCoding: false,

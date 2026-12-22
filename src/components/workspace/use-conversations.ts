@@ -1,3 +1,4 @@
+import {syntaxWarning} from "@/lib/syntax";
 import { makeId } from "@/lib/workspace";
 import { routeIntent } from "@/lib/router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -105,7 +106,7 @@ export function useConversations(
             ),
           }));
         }
-        const content = await generateText(
+        const generated = await generateText(
           userId,
           {
             kind: resolvedMode ?? current?.mode ?? mode,
@@ -113,11 +114,13 @@ export function useConversations(
             conversation: id,
             promptId: prompt.id,
             files: fileIds,
-            structured,
+            structured,automatic:autoMode,
           },
           signal,
           report,
         );
+        if (signal.aborted) return;
+        const content = structured ? generated : generated + await syntaxWarning(generated);
         if (signal.aborted) return;
         const answer: Message = {
           id: makeId(),
@@ -149,7 +152,7 @@ export function useConversations(
           });
       }
     },
-    [current?.mode, mode, update, flash, pending, userId, structured],
+    [current?.mode, mode, update, flash, pending, userId, structured,autoMode],
   );
   const submitting = useRef(false);
   function handleSend(text = draft.text) {

@@ -1,3 +1,5 @@
+import { understand, preparePlan } from "@/lib/planning";
+import { verify } from "@/server/verification";
 import { identity } from "@/server/auth";
 import { body, route, Problem, privateHeaders } from "@/server/security";
 import { database, checked } from "@/server/database";
@@ -72,8 +74,19 @@ export const POST = route(async (req) => {
     if (!chat || index === undefined || index < 0 || chat.mode !== input.kind)
       throw new Problem(409, "Save the conversation before retrying.");
     if (state.shareContext !== false)
-      history = context(chat.messages.slice(0, index));
+      history = context(chat.messages.slice(0, index), 8000, input.prompt);
   }
+  const decision = understand(
+    input.prompt,
+    history.findLast((t) => t.role === "user")?.content,
+    input.files.length > 0,
+  );
+  if (
+    input.automatic &&
+    input.conversation &&
+    (input.kind === "assistant" || input.kind === "agent")
+  )
+    input.kind = decision.route.executionMode;
   const db = database(),
     key = input.request;
   console.info("[forge:run] workspace_loaded", {
@@ -114,12 +127,24 @@ export const POST = route(async (req) => {
           if (!signal.aborted) send({ heartbeat: true });
         }, 15000);
         try {
+          send({ stage: "Analyzing attachments and context" });
           const docs = await Promise.all(
             input.files.map(async (file) =>
-              (await documentText(client, id, file)).slice(0, 12000),
+              (await documentText(client, id, file)).slice(
+                0,
+                Math.floor(10000 / input.files.length),
+              ),
             ),
           );
-          const result = await execute(
+          let proposal: ReturnType<typeof preparePlan> | undefined;
+          if (
+            input.kind === "agent" &&
+            decision.route.intent === "development"
+          ) {
+            send({ stage: "Understanding requirements and preparing plan" });
+            proposal = preparePlan(decision.request);
+          }
+          await execute(
             input,
             history,
             docs,
@@ -136,9 +161,7 @@ export const POST = route(async (req) => {
               const answer = await complete(
                 messages,
                 signal,
-                (chunk) => {
-                  if (last) send({ delta: chunk });
-                },
+                () => {},
                 input.structured && last,
                 id,
               );
@@ -149,26 +172,30 @@ export const POST = route(async (req) => {
                   output_tokens: answer.output,
                 }),
               );
+              signal.throwIfAborted();
+              send({ stage: "Validating response" });
+              const validated = verify(
+                answer.text,
+                input.structured && last,
+                last ? proposal : undefined,
+              );
               if (input.kind !== "assistant")
                 checked(
                   await db
                     .from("agent_execution_events")
-                    .insert({ ...base, label, result: answer.text }),
+                    .insert({ ...base, label, result: validated }),
                 );
               console.info("[forge:run] stage_done", {
                 requestId: key,
                 step,
                 stage: label,
               });
-              return answer.text;
+              if (last) send({ delta: validated });
+              return validated;
             },
             provider.kado,
+            proposal,
           );
-          if (input.structured) {
-            const parsed = JSON.parse(result);
-            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-              throw new Problem(502, "Invalid structured output.");
-          }
           await finish(id, key, "done");
           console.info("[forge:run] completed", {
             requestId: key,

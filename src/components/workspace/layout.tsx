@@ -13,6 +13,7 @@ import { ActivityPanel } from "./activity-panel";
 import { useWorkspace } from "./use-workspace";
 import { useConversations } from "./use-conversations";
 import { AgentWorkspace, AssistantWorkspace } from "./chat-workspace";
+import { projectMemory } from "@/lib/project-memory";
 import { CodeStudio } from "./code-studio";
 import { DevTeam } from "./dev-team";
 import { Modules } from "./modules";
@@ -43,6 +44,7 @@ export function Workspace({
     warning,
     update,
   } = useWorkspace(userId);
+  const [memory] = useState(projectMemory);
   const [mobile, setMobile] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const chat = useConversations(
@@ -251,7 +253,7 @@ export function Workspace({
                 onOpenStudio={() => navigate("studio")}
               />
             ) : view === "studio" ? (
-              <CodeStudio key={userId} userId={userId} />
+              <CodeStudio memory={memory} key={userId} userId={userId} />
             ) : view === "team" ? (
               <DevTeam user={userId} state={state} update={update} />
             ) : (

@@ -22,7 +22,7 @@ Goal: Consolidate, stabilize, verify, and deploy a clean, secure production webs
 | Landing page & Auth (email + recovery + Google OAuth route) | implemented | `src/server/auth.ts` and `supabase/functions/forge-private/index.ts` now consistently allow `email` and `google` verified accounts. Live Google provider setup & SMTP remain pending dashboard approval. |
 | Assistant, Agent & streaming SSE | verified | Unit/regression tests pass (`pnpm test`); live Kado smoke test pending runtime secret & deployed Worker check. |
 | Automatic Orivelo Cortex intent routing | verified | English, Hinglish, and Hindi routing verified by `tests/router.test.mjs`. |
-| Code Studio (CodeMirror, tree, search, diffs, checkpoints, rollback) | verified | Core flows verified by `tests/dev-platform.test.mjs` and `tests/phase2.test.mjs`; browser check running. |
+| Code Studio (CodeMirror, tree, search, diffs, checkpoints, rollback) | verified | Core flows verified by `tests/dev-platform.test.mjs` and `tests/phase2.test.mjs`; local browser checks passed at three viewport widths. |
 | ZIP import/export & archive safety | verified | Deflate/ratio/path/symlink/size checks pass in `tests/phase2.test.mjs`. |
 | QuickJS WASM isolated execution & cancellation | verified | Real QuickJS evaluation, memory/stack/deadline limits, and worker cancellation verified. |
 | Sandboxed HTML/CSS website preview | verified | Scriptless iframe sandbox with deny-by-default CSP and safe DOM bridge. |
@@ -40,11 +40,32 @@ Goal: Consolidate, stabilize, verify, and deploy a clean, secure production webs
 
 | Module | Status | Notes |
 | --- | --- | --- |
-| Modular provider registry | implemented | Kado Managed Free, legacy server runtime, and reserved coding-runtime slot exist in `src/server/providers.ts`. |
-| Authorized coding-specialized provider integration | pending | No unauthorized or paid provider enabled. |
-| Multi-step reasoning & context budget management | pending | Builds on `src/lib/cortex.ts`. |
-| Streaming tool-call protocol & structured outputs | pending | Requires authorized provider support. |
-| Kado workload boundary enforcement | verified | Kado remains limited to interactive Assistant and bounded text planning. |
+| Multilingual routing and continuity | verified | English, Hindi and Hinglish fixtures cover general chat, planning, development, debugging and follow-ups. Auto routing reevaluates the strategy per turn while retaining the saved conversation. |
+| Model orchestration | implemented | Configuration and capability checks, upstream SSE, usage accounting, estimated context and output budgets, cancellation and timeouts. Legacy requests have one retry on selected transient HTTP failures before streaming. No automatic provider fallback. |
+| Kado workload restrictions | verified | Local fixtures check the pinned endpoint, pseudonymous identifier, managed key, disabled search, no tools, bounded planning and rate-limit handling. No live Kado calls. |
+| Project context | verified | Cortex caches symbol and import scans by file identity and content. It reranks focus, follows local import edges and retrieves bounded excerpts. Regex analysis has limited language and alias coverage. Studio code stays local. |
+| Requirements and structured plans | verified | Bounded local plans include questions, risks, candidate files, dependencies, steps, criteria and verification. Strict Zod schema checks run before use. Domain rules cover web, mobile, APIs, services, data, repairs and improvements. |
+| Tool selection | verified | The local registry checks workspace, file, dependency, preview and QuickJS inputs and outputs. Planning is read-only. Runtime execution stays in the existing browser flows. |
+| Account and project memory | partial | Opt-in predefined notes across six categories, relevance ranking, limits and deletion. Workspace session only. No free-text memory, automatic summarization or durable cross-session retrieval. |
+| Response quality | partial | Structured checks, coverage warnings, unsupported action filters and JSON and JS/TS syntax diagnostics. Heuristics can miss false claims or reject legitimate text. No general factual verification. Progress streams while final text waits for validation. |
+| Workspace integration | verified | Existing Hallmark chat activity and Studio Run & debug controls. Browser tests cover preparing a local plan, applying and clearing a note, QuickJS and preview. |
+| Hosted verification | blocked | Phase 1 remains open. Studio migration, Edge Function, OAuth/SMTP setup and hosted smoke tests remain unconfirmed. No local Kado runtime key. OpenNext packaging failed loading the native @ast-grep/napi binding on Termux. |
+| Additional providers and remote tools | pending | [Official-source review and operating limits](PHASE2.md#intelligence-evaluation-on-2026-12-22). No additional provider enabled. MCP, skills, research and remote execution have no callable adapters. |
+| Production integration and Phase 3 | blocked | Isolated on phase2/intelligence-local. Requires Phase 1 completion, hosted verification and explicit approval. No deployment or autonomous development work. |
+
+### Local evaluation — 2026-12-22
+
+The baseline passed 49 tests. The expanded suite passed 68 of 68. TypeScript, ESLint and the Next.js webpack production build passed. Next.js warned about the missing metadataBase setting. Both Chromium suites passed at 390, 768 and 1440 px using fixture Auth and local PGlite. The browser tests use the current product names from the brand module.
+
+The following measurements come from one run of `node tests/benchmark.mjs` on the local device. Cached inspections use the same 100 TypeScript file objects. Times exclude browser rendering, full Studio static analysis and network latency.
+
+| Operation | Samples | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Intent and requirement extraction | 3,000 | 0.0014 ms | 0.0040 ms |
+| Warm project inspection | 100 | 1.9711 ms | 2.4386 ms |
+| Warm inspection plus plan | 100 | 1.9909 ms | 2.2630 ms |
+
+The fixture contained 333,190 bytes of source. Selected excerpts with their metadata occupied 584 bytes for one targeted symbol query. Routing and local planning required zero model requests. Processing and verifying 100 in-memory SSE responses made 100 mock fetch calls and averaged 1.67 ms per response. Live throughput, accuracy and token consumption remain unmeasured.
 
 ---
 

@@ -1,3 +1,5 @@
+import {LocalPlan} from "./local-plan";
+import type {projectMemory} from "@/lib/project-memory";
 import { useState, useEffect } from "react";
 import {
   CheckCircle2,
@@ -44,11 +46,13 @@ function StatusIcon({ state }: { state: string }) {
 
 export function TaskPanel({
   user,
+  memory,
   project,
   file,
   update,
 }: {
   user: string;
+  memory?:ReturnType<typeof projectMemory>;
   project?: DevProject;
   file?: ProjectFile | null;
   update?: (p: DevProject) => boolean;
@@ -156,6 +160,7 @@ export function TaskPanel({
               />
             </div>
 
+            {memory && <LocalPlan key={JSON.stringify([user,project.id])} user={user} project={project} request={request} memory={memory} />}
             <div className="task-btn-row">
               <button
                 type="button"

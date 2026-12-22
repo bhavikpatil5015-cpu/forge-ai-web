@@ -25,3 +25,25 @@ The migration in supabase/migrations/20261222010000_studio.sql is for review onl
 ## Local checks
 
 Use pnpm typecheck, pnpm lint, pnpm test, pnpm build, then node tests/studio-browser.mjs and pnpm test:browser sequentially. The Chromium fixtures use a local Auth stub and PGlite. No production credentials, migrations or remote execution are required for those checks.
+
+## Intelligence evaluation on 2026-12-22
+
+In Studio, open Run & debug, enter a requirement, then choose Prepare local plan. This is read-only. The planner inspects local project metadata, import neighbors and symbols. It may inspect static HTML for a website request. Running a script remains a separate user action. Plan text, findings and project strings are untrusted. Verify proposals before making changes.
+
+Project memory uses only predefined choices in six categories. Notes live in the workspace component, scoped by account and project. Up to 12 choices per project across 20 scopes survive workspace navigation. Forget project notes clears the selected scope. Reloading discards all these notes. No chat, file contents, shell output or arbitrary strings are accepted as notes. Existing chat history and Studio storage have separate retention controls.
+
+Auto chat routing uses the saved conversation for identity checks and can change strategy for each new prompt. History sharing controls whether prior messages inform routing. The server selects up to 16 non-system turns from the last 48 with an 8,000-character total. Attachments share 10,000 characters, taken from their starts. The input estimate uses UTF-8 bytes divided by three and an application policy ceiling of 16,384 estimated tokens including the response. It is approximate and can reject large prompts. Provider usage, when returned, is recorded separately. Browser projects are never automatically sent to a model.
+
+The model receives no callable tools. SSE progress is live. The server buffers model text until verification and emits the final validated answer together. This adds time before the first visible text. Known false execution phrases, invalid JSON, and invalid structured development plans fail closed. Coverage matching and syntax diagnostics are advisory. They cannot establish factual truth or prevent every misleading statement. Generated suggestions remain distinct from local runtime exit results.
+
+Reproduce with pnpm test, pnpm typecheck, pnpm lint, pnpm build, pnpm test:browser, node tests/studio-browser.mjs and node tests/benchmark.mjs. Browser suites use local Auth fixtures and PGlite. The benchmark replaces fetch in its own Node process and never calls an external model.
+
+### Free model review — no configuration changes
+
+| Candidate | Coding and tool support | Usage and hosting | Commercial considerations |
+| --- | --- | --- | --- |
+| [GPT-OSS-20B on Groq](https://console.groq.com/docs/model/openai/gpt-oss-20b) | Groq reports 60.7% SWE-bench Verified and documents tool calls and structured output. No local quality measurement. | [Free plan table](https://console.groq.com/docs/rate-limits) lists 10 requests/min, 100/day, 8,000 tokens/min and 200,000/day. Account limits may differ. Requires server credentials, source transfer review and hard free-tier limits. | [Groq agreement §3](https://console.groq.com/docs/legal/services-agreement) allows customer application integration subject to service and model terms. [OpenAI describes Apache 2.0 weights](https://openai.com/index/introducing-gpt-oss/). Review account terms before commercial use. |
+| [Qwen2.5-Coder-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct) | Code-focused generation and repair candidate. Function call reliability unverified. | Self-hosting requires an inference server and suitable existing hardware. No hosted allowance assumed. Throughput depends on hardware. | Apache 2.0 weights allow commercial use subject to [license obligations](https://www.apache.org/licenses/LICENSE-2.0). |
+| [Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B) | General reasoning and coding candidate with [documented tool calling](https://qwen.readthedocs.io/en/latest/framework/function_call.html). Needs template and parser testing. | Same self-hosting constraints. No recurring API quota for local inference. Compute and maintenance are real costs. | Same Apache 2.0 conditions. |
+
+No candidate has been approved, enabled, downloaded or benchmarked. No suitable always-on free inference host has been verified. Keep Kado on its existing limited workloads.

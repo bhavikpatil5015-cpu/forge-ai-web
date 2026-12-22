@@ -27,6 +27,9 @@ export interface RouteDecision {
 }
 
 const DEVELOPMENT_PATTERNS: RegExp[] = [
+  /\b(?:build|create|develop|fix|design|implement|improve|add)\b.*\b(?:mobile|service|microservice|login|dashboard|auth|flutter|android|ios|postgres|ui)\b/i,
+  /(?:मोबाइल|सर्वर|लॉगिन|पेज|API|ऐप|वेबसाइट|डेटाबेस).{0,50}(?:बनाएं|बनाएँ|बनाना|जोड़|सुधार|बनाओ|ठीक)/iu,
+  /\b(?:app|api|website|database|login|server|bug|code)\b.*\b(?:bana(?:na|o)?|jodo|sudhar|chahiye|fix|karna)\b/i,
   // English engineering / app / debugging / refactoring
   /\b(build|create|develop|implement|code|scaffold|fix|debug|refactor|migrate|deploy|optimize|patch|unit test|integration test|typecheck|lint)\b.*\b(app|website|web\s*app|site|page|landing|component|api|backend|frontend|server|route|endpoint|database|sql|schema|migration|bug|error|crash|build|test|module|repo|project|script|function|hook|css|html|typescript|javascript|python|next\.?js|react)\b/i,
   /\b(code\s*studio|stack\s*trace|traceback|typeerror|syntaxerror|referenceerror|null\s*pointer|undefined\s+is\s+not|hydration\s+error|cors\s+error|build\s+failed|npm\s+run|pnpm\s+(?:build|test|lint|dev)|cloudflare\s+workers|open\s*next|wrangler|supabase\s+rls)\b/i,

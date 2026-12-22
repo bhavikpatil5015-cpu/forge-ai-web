@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { readFileSync, readdirSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-export async function startFixture() {
+export async function startFixture(port = 3456) {
   const db = new PGlite();
   await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
 create schema auth;create schema storage;create table auth.users(id uuid primary key);
@@ -108,14 +108,14 @@ create table storage.objects(bucket_id text,name text);`);
   });
   service.listen(0, "127.0.0.1");
   await once(service, "listening");
-  const baseURL = "http://127.0.0.1:3456";
+  const baseURL = "http://127.0.0.1:" + port;
   const child = spawn(
     process.execPath,
     [
       "node_modules/next/dist/bin/next",
       "start",
       "-p",
-      "3456",
+      String(port),
       "-H",
       "127.0.0.1",
     ],
@@ -127,6 +127,7 @@ create table storage.objects(bucket_id text,name text);`);
         SUPABASE_SECRET_KEY: "test-only",
         SUPABASE_PUBLISHABLE_KEY: "test-public",
         FORGE_ADMIN_IDS: "",
+        KADO_API_KEY: "",
         FORGE_AI_URL: "",
         FORGE_AI_MODEL: "",
         FORGE_AI_TOKEN: "",

@@ -2,6 +2,7 @@
 import dynamic from "next/dynamic";
 import { validTree, unpack } from "@/lib/archive";
 import { inspect } from "@/lib/cortex";
+import type { projectMemory } from "@/lib/project-memory";
 import { TaskPanel } from "./studio-task";
 const Editor = dynamic(() => import("./source-editor"), {
   ssr: false,
@@ -176,7 +177,7 @@ function TreeView({
   );
 }
 
-export function CodeStudio({ userId }: { userId: string }) {
+export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnType<typeof projectMemory> }) {
   const storageKey = `forge:dev-projects:${userId}`;
   const [projects, setProjects] = useState<DevProject[]>(() => {
     if (typeof window === "undefined") return [];
@@ -1016,6 +1017,7 @@ export function CodeStudio({ userId }: { userId: string }) {
                     )}
                   </div>
                   <TaskPanel
+                    memory={memory}
                     user={userId}
                     project={activeProject}
                     file={activeFile}
