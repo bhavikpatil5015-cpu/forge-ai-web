@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { OrionLogo } from "@/components/orion-logo";
+import { OriveloLogo } from "@/components/orivelo-logo";
 import { BRAND } from "@/lib/brand";
 
 function GoogleLogo() {
@@ -103,7 +103,7 @@ function AuthContent() {
         <div className="auth-box hero-enter">
           <div className="auth-brand">
             <Link href="/" className="logo">
-              <OrionLogo size={26} />
+              <OriveloLogo size={26} />
               {BRAND.name}
             </Link>
           </div>

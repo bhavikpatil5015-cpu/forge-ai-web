@@ -13,17 +13,17 @@ import {
   User,
 } from "lucide-react";
 import type { View } from "@/lib/workspace";
-import { OrionLogo } from "@/components/orion-logo";
+import { OriveloLogo } from "@/components/orivelo-logo";
 import { BRAND } from "@/lib/brand";
 
 const primaryItems: [View, string, typeof MessageSquare][] = [
-  ["assistant", "Assistant", MessageSquare],
-  ["agent", "Agent", Bot],
-  ["studio", "Code Studio", Code2],
+  ["assistant", BRAND.products.chat, MessageSquare],
+  ["agent", BRAND.products.agent, Bot],
+  ["studio", BRAND.products.studio, Code2],
   ["operations", "Automations", Clock],
   ["skills", "Skills", Sparkles],
   ["team", "Dev Team", Users],
-  ["lab", "Intelligence Lab", FlaskConical],
+  ["lab", BRAND.products.labs, FlaskConical],
 ];
 
 export function NavRail({
@@ -47,7 +47,7 @@ export function NavRail({
         title={`${BRAND.name} Home`}
         aria-label={`${BRAND.name} Home`}
       >
-        <OrionLogo size={26} />
+        <OriveloLogo size={26} />
       </Link>
 
       <div className="rail-group">

@@ -1,40 +1,40 @@
-/* Hallmark · v2.0.0 · redesign: full · theme: furrow (dealt 1/3, dual-mode) · genre: modern-minimal · modes: light+dark · scope: site+app · built: Forge AI Web */
-/* Hallmark · critique: removed generic dark-orange SaaS glow, eyebrows, tracked-caps labels, card-in-card nesting, and hand-drawn OS dots; rebuilt on warm manila / derived obsidian-charcoal OKLCH tokens, ruled lists, moulded 6px keys, and Red Hat Display / Text / Mono. */
+/* Orivelo AI Web — Premium Monochrome Dual-Mode Theme */
+/* Built with neutral OKLCH light+dark tokens, ruled lists, moulded 6px keys, and Red Hat Display / Text / Mono. */
 /* Hallmark · waive 64: monospace is real material in Code Studio, diffs, terminals, and file paths */
 
 @import "tailwindcss" source("..");
 
 /* ==========================================================================
-   Hallmark OKLCH Dual-Mode Token System
-   Light: warm manila paper, near-black ink, Forge tangerine signal
-   Dark:  derived warm obsidian-charcoal (+3% elevation ladder), bone ink
+   OKLCH Dual-Mode Monochrome Token System
+   Light: crisp off-white paper, deep black ink, monochrome signal
+   Dark:  deep obsidian-charcoal (+3% elevation ladder), crisp white ink
    ========================================================================== */
 
 :root {
   color-scheme: light;
 
-  /* Surfaces (light paper ladder: steps darker) */
-  --color-paper: oklch(96.2% 0.009 82);
-  --color-paper-2: oklch(99.2% 0.004 82);
-  --color-paper-3: oklch(92.4% 0.013 82);
-  --color-rail: oklch(93.6% 0.011 82);
-  --color-sidebar: oklch(94.8% 0.010 82);
+  /* Surfaces (light paper ladder) */
+  --color-paper: oklch(98.4% 0 0);
+  --color-paper-2: oklch(100% 0 0);
+  --color-paper-3: oklch(94.2% 0 0);
+  --color-rail: oklch(95.4% 0 0);
+  --color-sidebar: oklch(96.6% 0 0);
 
   /* Ink & rules */
-  --color-ink: oklch(18% 0.007 62);
-  --color-ink-2: oklch(28% 0.009 62);
-  --color-muted: oklch(42% 0.012 62);
-  --color-rule: oklch(85.5% 0.012 80);
-  --color-rule-strong: oklch(75% 0.014 78);
+  --color-ink: oklch(12% 0 0);
+  --color-ink-2: oklch(24% 0 0);
+  --color-muted: oklch(44% 0 0);
+  --color-rule: oklch(88.5% 0 0);
+  --color-rule-strong: oklch(78% 0 0);
 
-  /* Signal (Forge tangerine — restrained fill, ink contrast >= 4.5:1) */
-  --color-accent: oklch(68% 0.185 40);
-  --color-accent-hover: oklch(63% 0.19 39);
-  --color-accent-ink: oklch(17% 0.008 55);
-  --color-accent-text: oklch(46% 0.165 38);
-  --color-accent-soft: oklch(91.5% 0.045 48);
-  --color-accent-border: oklch(78% 0.095 45);
-  --color-focus: oklch(58% 0.195 39);
+  /* Signal (Premium monochrome — black fill, crisp white ink) */
+  --color-accent: oklch(14% 0 0);
+  --color-accent-hover: oklch(24% 0 0);
+  --color-accent-ink: oklch(99% 0 0);
+  --color-accent-text: oklch(14% 0 0);
+  --color-accent-soft: oklch(93% 0 0);
+  --color-accent-border: oklch(78% 0 0);
+  --color-focus: oklch(14% 0 0);
 
   /* Semantic */
   --color-success: oklch(44% 0.115 150);
@@ -63,8 +63,8 @@
   --soft: var(--color-paper-3);
   --user-bubble: var(--color-paper-3);
   --composer-bg: var(--color-paper-2);
-  --code-bg: oklch(94.6% 0.009 82);
-  --glass: oklch(96.2% 0.009 82 / 0.88);
+  --code-bg: oklch(95.8% 0 0);
+  --glass: oklch(98.4% 0 0 / 0.88);
   --glass-border: var(--color-rule);
   --success: var(--color-success);
   --success-soft: var(--color-success-soft);
@@ -111,28 +111,28 @@
 .dark {
   color-scheme: dark;
 
-  /* Surfaces (derived dark ladder: +3% L per level above paper; never #000) */
-  --color-paper: oklch(14.5% 0.007 65);
-  --color-paper-2: oklch(17.8% 0.008 65);
-  --color-paper-3: oklch(21.5% 0.009 65);
-  --color-rail: oklch(12.8% 0.006 65);
-  --color-sidebar: oklch(15.8% 0.007 65);
+  /* Surfaces (derived dark ladder: neutral monochrome) */
+  --color-paper: oklch(12.5% 0 0);
+  --color-paper-2: oklch(16% 0 0);
+  --color-paper-3: oklch(20% 0 0);
+  --color-rail: oklch(10.5% 0 0);
+  --color-sidebar: oklch(14% 0 0);
 
-  /* Ink & rules (never #fff) */
-  --color-ink: oklch(94% 0.006 78);
-  --color-ink-2: oklch(84% 0.008 76);
-  --color-muted: oklch(70% 0.011 72);
-  --color-rule: oklch(27% 0.009 66);
-  --color-rule-strong: oklch(36% 0.011 66);
+  /* Ink & rules */
+  --color-ink: oklch(96% 0 0);
+  --color-ink-2: oklch(84% 0 0);
+  --color-muted: oklch(68% 0 0);
+  --color-rule: oklch(25% 0 0);
+  --color-rule-strong: oklch(34% 0 0);
 
-  /* Signal (chroma slightly pulled back, luminance raised) */
-  --color-accent: oklch(72% 0.16 44);
-  --color-accent-hover: oklch(76% 0.155 46);
-  --color-accent-ink: oklch(15% 0.012 50);
-  --color-accent-text: oklch(76% 0.145 45);
-  --color-accent-soft: oklch(24% 0.045 42);
-  --color-accent-border: oklch(42% 0.085 43);
-  --color-focus: oklch(74% 0.165 44);
+  /* Signal (Premium monochrome — crisp white fill, black ink) */
+  --color-accent: oklch(96% 0 0);
+  --color-accent-hover: oklch(88% 0 0);
+  --color-accent-ink: oklch(12% 0 0);
+  --color-accent-text: oklch(94% 0 0);
+  --color-accent-soft: oklch(23% 0 0);
+  --color-accent-border: oklch(38% 0 0);
+  --color-focus: oklch(94% 0 0);
 
   /* Semantic */
   --color-success: oklch(74% 0.12 150);
@@ -142,8 +142,8 @@
   --color-danger: oklch(72% 0.145 25);
   --color-danger-soft: oklch(24% 0.045 25);
 
-  --code-bg: oklch(12.8% 0.006 65);
-  --glass: oklch(14.5% 0.007 65 / 0.88);
+  --code-bg: oklch(10.5% 0 0);
+  --glass: oklch(12.5% 0 0 / 0.88);
   --shadow-sm: none;
   --shadow-md: 0 0 0 1px var(--color-rule);
   --shadow-key-top: inset 0 1px 0 oklch(100% 0 0 / 0.06);
@@ -470,15 +470,15 @@ kbd {
   color: var(--color-danger);
 }
 
-/* Orion AI logo — strict monochrome, transparent background, no shadow/glow/gradient */
-.orion-logo {
+/* Orivelo AI logo — strict monochrome, transparent background, no shadow/glow/gradient */
+.orivelo-logo {
   display: inline-block;
   flex: none;
   color: #000000;
   background: transparent;
 }
 
-.dark .orion-logo {
+.dark .orivelo-logo {
   color: #ffffff;
 }
 

@@ -74,7 +74,7 @@ export function Dashboard({ user }: { user: string }) {
         </Link>
         <div>
           <span className="eyebrow">
-            <ShieldCheck size={13} /> Orion Console
+            <ShieldCheck size={13} /> Orivelo Console
           </span>
           <h1>Administration</h1>
           <p className="module-intro">

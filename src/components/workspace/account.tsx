@@ -68,7 +68,7 @@ export function Account({
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {admin && (
           <Button asChild variant="outline" size="sm">
-            <a href="/admin">Orion Console (Admin)</a>
+            <a href="/admin">Orivelo Console (Admin)</a>
           </Button>
         )}
         <Button variant="outline" size="sm" onClick={() => void action("logout")}>
@@ -218,7 +218,7 @@ export function Settings({
       );
       const link = document.createElement("a");
       link.href = url;
-      link.download = "orion-workspace.json";
+      link.download = "orivelo-workspace.json";
       link.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -414,7 +414,7 @@ export function Settings({
             </div>
             <div className="settings-row">
               <div className="settings-row-info">
-                <strong>Orion Cortex</strong>
+                <strong>Orivelo Cortex</strong>
                 <span>Static local project checks work inside Code Studio. Cross-project memory graphs are not enabled yet.</span>
               </div>
               <span className="pill pill-accent">Static only</span>
@@ -798,7 +798,7 @@ export function Settings({
 
         {category === "about" && (
           <div className="card task-panel">
-            <h3>About Orion AI Web</h3>
+            <h3>About Orivelo AI Web</h3>
             <div className="settings-row">
               <div className="settings-row-info">
                 <strong>Version</strong>

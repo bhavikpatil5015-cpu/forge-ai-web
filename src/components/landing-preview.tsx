@@ -70,7 +70,7 @@ export function LandingPreview() {
       <div className="preview-frame" aria-label={`${BRAND.name} interface preview`}>
         <div className="preview-bar">
           <span className="preview-url">
-            orion-ai/{tab === "team" ? "dev-team" : tab === "studio" ? "studio" : tab}
+            orivelo-ai/{tab === "team" ? "dev-team" : tab === "studio" ? "studio" : tab}
           </span>
           <span className="pill">Static preview</span>
         </div>

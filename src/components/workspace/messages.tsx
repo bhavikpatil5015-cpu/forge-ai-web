@@ -10,7 +10,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { copyResponse, type Message } from "@/lib/workspace";
-import { OrionLogo } from "@/components/orion-logo";
+import { OriveloLogo } from "@/components/orivelo-logo";
 import { BRAND } from "@/lib/brand";
 import type { Chat } from "./use-conversations";
 
@@ -115,7 +115,7 @@ const MessageRenderer = memo(function MessageRenderer({
     <div className={`message ${isUser ? "user" : "assistant"}`}>
       {!isUser && (
         <span className="assistant-avatar" aria-hidden="true">
-          <OrionLogo size={20} />
+          <OriveloLogo size={20} />
         </span>
       )}
       <div className={isUser ? "user-bubble" : "assistant-body"}>

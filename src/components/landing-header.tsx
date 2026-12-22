@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { OrionLogo } from "@/components/orion-logo";
+import { OriveloLogo } from "@/components/orivelo-logo";
 import { BRAND } from "@/lib/brand";
 
 export function LandingHeader() {
@@ -13,7 +13,7 @@ export function LandingHeader() {
     <header className="landing-header">
       <div className="container landing-nav">
         <Link href="/" className="logo" onClick={() => setOpen(false)}>
-          <OrionLogo size={26} />
+          <OriveloLogo size={26} />
           {BRAND.name}
         </Link>
 

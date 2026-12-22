@@ -16,7 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { LandingHeader } from "@/components/landing-header";
 import { LandingPreview } from "@/components/landing-preview";
-import { OrionLogo } from "@/components/orion-logo";
+import { OriveloLogo } from "@/components/orivelo-logo";
 import { BRAND } from "@/lib/brand";
 
 const capabilities = [
@@ -66,12 +66,12 @@ const capabilities = [
 
 const faqs = [
   {
-    q: "What works right now in Orion AI?",
-    a: "Edit multi-file projects in Orion Studio (CodeMirror 6), import and export ZIP archives, search code, compare diffs, save and restore checkpoints, run static Cortex checks, preview HTML and CSS in a sandboxed iframe, and execute synchronous JavaScript in a browser-local QuickJS worker.",
+    q: "What works right now in Orivelo AI?",
+    a: "Edit multi-file projects in Orivelo Studio (CodeMirror 6), import and export ZIP archives, search code, compare diffs, save and restore checkpoints, run static Cortex checks, preview HTML and CSS in a sandboxed iframe, and execute synchronous JavaScript in a browser-local QuickJS worker.",
   },
   {
     q: "Is there a remote shell, Node.js, or package installation runtime?",
-    a: "No. Orion AI does not run a remote container, shell, npm/pnpm, or Python server yet. QuickJS runs strictly inside your browser without filesystem, Node APIs, or network access, and the interface states those limits directly.",
+    a: "No. Orivelo AI does not run a remote container, shell, npm/pnpm, or Python server yet. QuickJS runs strictly inside your browser without filesystem, Node APIs, or network access, and the interface states those limits directly.",
   },
   {
     q: "How are AI responses generated and routed?",
@@ -287,7 +287,7 @@ export default function Home() {
       <footer className="footer">
         <div className="container footer-inner">
           <span className="logo" style={{ fontSize: 14 }}>
-            <OrionLogo size={20} />
+            <OriveloLogo size={20} />
             {BRAND.name} {BRAND.year}
           </span>
           <div className="footer-links">

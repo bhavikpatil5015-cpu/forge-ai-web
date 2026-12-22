@@ -1,5 +1,5 @@
 /**
- * Orion Cortex — Deterministic Automatic Intent Router
+ * Orivelo Cortex — Deterministic Automatic Intent Router
  *
  * Classifies user prompts instantaneously with zero extra model calls.
  * Supports English, Hindi (Devanagari), and Hinglish requests.

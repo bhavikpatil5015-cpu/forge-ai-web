@@ -3,7 +3,7 @@ import { ArrowUpRight, Bot, Sparkles } from "lucide-react";
 import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
 import { Composer } from "./composer";
-import { OrionLogo } from "@/components/orion-logo";
+import { OriveloLogo } from "@/components/orivelo-logo";
 import type { Chat } from "./use-conversations";
 
 type Props = {
@@ -100,7 +100,7 @@ function ChatWorkspace({
         {busy && (
           <div className="stream-card">
             <span className="assistant-avatar" aria-hidden="true">
-              <OrionLogo size={20} />
+              <OriveloLogo size={20} />
             </span>
             <div className="assistant-body">
               <div className="thinking-row" role="status">

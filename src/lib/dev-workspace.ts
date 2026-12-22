@@ -1,5 +1,5 @@
 /**
- * Orion Studio — Real Client-Side Project Workspace Engine
+ * Orivelo Studio — Real Client-Side Project Workspace Engine
  *
  * Pure, zero-dependency workspace primitives for isolated local projects:
  * - Safe path normalization & directory tree construction
@@ -228,13 +228,13 @@ export function createProject(
     blank: [
       [
         "README.md",
-        `# ${cleanName}\n\nCreated in Orion Studio (local browser workspace).\n`,
+        `# ${cleanName}\n\nCreated in Orivelo Studio (local browser workspace).\n`,
       ],
     ],
     web: [
       [
         "index.html",
-        `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n  <meta name="viewport" content="width=device-width,initial-scale=1" />\n  <title>${cleanName}</title>\n  <link rel="stylesheet" href="styles.css" />\n</head>\n<body>\n  <main class="app">\n    <h1>${cleanName}</h1>\n    <p>Starter web project created in Orion Studio.</p>\n  </main>\n  <script src="app.js"></script>\n</body>\n</html>\n`,
+        `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n  <meta name="viewport" content="width=device-width,initial-scale=1" />\n  <title>${cleanName}</title>\n  <link rel="stylesheet" href="styles.css" />\n</head>\n<body>\n  <main class="app">\n    <h1>${cleanName}</h1>\n    <p>Starter web project created in Orivelo Studio.</p>\n  </main>\n  <script src="app.js"></script>\n</body>\n</html>\n`,
       ],
       [
         "styles.css",

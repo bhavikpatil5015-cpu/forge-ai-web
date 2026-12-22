@@ -1,6 +1,6 @@
-# Orion AI — Development Roadmap
+# Orivelo AI — Development Roadmap
 
-Single source of truth for Orion AI Web development. Phases are fixed unless a concrete technical blocker requires changing them.
+Single source of truth for Orivelo AI Web development. Phases are fixed unless a concrete technical blocker requires changing them.
 
 Status legend:
 - `verified` — implemented and confirmed by automated checks or live verification.
@@ -21,7 +21,7 @@ Goal: Consolidate, stabilize, verify, and deploy a clean, secure production webs
 | Font loading (`next/font/google`) | implemented | Replaced `<link>` tags in `src/app/layout.tsx` to resolve `@next/next/no-page-custom-font` warning while keeping Red Hat Display / Text / Mono. |
 | Landing page & Auth (email + recovery + Google OAuth route) | implemented | `src/server/auth.ts` and `supabase/functions/forge-private/index.ts` now consistently allow `email` and `google` verified accounts. Live Google provider setup & SMTP remain pending dashboard approval. |
 | Assistant, Agent & streaming SSE | verified | Unit/regression tests pass (`pnpm test`); live Kado smoke test pending runtime secret & deployed Worker check. |
-| Automatic Forge Cortex intent routing | verified | English, Hinglish, and Hindi routing verified by `tests/router.test.mjs`. |
+| Automatic Orivelo Cortex intent routing | verified | English, Hinglish, and Hindi routing verified by `tests/router.test.mjs`. |
 | Code Studio (CodeMirror, tree, search, diffs, checkpoints, rollback) | verified | Core flows verified by `tests/dev-platform.test.mjs` and `tests/phase2.test.mjs`; browser check running. |
 | ZIP import/export & archive safety | verified | Deflate/ratio/path/symlink/size checks pass in `tests/phase2.test.mjs`. |
 | QuickJS WASM isolated execution & cancellation | verified | Real QuickJS evaluation, memory/stack/deadline limits, and worker cancellation verified. |

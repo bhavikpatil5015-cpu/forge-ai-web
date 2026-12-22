@@ -31,7 +31,7 @@ export function runtime() {
   return { url, model, token, kado: false };
 }
 
-// Stable, pseudonymous and scoped to Forge AI Web. Never send raw email,
+// Stable, pseudonymous and scoped to Orivelo AI Web. Never send raw email,
 // name, IP address, or a browser-supplied end-user identifier.
 async function kadoIdentifier(userId: string | undefined) {
   if (!userId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId))

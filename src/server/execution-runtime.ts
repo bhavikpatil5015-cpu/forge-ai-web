@@ -1,5 +1,5 @@
 /**
- * Orion Execution Runtime — Isolation Contract
+ * Orivelo Execution Runtime — Isolation Contract
  *
  * Untrusted user/generated code MUST NEVER execute inside Cloudflare Workers
  * or Supabase. This module defines the strict contract for a future isolated

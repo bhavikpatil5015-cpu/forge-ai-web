@@ -1,4 +1,4 @@
-# Orion AI Web
+# Orivelo AI Web
 
 ![Next.js](https://img.shields.io/badge/Next.js-16.5-black?logo=next.js)
 ![React](https://img.shields.io/badge/React-19.3-149eca?logo=react)
@@ -7,7 +7,7 @@
 ![Cloudflare Workers](https://img.shields.io/badge/OpenNext-Cloudflare%20Workers-f38020?logo=cloudflare)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-Independent Next.js web application for the **Orion AI** platform, backed by Supabase (`forge-ai-web` / `xmcbdyslpsnjkkqphpvx`) and configured for Cloudflare Workers deployment via OpenNext. It provides email/password authentication, PostgreSQL persistence, a private attachment bucket, multi-agent Dev Team workflows, and authenticated Realtime sync.
+Independent Next.js web application for the **Orivelo AI** platform, backed by Supabase (`forge-ai-web` / `xmcbdyslpsnjkkqphpvx`) and configured for Cloudflare Workers deployment via OpenNext. It provides email/password authentication, PostgreSQL persistence, a private attachment bucket, multi-agent Dev Team workflows, and authenticated Realtime sync.
 
 ## Tech Stack
 
@@ -51,7 +51,7 @@ After hosted setup and permission to start the service, use the existing pnpm in
 
 ## Kado Managed Free inference (Phase 4)
 
-Create a Managed Free API key for Orion AI Web at [Kado](https://kado.so/dashboard/keys).
+Create a Managed Free API key for Orivelo AI Web at [Kado](https://kado.so/dashboard/keys).
 Set these **runtime secrets** on the `forge-ai-web` Cloudflare Worker (or in
 the Git-ignored local environment for development):
 

@@ -1,5 +1,5 @@
 /**
- * Orion Cortex — Deterministic Static Project Analyzer
+ * Orivelo Cortex — Deterministic Static Project Analyzer
  *
  * Runs locally with zero model calls and zero network requests:
  * - Stack detection from file extensions & manifests
