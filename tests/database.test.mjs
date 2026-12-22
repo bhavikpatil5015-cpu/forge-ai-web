@@ -41,6 +41,16 @@ insert into storage.objects values('forge-private','${a}/file');`);
     assert.equal(await save(1, true), -1);
     assert.deepEqual(
       (await scalar("select forge_read($1,-1)", a)).state.conversations,
+      state.conversations.map((conversation) => ({ ...conversation, pinned: false })),
+    );
+    state.conversations[0] = {
+      ...state.conversations[0],
+      pinned: true,
+      project: "Regression project",
+    };
+    assert.equal(await save(1, false), 2);
+    assert.deepEqual(
+      (await scalar("select forge_read($1,-1)", a)).state.conversations,
       state.conversations,
     );
     const id = crypto.randomUUID();

@@ -189,6 +189,7 @@ body{overflow-x:hidden;-webkit-font-smoothing:antialiased}button,a,input,textare
 
 .app-top{border-bottom:1px solid var(--line)}
 .message-stream{display:flex;flex-direction:column;gap:20px;padding:8px 0 18px}
+.message-stream>.message{margin:0;min-width:0}
 .message.user{display:flex;justify-content:flex-end}
 .user-bubble{max-width:min(78%,560px);background:var(--ws-user-bubble);color:var(--ink);border-radius:14px;padding:10px 14px;font-size:14px;line-height:1.55;border:0;overflow-wrap:anywhere}
 .message.assistant.borderless{display:flex;justify-content:flex-start}
@@ -209,4 +210,10 @@ body{overflow-x:hidden;-webkit-font-smoothing:antialiased}button,a,input,textare
   .workspace-nav-shell.mobile-open{transform:translateX(0)}
   .sidebar{position:static;box-shadow:none}
   .message-actions{opacity:1}
+}
+
+/* The stream owns inter-message spacing; avoid inherited row margins on phones. */
+@media (max-width:600px){
+  .chat-feed{padding-block:12px 16px}
+  .message-stream{gap:12px;padding-block:4px 10px}
 }
