@@ -49,6 +49,39 @@ Use `http://localhost:3000` consistently in this setup. The origin of a state-ch
 
 After hosted setup and permission to start the service, use the existing pnpm installation and `pnpm dev`. The production commands are `pnpm build` and `pnpm start`.
 
+## Kado Managed Free inference (Phase 4)
+
+Create a Managed Free API key for Forge AI Web at [Kado](https://kado.so/dashboard/keys).
+Set these **runtime secrets** on the `forge-ai-web` Cloudflare Worker (or in
+the Git-ignored local environment for development):
+
+- `KADO_API_KEY`: the Managed Free key, not a BYOK key.
+- `SUPABASE_SECRET_KEY`: secret key from the **web** Supabase project, required
+  by the existing server-side usage reservation and metering code.
+
+Never prefix these keys with `NEXT_PUBLIC_`, print them, or commit them to Git.
+Keep the existing Supabase public configuration and APP_ORIGIN. The endpoint
+and model are fixed to Kado's official chat-completions API and `kado`.
+Do not configure a paid provider or retry using another provider if Kado fails.
+
+Each inference request includes a stable pseudonymous hash of the verified
+Supabase user UUID. Raw account identifiers, emails and client IP addresses
+are not explicitly sent as metadata. Prompts, enabled context, and attached
+document excerpts are processed by the provider; avoid sensitive information.
+Preserve sponsored-offer disclosures. See [Kado API docs](https://kado.so/docs)
+and its [workload guidance](https://kado.so/docs/what-not-to-use-it-for).
+
+Assistant supports streamed conversation; Agent supports one bounded,
+interactive text-only planning/answer turn. Built-in web search stays disabled
+until tool/citation support is implemented. Heavy Dev Team and automation
+execution are disabled when Kado is selected. No external tools or code are
+executed. Existing database quotas and cancellation remain in effect; free
+access is subject to the provider's user and workspace limits.
+
+The local and hosted database migrations are unrelated to these code changes.
+Do not reapply previously hosted migrations. Actual Kado connectivity still
+requires a valid key and an authenticated smoke check.
+
 ## Web project only
 
 - [Supabase configuration](supabase/config.toml) names the web remote and records the intended local Auth settings. The CLI's local project reference is ignored by Git. No login or remote link is performed by loading this file.

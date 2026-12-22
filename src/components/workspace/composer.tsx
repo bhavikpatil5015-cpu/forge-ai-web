@@ -157,6 +157,10 @@ export function Composer({
           TXT, MD, CSV · 64 KiB max
         </span>
       </div>
+      <p className="muted" style={{ fontSize: 11, textAlign: "center", margin: "4px 0 0" }}>
+        When Kado is connected, prompts and selected document excerpts are sent
+        to Kado; responses may include disclosed sponsored offers.
+      </p>
     </div>
   );
 }

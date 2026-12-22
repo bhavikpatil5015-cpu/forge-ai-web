@@ -9,7 +9,12 @@ import { reserve, finish } from "@/server/usage";
 export const POST = route(async (req) => {
   const { id, client } = await identity(req);
   const input = await body(req, job);
-  runtime();
+  const provider = runtime();
+  if (provider.kado && (input.kind === "team" || input.kind === "workflow"))
+    throw new Problem(
+      503,
+      "Kado supports interactive Assistant and Agent requests. Dev Team and automation execution require a separately approved runtime.",
+    );
   if (
     ((input.kind === "team" || input.kind === "workflow") && !input.approved) ||
     (input.kind === "workflow" && !input.steps.length)
@@ -102,6 +107,7 @@ export const POST = route(async (req) => {
                   if (last) send({ delta: chunk });
                 },
                 input.structured && last,
+                id,
               );
               checked(
                 await db.from("usage_records").insert({
@@ -118,6 +124,7 @@ export const POST = route(async (req) => {
                 );
               return answer.text;
             },
+            provider.kado,
           );
           if (input.structured) {
             const parsed = JSON.parse(result);
