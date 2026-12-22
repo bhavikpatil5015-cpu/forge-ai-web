@@ -7,6 +7,8 @@
 ![Cloudflare Workers](https://img.shields.io/badge/OpenNext-Cloudflare%20Workers-f38020?logo=cloudflare)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
+**Live App:** https://forge-ai-web.forgeai08.workers.dev/
+
 Independent Next.js web application for the **Orivelo AI** platform, backed by Supabase (`forge-ai-web` / `xmcbdyslpsnjkkqphpvx`) and configured for Cloudflare Workers deployment via OpenNext. It provides email/password authentication, PostgreSQL persistence, a private attachment bucket, multi-agent Dev Team workflows, and authenticated Realtime sync.
 
 ## Tech Stack
