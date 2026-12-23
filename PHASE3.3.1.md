@@ -51,7 +51,20 @@ Checked **key names only** (no secret values printed or stored):
 - Improvement applied: added `ORIVELO_COMMIT_SHA: ${{ github.sha }}`, `ORIVELO_BRANCH: ${{ github.ref_name }}`, and `ORIVELO_ENV: production` to both build steps in `.github/workflows/ci.yml` so deployed builds always embed the exact commit SHA into `/api/version`.
 - `wrangler.jsonc` keeps `nodejs_compat`, `global_fetch_strictly_public`, `ORIVELO_BROWSER` binding, `ASSETS` binding, `keep_vars: true`, and observability enabled.
 
-## 4. Verification Status
+## 4. Production Activation Execution Log (Post-Approval)
+
+1. **Step 1 — Verify `9addb6c` CI status:**
+   - Run `5132477...` for `9addb6c` **failed** (`41s`) during `pnpm typecheck`: `src/lib/version.ts(1,28): error TS2307: Cannot find module './build-meta.generated.ts'` because `typecheck` ran before `node scripts/build-meta.mjs`.
+   - **Fixed and pushed as `36851b3`**: moved `Generate build metadata & parser assets` before `Typecheck` in `.github/workflows/ci.yml`.
+2. **Step 2 & 3 — Hosted Supabase verification & backup (BLOCKED):**
+   - Stopped safely per policy: `supabase` CLI is not installed in this Termux environment, and no `SUPABASE_ACCESS_TOKEN`, `DATABASE_URL`, or `SUPABASE_SECRET_KEY` is configured in the shell or `.env.local`.
+   - Without authenticated database/project access, hosted schema inspection, migration history check, verified backup, and migration application **cannot** be executed from here.
+3. **Step 6 & 7 — Cloudflare deployment & secrets (BLOCKED):**
+   - Native `workerd` does not support `android arm64 LE` (`Unsupported platform: android arm64 LE`).
+   - `gh secret list` and `gh variable list` both returned **empty** — no `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, or `APP_ORIGIN` exist in GitHub Actions, and `.github/workflows/ci.yml` only performs `wrangler deploy --dry-run`.
+4. **No hosted mutations or fabricated live claims were made.**
+
+## 5. Verification Status
 
 | Check | Status | Actual Result |
 | --- | --- | --- |
@@ -60,7 +73,7 @@ Checked **key names only** (no secret values printed or stored):
 | Local automated tests (`pnpm test` + `phase3.3.test.mjs`) | verified | **106 / 106** passed |
 | Local `pnpm build` (`next build --webpack`) | verified | Passed (`19/19` static pages, `/api/version` dynamic) |
 | Chromium browser suites (`studio-browser.mjs`, `browser.mjs`) | verified | Passed at `390`, `768`, and `1440` px |
-| GitHub Actions Linux CI (`main`) | verified | Latest `Phase 3.2` run passed (`2m9s`) |
-| Hosted Supabase migrations | **blocked (approval)** | Audited & ready; not applied without approval |
-| Production deployment & live `/api/version` SHA check | **blocked (approval)** | Not triggered without explicit approval |
-| Live hosted E2E (Tavily, Browser Run, Kado, Supabase Cloud) | **blocked (env/deploy)** | Requires hosted secrets & approved deployment |
+| GitHub Actions CI for `9addb6c` | **failed → fixed (`36851b3`)** | Missing `build-meta.generated.ts` before `typecheck`; fix pushed to `main` |
+| Hosted Supabase backup & 3 migrations | **blocked (credentials/CLI)** | No Supabase CLI or access token in environment |
+| Production Cloudflare deploy & live `/api/version` | **blocked (credentials)** | No Cloudflare deploy token or GitHub Actions secrets configured |
+| Live hosted E2E verification | **blocked (deploy/secrets)** | Awaits approved live deployment + hosted secrets |
