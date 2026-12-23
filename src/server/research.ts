@@ -132,6 +132,110 @@ const SEARCH_DAILY_MAX_GLOBAL = 40;
 const accountSearchLog = new Map<string, number[]>();
 let globalSearchLog: number[] = [];
 
+export function canonicalizeUrl(raw: string): string | null {
+  const safe = publicLink(raw);
+  if (!safe) return null;
+  try {
+    const u = new URL(safe);
+    u.hostname = u.hostname.toLowerCase();
+    u.hash = "";
+    for (const key of [...u.searchParams.keys()]) {
+      if (/^(utm_|fbclid|gclid|mc_cid|mc_eid|ref$)/i.test(key)) {
+        u.searchParams.delete(key);
+      }
+    }
+    if (u.pathname.length > 1 && u.pathname.endsWith("/")) {
+      u.pathname = u.pathname.replace(/\/+$/, "");
+    }
+    return u.toString();
+  } catch {
+    return safe;
+  }
+}
+
+export function decomposeResearchQuery(query: string): string[] {
+  const clean = query.trim().replace(/\s+/g, " ");
+  const cmp = clean.match(
+    /^(?:compare|comparison(?:\s+of)?)\s+(.+?)\s+(?:and|vs\.?|versus)\s+(.+?)$/i,
+  );
+  if (cmp) {
+    const a = cmp[1].replace(/[?.!]+$/, "").trim();
+    const b = cmp[2].replace(/[?.!]+$/, "").trim();
+    if (a.length >= 2 && b.length >= 2) {
+      return [`${a} documentation`, `${b} documentation`];
+    }
+  }
+  const vs = clean.match(/^(.+?)\s+(?:vs\.?|versus)\s+(.+?)$/i);
+  if (vs) {
+    const a = vs[1].replace(/[?.!]+$/, "").trim();
+    const b = vs[2].replace(/[?.!]+$/, "").trim();
+    if (a.length >= 2 && b.length >= 2) {
+      return [`${a} official docs`, `${b} official docs`];
+    }
+  }
+  return [clean];
+}
+
+export function fingerprintContent(text: string): string {
+  const tokens = text
+    .toLowerCase()
+    .replace(/[^\p{L}\d\s]/gu, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3)
+    .slice(0, 64);
+  if (!tokens.length) return "";
+  return tokens.join("|");
+}
+
+export function scoreSourceAuthority(url: string, text: string): {
+  score: number;
+  official: boolean;
+  outdatedWarning: string | null;
+} {
+  let official = false;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    official =
+      host !== "example.com" &&
+      !host.endsWith(".example.com") &&
+      [...hosts].some((h) => host === h || host.endsWith("." + h));
+  } catch {
+    official = false;
+  }
+  const years = [...text.matchAll(/\b(20\d{2})\b/g)].map((m) => Number(m[1]));
+  const newestYear = years.length ? Math.max(...years) : null;
+  const outdated = newestYear !== null && newestYear <= 2022;
+  return {
+    score: (official ? 5 : 1) + (outdated ? -2 : 0),
+    official,
+    outdatedWarning: outdated
+      ? `Source primarily references ${newestYear}; verify current version docs.`
+      : null,
+  };
+}
+
+export function deduplicateEvidence(items: Evidence[]): Evidence[] {
+  const seenUrls = new Set<string>();
+  const seenPrints = new Set<string>();
+  const ranked = items
+    .map((item) => {
+      const url = canonicalizeUrl(item.url) ?? item.url;
+      const auth = scoreSourceAuthority(url, item.text);
+      return { item: { ...item, url }, auth, print: fingerprintContent(item.text) };
+    })
+    .sort((a, b) => b.auth.score - a.auth.score);
+
+  const output: Evidence[] = [];
+  for (const entry of ranked) {
+    if (seenUrls.has(entry.item.url)) continue;
+    if (entry.print && seenPrints.has(entry.print)) continue;
+    seenUrls.add(entry.item.url);
+    if (entry.print) seenPrints.add(entry.print);
+    output.push(entry.item);
+  }
+  return output;
+}
+
 export function clearSearchCache() {
   searchCache.clear();
   accountSearchLog.clear();
@@ -281,19 +385,19 @@ export async function search(
         });
         throw new Problem(502, "Invalid response format from Tavily web search.");
       }
-      const sources = new Map<string, Evidence>();
+      const rawSources: Evidence[] = [];
       for (const r of data.results) {
-        const url = publicLink(r.url);
+        const url = canonicalizeUrl(r.url);
         const content = r.content?.trim();
-        if (url && content && !sources.has(url))
-          sources.set(url, {
+        if (url && content)
+          rawSources.push({
             url,
             text: content.slice(0, 2000),
             title: r.title?.trim().slice(0, 140) || undefined,
           });
       }
-      if (sources.size) {
-        const results = [...sources.values()];
+      const deduped = deduplicateEvidence(rawSources);
+      if (deduped.length) {
         for (const [k, v] of searchCache) {
           if (v.until <= now) searchCache.delete(k);
         }
@@ -302,9 +406,9 @@ export async function search(
         }
         searchCache.set(cacheKey, {
           until: now + SEARCH_CACHE_TTL_MS,
-          results,
+          results: deduped,
         });
-        return results;
+        return deduped;
       }
       break;
     } finally {

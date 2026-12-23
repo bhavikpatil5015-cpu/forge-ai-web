@@ -1,7 +1,90 @@
 import { decode, storageKey } from "./storage.ts";
 import { initialState, type OriveloState } from "./workspace.ts";
 
-export type SyncState = "loading" | "synced" | "error" | "saving";
+export type SyncState = "loading" | "synced" | "error" | "saving" | "offline";
+
+export function mergeWorkspaceStates(
+  remote: OriveloState,
+  local: OriveloState,
+): OriveloState {
+  const convMap = new Map(remote.conversations.map((c) => [c.id, c]));
+  for (const lc of local.conversations) {
+    const rc = convMap.get(lc.id);
+    if (!rc) {
+      convMap.set(lc.id, lc);
+      continue;
+    }
+    const msgIds = new Set(rc.messages.map((m) => m.id));
+    const mergedMessages = [
+      ...rc.messages,
+      ...lc.messages.filter((m) => !msgIds.has(m.id)),
+    ].sort((a, b) => a.createdAt - b.createdAt);
+    const localNewer = lc.updatedAt >= rc.updatedAt;
+    convMap.set(lc.id, {
+      ...(localNewer ? lc : rc),
+      messages: mergedMessages,
+      updatedAt: Math.max(rc.updatedAt, lc.updatedAt),
+    });
+  }
+  const taskMap = new Map(remote.tasks.map((t) => [t.id, t]));
+  for (const lt of local.tasks) {
+    if (!taskMap.has(lt.id)) taskMap.set(lt.id, lt);
+  }
+  return {
+    ...remote,
+    conversations: [...convMap.values()].sort((a, b) => b.updatedAt - a.updatedAt),
+    tasks: [...taskMap.values()],
+  };
+}
+
+function offlineKey(user: string) {
+  return `forge:offline:${user}`;
+}
+
+function saveOfflineSnapshot(user: string, state: OriveloState, baseRevision: number) {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(
+      offlineKey(user),
+      JSON.stringify({ state, baseRevision, savedAt: Date.now() }),
+    );
+  } catch {
+    /* Ignore quota / private browsing errors */
+  }
+}
+
+function readOfflineSnapshot(
+  user: string,
+): { state: OriveloState; baseRevision: number; savedAt: number } | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(offlineKey(user));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      state?: unknown;
+      baseRevision?: unknown;
+      savedAt?: unknown;
+    };
+    if (!parsed.state || typeof parsed.state !== "object") return null;
+    return {
+      state: parsed.state as OriveloState,
+      baseRevision:
+        typeof parsed.baseRevision === "number" ? parsed.baseRevision : -1,
+      savedAt: typeof parsed.savedAt === "number" ? parsed.savedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearOfflineSnapshot(user: string) {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem(offlineKey(user));
+  } catch {
+    /* Ignore */
+  }
+}
 
 export type ApiOptions = {
   redirectOnAuthError?: boolean;
@@ -86,6 +169,10 @@ export class CloudStore {
   private reading?: Promise<void>;
   private invalidated = false;
   private importing = false;
+  private retryCount = 0;
+  private retryTimer?: ReturnType<typeof setTimeout>;
+  private onlineHandler?: () => void;
+  private offlineReconciled = false;
   private remote: Remote = {
     state: initialState,
     revision: -1,
@@ -110,7 +197,45 @@ export class CloudStore {
   };
   constructor(user: string) {
     this.user = user;
+    if (typeof window !== "undefined") {
+      this.onlineHandler = () => {
+        this.retryCount = 0;
+        this.clearRetry();
+        if (this.edits.length || this.localEdits.length) void this.flush();
+        else void this.refresh();
+      };
+      window.addEventListener("online", this.onlineHandler);
+    }
   }
+  dispose = () => {
+    this.clearRetry();
+    if (typeof window !== "undefined" && this.onlineHandler) {
+      window.removeEventListener("online", this.onlineHandler);
+      this.onlineHandler = undefined;
+    }
+  };
+  private clearRetry() {
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+    }
+  }
+  private scheduleRetry() {
+    if (this.retryTimer || this.retryCount >= 6) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const delay = Math.min(30_000, 1000 * Math.pow(2, this.retryCount));
+    this.retryCount++;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      if (this.edits.length) void this.flush();
+      else void this.refresh();
+    }, delay);
+  }
+  persistOffline = () => {
+    if (this.edits.length || this.localEdits.length) {
+      saveOfflineSnapshot(this.user, this.snapshot.state, this.remote.revision);
+    }
+  };
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
     return () => {
@@ -167,6 +292,23 @@ export class CloudStore {
         !this.edits.length
       ) {
         this.remote = next;
+        this.retryCount = 0;
+        this.clearRetry();
+        // Reconcile any durably saved offline edits from an earlier session once.
+        if (!this.offlineReconciled) {
+          this.offlineReconciled = true;
+          const offline = readOfflineSnapshot(this.user);
+          if (offline && offline.state.conversations.length) {
+            const merged = mergeWorkspaceStates(next.state, offline.state);
+            const changed =
+              JSON.stringify(merged) !== JSON.stringify(next.state);
+            if (changed) {
+              this.edits.push(() => merged);
+            } else {
+              clearOfflineSnapshot(this.user);
+            }
+          }
+        }
         // Rebase temporary startup edits onto the authenticated cloud snapshot.
         // Do not replace the remote history with the initial placeholder state.
         this.edits.push(...this.localEdits);
@@ -180,29 +322,39 @@ export class CloudStore {
         }
       } else if (next.revision === this.remote.revision && !this.edits.length) {
         this.loaded = true;
+        this.retryCount = 0;
+        this.clearRetry();
         this.publish("", "synced", "");
       }
     } catch (error) {
+      const offline =
+        typeof navigator !== "undefined" && navigator.onLine === false;
       const detail =
         error instanceof Error && error.message
           ? error.message
           : "Cloud sync unavailable.";
       this.publish(
-        "Cloud sync unavailable",
-        "error",
+        offline ? "Offline — changes saved locally" : "Cloud sync unavailable",
+        offline ? "offline" : "error",
         detail,
       );
+      this.scheduleRetry();
     }
   }
   update = (edit: Edit) => {
     if (!this.loaded) {
-      // Keep the workspace responsive in memory while cloud sync is unavailable.
+      // Keep the workspace responsive and durably persist edits locally until cloud sync reconnects.
       this.localEdits.push(edit);
+      const offline =
+        typeof navigator !== "undefined" && navigator.onLine === false;
       this.publish(
-        "Cloud sync unavailable",
-        "error",
-        this.snapshot.syncError || "Changes are queued in this tab until cloud sync reconnects. Keep this tab open.",
+        offline ? "Offline — changes saved locally" : "Cloud sync unavailable",
+        offline ? "offline" : "error",
+        this.snapshot.syncError ||
+          "Changes are saved locally in this browser and will sync automatically when reconnected.",
       );
+      saveOfflineSnapshot(this.user, this.snapshot.state, this.remote.revision);
+      this.scheduleRetry();
       return Promise.resolve();
     }
     this.edits.push(edit);
@@ -284,6 +436,11 @@ export class CloudStore {
           };
           this.importing = false;
           this.edits.splice(0, batch.length);
+          if (!this.edits.length) {
+            clearOfflineSnapshot(this.user);
+            this.retryCount = 0;
+            this.clearRetry();
+          }
           this.publish(
             skipped
               ? "A newer change was kept. Review the item before retrying."
@@ -303,11 +460,19 @@ export class CloudStore {
         }
       }
     } catch (error) {
+      saveOfflineSnapshot(this.user, this.snapshot.state, this.remote.revision);
+      const offline =
+        typeof navigator !== "undefined" && navigator.onLine === false;
       const detail =
         error instanceof Error && error.message
           ? error.message
-          : "Unsaved changes. Keep this tab open and retry.";
-      this.publish("Unsaved changes", "error", detail);
+          : "Unsaved changes saved locally. Retrying automatically.";
+      this.publish(
+        offline ? "Offline — changes saved locally" : "Unsaved changes",
+        offline ? "offline" : "error",
+        detail,
+      );
+      this.scheduleRetry();
     }
   }
 }

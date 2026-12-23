@@ -3181,12 +3181,13 @@ details[open] .chev-closed { display: none; }
   .preview-side { display: none; }
   .composer-hint { display: none; }
   .task-input-grid { grid-template-columns: 1fr; }
-  .studio-shell { overflow: auto; }
-  .studio-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(360px, 1fr); min-height: 460px; }
-  .studio-explorer { border-right: 0; border-bottom: 1px solid var(--color-rule); max-height: 175px; overflow: auto; }
-  .studio-topbar { padding: 6px 10px; gap: 6px; }
+  .studio-shell { overflow-y: auto; overflow-x: hidden; max-height: 100dvh; overscroll-behavior: contain; }
+  .studio-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(320px, 1fr); min-height: 440px; }
+  .studio-explorer { border-right: 0; border-bottom: 1px solid var(--color-rule); max-height: 190px; overflow: auto; -webkit-overflow-scrolling: touch; }
+  .studio-tree-item { min-height: 36px; }
+  .studio-topbar { padding: 6px 10px; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .studio-editor-bar { flex-wrap: wrap; overflow-wrap: anywhere; }
-  .preview-canvas { padding: 4px; }
+  .preview-canvas { padding: 4px; overflow-x: hidden; }
 }
 
 @media (max-width: 520px) {

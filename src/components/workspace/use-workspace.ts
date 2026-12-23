@@ -84,11 +84,24 @@ export function useWorkspace(userId: string) {
         sync();
       }
     }
+    function handleVisibility() {
+      if (document.hidden) {
+        store.persistOffline();
+      } else {
+        void store.refresh();
+      }
+    }
+    function handlePageHide() {
+      store.persistOffline();
+    }
     window.addEventListener("pageshow", restore);
     window.addEventListener("focus", sync);
+    window.addEventListener("pagehide", handlePageHide);
+    document.addEventListener("visibilitychange", handleVisibility);
 
     function protect(e: BeforeUnloadEvent) {
       if (store.read().saving) {
+        store.persistOffline();
         e.preventDefault();
         e.returnValue = true;
       }
@@ -100,8 +113,10 @@ export function useWorkspace(userId: string) {
       window.removeEventListener("pageshow", restore);
       stopWatching();
       window.removeEventListener("focus", sync);
-
+      window.removeEventListener("pagehide", handlePageHide);
+      document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("beforeunload", protect);
+      store.dispose();
     };
   }, [store, prefix, selectionKey, userId]);
   const current = state.conversations.find((c) => c.id === currentId);
@@ -121,10 +136,20 @@ export function useWorkspace(userId: string) {
       return () => clearTimeout(timer);
     }
     try {
-      localStorage.setItem(
-        selectionKey,
-        JSON.stringify({ view: activeView, chat: activeId }),
-      );
+      const prev = readStoredSelection(selectionKey);
+      const nextPayload = {
+        view: activeView,
+        chat: activeId,
+        assistantChat:
+          activeView === "assistant"
+            ? activeId
+            : (prev as { assistantChat?: string }).assistantChat ?? "",
+        agentChat:
+          activeView === "agent"
+            ? activeId
+            : (prev as { agentChat?: string }).agentChat ?? "",
+      };
+      localStorage.setItem(selectionKey, JSON.stringify(nextPayload));
     } catch {
       /* Ignore storage quota or private browsing errors for convenience state. */
     }

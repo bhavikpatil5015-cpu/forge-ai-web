@@ -14,9 +14,9 @@
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
-    "predev": "node scripts/parsers.mjs",
-    "prebuild": "node scripts/parsers.mjs",
-    "pretest": "node scripts/parsers.mjs",
+    "predev": "node scripts/parsers.mjs && node scripts/build-meta.mjs",
+    "prebuild": "node scripts/parsers.mjs && node scripts/build-meta.mjs",
+    "pretest": "node scripts/parsers.mjs && node scripts/build-meta.mjs",
     "benchmark:engine": "node scripts/parsers.mjs && node tests/engine-benchmark.mjs"
   },
   "dependencies": {

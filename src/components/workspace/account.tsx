@@ -155,11 +155,34 @@ export function Settings({
   clear?: () => void;
   isAdmin?: boolean;
   email?: string;
-  syncState?: "loading" | "saving" | "synced" | "error";
+  syncState?: "loading" | "saving" | "synced" | "error" | "offline";
   syncError?: string;
   onRetrySync?: () => void;
 }) {
   const [category, setCategory] = useState<Category>("general");
+  const [deployInfo, setDeployInfo] = useState<{
+    version: string;
+    shortCommit: string;
+    branch: string;
+    environment: string;
+    builtAt: string;
+    dirty?: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (category !== "about" || deployInfo) return;
+    let active = true;
+    fetch("/api/version", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.version) setDeployInfo(data);
+      })
+      .catch(() => {
+        /* Leave unavailable state honest */
+      });
+    return () => {
+      active = false;
+    };
+  }, [category, deployInfo]);
   const [page, setPage] = useState(0);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [fileQuery, setFileQuery] = useState("");
@@ -878,7 +901,16 @@ export function Settings({
             <div className="settings-row">
               <div className="settings-row-info">
                 <strong>Version</strong>
-                <span>Web Workspace v0.1.0 (Next.js · Cloudflare Workers)</span>
+                <span>
+                  {deployInfo
+                    ? `v${deployInfo.version} · ${deployInfo.shortCommit}${deployInfo.dirty ? " (local edits)" : ""} · ${deployInfo.environment} · ${deployInfo.branch}`
+                    : "Checking live build metadata…"}
+                </span>
+                {deployInfo?.builtAt && (
+                  <span style={{ fontSize: 11, color: "var(--muted)" }}>
+                    Built {deployInfo.builtAt}
+                  </span>
+                )}
               </div>
             </div>
             <div className="settings-row">

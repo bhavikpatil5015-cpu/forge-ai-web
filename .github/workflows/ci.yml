@@ -52,6 +52,9 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://xmcbdyslpsnjkkqphpvx.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
           APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://orivelo-ai-web.example.com' }}
+          ORIVELO_COMMIT_SHA: ${{ github.sha }}
+          ORIVELO_BRANCH: ${{ github.ref_name }}
+          ORIVELO_ENV: production
 
       - name: OpenNext Cloudflare build (Linux)
         run: pnpm exec opennextjs-cloudflare build
@@ -59,6 +62,9 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://xmcbdyslpsnjkkqphpvx.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
           APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://orivelo-ai-web.example.com' }}
+          ORIVELO_COMMIT_SHA: ${{ github.sha }}
+          ORIVELO_BRANCH: ${{ github.ref_name }}
+          ORIVELO_ENV: production
 
       - name: Inspect OpenNext bundle & WASM assets
         run: |

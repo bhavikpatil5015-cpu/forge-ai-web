@@ -38,10 +38,22 @@ export interface ErrorDiagnosis {
   autoRepairable: boolean;
 }
 
+export interface RepairPlan {
+  diagnosis: ErrorDiagnosis;
+  targetFiles: string[];
+  relatedDependencies: string[];
+  risk: "low" | "medium" | "high";
+  requiresApproval: boolean;
+  steps: string[];
+  rollbackCheckpointRequired: boolean;
+}
+
 export interface SelfHealState {
   attempt: number;
   maxAttempts: number;
   seenFingerprints: string[];
+  preservedFiles: string[];
+  rolledBackCheckpoints: string[];
   verificationMode: VerificationMode;
   recovered: boolean;
   repeatedFailure: boolean;
@@ -49,8 +61,12 @@ export interface SelfHealState {
     | "detect"
     | "reproduce"
     | "analyze"
+    | "diagnose"
+    | "plan"
     | "repair"
+    | "patch"
     | "retest"
+    | "validate"
     | "review"
     | "recover"
   )[];
@@ -152,10 +168,74 @@ export function createSelfHealState(
     attempt: 0,
     maxAttempts,
     seenFingerprints: [],
+    preservedFiles: [],
+    rolledBackCheckpoints: [],
     verificationMode: runtimeAvailable ? "runtime_verified" : "static_analysis",
     recovered: false,
     repeatedFailure: false,
     pipeline: ["detect"],
+  };
+}
+
+/**
+ * Generate a minimal, dependency-aware repair plan using CodeGraph context.
+ * Destructive or security-related repairs always require explicit approval.
+ */
+export function planRepair(
+  diagnosis: ErrorDiagnosis,
+  targetFile: string,
+  relatedDependencies: string[] = [],
+): RepairPlan {
+  const highRisk =
+    diagnosis.category === "security" ||
+    /(^|\/)(\.env|wrangler\.jsonc|package-lock|pnpm-lock|schema)/i.test(targetFile);
+  const mediumRisk =
+    diagnosis.category === "type" ||
+    diagnosis.category === "reference" ||
+    relatedDependencies.length > 2;
+  const targetFiles = [
+    ...new Set([
+      ...(targetFile ? [targetFile] : []),
+      ...diagnosis.frames.map((f) => f.path).slice(0, 3),
+    ]),
+  ];
+  return {
+    diagnosis,
+    targetFiles,
+    relatedDependencies: relatedDependencies.slice(0, 8),
+    risk: highRisk ? "high" : mediumRisk ? "medium" : "low",
+    requiresApproval: highRisk,
+    steps: [
+      "Create safety checkpoint before editing",
+      diagnosis.suggestedAction,
+      relatedDependencies.length
+        ? `Verify impacted dependents: ${relatedDependencies.slice(0, 4).join(", ")}`
+        : "Re-run targeted validation on modified file",
+      "Roll back to checkpoint if repair introduces regressions",
+    ],
+    rollbackCheckpointRequired: true,
+  };
+}
+
+export function recordPreservedSuccess(
+  state: SelfHealState,
+  path: string,
+): SelfHealState {
+  if (state.preservedFiles.includes(path)) return state;
+  return {
+    ...state,
+    preservedFiles: [...state.preservedFiles, path],
+  };
+}
+
+export function recordRollback(
+  state: SelfHealState,
+  checkpointId: string,
+): SelfHealState {
+  return {
+    ...state,
+    rolledBackCheckpoints: [...state.rolledBackCheckpoints, checkpointId],
+    pipeline: [...state.pipeline, "recover"],
   };
 }
 

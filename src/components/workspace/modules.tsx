@@ -53,7 +53,7 @@ export function Modules({
   imported: boolean;
   email?: string;
   avatarUrl?: string | null;
-  syncState?: "loading" | "saving" | "synced" | "error";
+  syncState?: "loading" | "saving" | "synced" | "error" | "offline";
   syncError?: string;
   onRetrySync?: () => void;
 }) {

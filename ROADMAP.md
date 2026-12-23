@@ -146,6 +146,33 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
+## Phase 3.3 — Reliability, Research 2.0, Session Recovery, Mobile UX & Deployment Tracking
+
+**Status — implemented (local verification complete; hosted migrations and production deployment remain gated).** See [PHASE3.3.md](PHASE3.3.md) for root causes, changes, and verification matrix.
+
+| Module | Status | Notes |
+| --- | --- | --- |
+| Offline-first Supabase sync (`src/lib/cloud.ts`) | verified (local) | Durable `forge:offline:<user>` snapshots, `mergeWorkspaceStates()` deduplication, `online` reconnection, and exponential backoff retries (`1s–30s`). |
+| Research Engine 2.0 (`src/server/research.ts`) | verified (local) | URL canonicalization, query decomposition, content fingerprinting, semantic citation deduplication, official-doc authority ranking, and outdated-year warnings. |
+| Session restoration (`src/components/workspace/use-workspace.ts`) | verified (local) | `visibilitychange` / `pagehide` background suspension safety, independent `assistantChat` / `agentChat` persistence, clean `store.dispose()`. |
+| Self-Healing Engine 2.0 (`src/lib/engine/self-heal.ts`) | verified (local) | Dependency-aware `planRepair()`, high-risk approval gating, rollback checkpoint tracking, and preserved-success tracking. |
+| Deployment version tracking (`/api/version`) | verified (local) | Build-time real Git SHA/branch/env/timestamp metadata (`scripts/build-meta.mjs`), `no-store` caching, mismatch detection, live display in Settings → About. |
+| Conversation budget summarizer (`src/lib/engine/conversation-budget.ts`) | verified (local) | Compacts older turns while preserving technical decisions; explicit `provider` vs `estimated` token labeling. |
+| Code Studio mobile UX (`src/app/globals.css`) | implemented | `100dvh`, `overflow-x: hidden`, `overscroll-behavior: contain`, touch scrolling momentum, `36px` tree touch targets. |
+
+---
+
+## Phase 3.3.1 — Production Activation & Verification
+
+**Status — audit complete; hosted migrations and production deploy awaiting explicit approval.** See [PHASE3.3.1.md](PHASE3.3.1.md) for migration audit, rollback SQL, CI status, and approval gates.
+
+- Audited `20261222010000_studio.sql`, `20261223000000_engine.sql`, and `20261223010000_engine_v2.sql` (purely additive, RLS enforced, `service_role`-only consumer RPCs, rollback SQL documented).
+- Verified latest GitHub Actions Linux CI runs on `main` (`5/5` green, `Phase 3.2` passed in `2m9s` including OpenNext & Wrangler dry-run).
+- Added `ORIVELO_COMMIT_SHA`, `ORIVELO_BRANCH`, and `ORIVELO_ENV` to `.github/workflows/ci.yml` so deployed builds report the exact commit SHA on `/api/version`.
+- No hosted database changes or production deployments were performed.
+
+---
+
 ## Phase 4 — Secure Execution Infrastructure
 
 | Module | Status | Notes |
