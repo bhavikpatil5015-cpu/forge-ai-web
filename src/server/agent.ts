@@ -18,6 +18,7 @@ export const job = z.object({
   approved: z.boolean().default(false),
   automatic: z.boolean().optional(),
   structured: z.boolean().default(false),
+  model: z.string().trim().min(3).max(120).optional(),
 });
 export type Job = z.infer<typeof job>;
 export type AgentTaskStatus =

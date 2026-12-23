@@ -1,37 +1,98 @@
 import { Problem } from "./security.ts";
+import {
+  DEFAULT_OPENROUTER_MODEL,
+  isFreeModelId,
+  validateModelSelection,
+} from "../lib/models.ts";
+
 const KADO_ENDPOINT = "https://api.kado.so/v1/chat/completions";
+const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
+
+export function isOpenRouterFreeOnly(): boolean {
+  return process.env.ORIVELO_OPENROUTER_FREE_ONLY !== "0";
+}
+
+function managedOpenRouter(token: string) {
+  const clean = token.trim();
+  if (!clean.startsWith("sk-or-") && clean.length < 16) {
+    throw new Problem(503, "A valid OpenRouter API key is required.");
+  }
+  const freeOnly = isOpenRouterFreeOnly();
+  const configuredModel = process.env.OPENROUTER_MODEL?.trim();
+  const model = configuredModel || DEFAULT_OPENROUTER_MODEL;
+  if (freeOnly && !isFreeModelId(model)) {
+    throw new Problem(
+      503,
+      "OpenRouter free-only mode requires a :free model identifier.",
+    );
+  }
+  return {
+    url: OPENROUTER_ENDPOINT,
+    model,
+    token: clean,
+    kado: false,
+    openrouter: true,
+    freeOnly,
+  };
+}
+
 function managedKado(token: string) {
   if (!token.startsWith("kado_live_") || token.startsWith("kado_live_byok_"))
     throw new Problem(503, "A Kado Managed Free key is required.");
-  return { url: KADO_ENDPOINT, model: "kado", token, kado: true };
+  return {
+    url: KADO_ENDPOINT,
+    model: "kado",
+    token,
+    kado: true,
+    openrouter: false,
+    freeOnly: true,
+  };
 }
 
 export function runtime() {
-  // A single configured server-side runtime; no browser keys or automatic fallback.
+  // Priority 1: OpenRouter (Phase 4 primary inference provider, free-only by default).
+  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (openRouterKey) return managedOpenRouter(openRouterKey);
+
+  // Priority 2: Kado Managed Free (preserved for backward compatibility).
   const kadoKey = process.env.KADO_API_KEY?.trim();
   if (kadoKey) return managedKado(kadoKey);
 
-  // Preserve explicit legacy runtime configuration (including local fixtures).
-  // Never send a Kado key to an alternate endpoint.
-  // Supports ORIVELO_AI_* with backward-compatible FORGE_AI_* aliases.
+  // Priority 3: Explicit legacy runtime configuration (including local fixtures).
+  // Never send a Kado or OpenRouter key to an alternate endpoint.
   const url = process.env.ORIVELO_AI_URL ?? process.env.FORGE_AI_URL;
   const model = process.env.ORIVELO_AI_MODEL ?? process.env.FORGE_AI_MODEL;
   const token = process.env.ORIVELO_AI_TOKEN ?? process.env.FORGE_AI_TOKEN;
+  if (url === OPENROUTER_ENDPOINT && token) return managedOpenRouter(token);
   if (url === KADO_ENDPOINT && token) return managedKado(token.trim());
   if (token?.trim().startsWith("kado_live_"))
     throw new Problem(
       503,
       "Kado credentials require the official Kado endpoint.",
     );
+  if (token?.trim().startsWith("sk-or-"))
+    throw new Problem(
+      503,
+      "OpenRouter credentials require the official OpenRouter endpoint.",
+    );
   if (!url || !model || !token || !url.startsWith("https://"))
     throw new Problem(
       503,
       "No authorized AI runtime is configured. Your work can still be saved.",
     );
-  return { url, model, token, kado: false };
+  return { url, model, token, kado: false, openrouter: false, freeOnly: false };
 }
 
-export type ProviderId = "kado" | "legacy" | "coding-runtime";
+export function resolveModel(requestedModel?: string | null): string {
+  const active = runtime();
+  if (!active.openrouter) return active.model;
+  if (!requestedModel || !requestedModel.trim()) return active.model;
+  const check = validateModelSelection(requestedModel, active.freeOnly);
+  if (!check.ok) throw new Problem(403, check.error);
+  return check.model;
+}
+
+export type ProviderId = "openrouter" | "kado" | "legacy" | "coding-runtime";
 
 export interface ProviderDescriptor {
   contextLimit?: number;
@@ -52,17 +113,30 @@ export interface ProviderDescriptor {
  * through Kado or silently falls back to unapproved providers.
  */
 export function providerCapabilities(): ProviderDescriptor[] {
+  let activeOpenRouter = false;
   let activeKado = false;
   let activeLegacy = false;
   try {
     const active = runtime();
+    activeOpenRouter = active.openrouter;
     activeKado = active.kado;
-    activeLegacy = !active.kado;
+    activeLegacy = !active.kado && !active.openrouter;
   } catch {
     // No runtime configured; report honestly.
   }
 
   return [
+    {
+      id: "openrouter",
+      label: "OpenRouter (Free-Only Default)",
+      contextLimit: 32768,
+      configured: activeOpenRouter,
+      supportsStreaming: true,
+      supportsAutonomousCoding: false,
+      supportsToolExecution: false,
+      requiresSafetyIdentifier: false,
+      note: "Primary Phase 4 inference provider. Enforces curated :free models by default unless ORIVELO_OPENROUTER_FREE_ONLY=0.",
+    },
     {
       id: "kado",
       label: "Kado Managed Free",

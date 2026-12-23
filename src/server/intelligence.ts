@@ -1,7 +1,7 @@
 import { events } from "../lib/sse.ts";
 import { Problem } from "./security.ts";
 export type Turn = { role: "user" | "assistant" | "system"; content: string };
-import { runtime, providerCapabilities } from "./providers.ts";
+import { runtime, providerCapabilities, resolveModel } from "./providers.ts";
 export { runtime };
 // Stable, pseudonymous and scoped to Orivelo AI Web. Never send raw email,
 // name, IP address, or a browser-supplied end-user identifier.
@@ -61,6 +61,7 @@ export function sanitizeErrorMessage(err: unknown): string {
   return raw
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
     .replace(/kado_live_[A-Za-z0-9._-]+/gi, "[REDACTED_KEY]")
+    .replace(/sk-or-[A-Za-z0-9._-]+/gi, "[REDACTED_KEY]")
     .replace(/sb_(?:secret|publishable)_[A-Za-z0-9._-]+/gi, "[REDACTED_KEY]")
     .slice(0, 160);
 }
@@ -71,9 +72,11 @@ export async function complete(
   delta: (text: string) => void,
   structured = false,
   userId?: string,
+  requestedModel?: string,
 ) {
-  const { url, model, token, kado } = runtime();
-  const provider = kado ? "kado" : "legacy";
+  const { url, token, kado, openrouter } = runtime();
+  const model = resolveModel(requestedModel);
+  const provider = openrouter ? "openrouter" : kado ? "kado" : "legacy";
   signal = AbortSignal.any([signal, AbortSignal.timeout(60000)]);
   signal.throwIfAborted();
   const selected = providerCapabilities().find(
@@ -116,6 +119,12 @@ export async function complete(
           Authorization: "Bearer " + token,
           "Content-Type": "application/json",
           Accept: "text/event-stream",
+          ...(openrouter
+            ? {
+                "HTTP-Referer": process.env.APP_ORIGIN?.trim() || "https://orivelo.ai",
+                "X-Title": "Orivelo AI",
+              }
+            : {}),
           // Tool-enabled research is a separate upgrade. Keep built-in search off
           // while the workspace advertises text-only execution.
           ...(kado ? { "x-kado-web-search": "off" } : {}),

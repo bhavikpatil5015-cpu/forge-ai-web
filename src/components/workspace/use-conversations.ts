@@ -1,4 +1,5 @@
 import { syntaxWarning } from "@/lib/syntax";
+import { DEFAULT_OPENROUTER_MODEL } from "@/lib/models";
 import { makeId } from "@/lib/workspace";
 import { routeIntent } from "@/lib/router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -27,6 +28,26 @@ export function useConversations(
   const [streams, setStreams] = useState<Record<string, Progress>>({});
   const [structured, setStructured] = useState(false);
   const [autoMode, setAutoMode] = useState(true);
+  const modelKey = `forge:${userId}:model`;
+  const [selectedModel, setSelectedModelState] = useState<string>(() => {
+    if (typeof window === "undefined") return DEFAULT_OPENROUTER_MODEL;
+    try {
+      return localStorage.getItem(modelKey) || DEFAULT_OPENROUTER_MODEL;
+    } catch {
+      return DEFAULT_OPENROUTER_MODEL;
+    }
+  });
+  const setSelectedModel = useCallback(
+    (model: string) => {
+      setSelectedModelState(model);
+      try {
+        localStorage.setItem(modelKey, model);
+      } catch {
+        /* Ignore quota / private browsing errors */
+      }
+    },
+    [modelKey],
+  );
   const [pending] = useState(() => new Pending());
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [drafts, setDrafts] = useState(() => new Map<string, Draft>());
@@ -121,6 +142,7 @@ export function useConversations(
             files: fileIds,
             structured,
             automatic: autoMode,
+            model: selectedModel,
           },
           signal,
           report,
@@ -176,7 +198,7 @@ export function useConversations(
           });
       }
     },
-    [current?.mode, mode, update, flash, pending, userId, structured, autoMode],
+    [current?.mode, mode, update, flash, pending, userId, structured, autoMode, selectedModel],
   );
   const submitting = useRef(false);
   function handleSend(text = draft.text) {
@@ -319,6 +341,8 @@ export function useConversations(
     setStructured,
     autoMode,
     setAutoMode,
+    selectedModel,
+    setSelectedModel,
     draft,
     edit,
     discard,

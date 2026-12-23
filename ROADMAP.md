@@ -173,6 +173,20 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
+## Phase 4 — OpenRouter Integration & Model Selector (Local)
+
+**Status — implemented & verified locally; production activation consolidated with Phase 3.3.1.** See [PHASE4.md](PHASE4.md) for architecture, free-only policy, and consolidated activation plan.
+
+| Module | Status | Notes |
+| --- | --- | --- |
+| OpenRouter model catalog (`src/lib/models.ts`, `/api/models`) | verified (local) | Curated `:free` allowlist with `ORIVELO_OPENROUTER_FREE_ONLY` enabled by default (`!== "0"`). |
+| Provider routing & isolation (`src/server/providers.ts`, `intelligence.ts`) | verified (local) | OpenRouter selected first when `OPENROUTER_API_KEY` is set; endpoint isolation, `HTTP-Referer`/`X-Title`, `sk-or-*` redaction, no silent cross-provider fallback. |
+| Composer Model Selector (`composer.tsx`, `use-conversations.ts`) | verified (local) | Monochrome per-account persisted selector (`forge:<user>:model`) labeled `(Free)`. |
+| Metering migration (`20261223020000_openrouter_models.sql`) | verified (PGlite) | Additive `provider` and `model_id` columns on `usage_records`; awaiting consolidated hosted DB activation. |
+| Tests & CI | verified (local) | `110/110` tests passed, `typecheck` & `lint` clean. |
+
+---
+
 ## Phase 4 — Secure Execution Infrastructure
 
 | Module | Status | Notes |

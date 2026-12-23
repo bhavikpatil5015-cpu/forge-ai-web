@@ -77,7 +77,9 @@ export const POST = route(async (req) => {
     requestId,
     kind: input.kind,
     provider: pipeline.web
-        ? "research"
+      ? "research"
+      : provider?.openrouter
+        ? "openrouter"
         : provider?.kado
           ? "kado"
           : "legacy",
@@ -162,6 +164,7 @@ export const POST = route(async (req) => {
                 () => {},
                 input.structured && last,
                 id,
+                input.model,
               );
               checked(
                 await db.from("usage_records").insert({
