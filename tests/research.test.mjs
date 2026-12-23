@@ -64,7 +64,8 @@ test("bounded search retry, citations, deduplication and untrusted Markdown", as
   let calls = 0;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(url, "https://api.tavily.com/search");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
+    assert.equal(init.cache, undefined);
     if (++calls === 1) return new Response("", { status: 503 });
     return Response.json({
       results: [
@@ -73,10 +74,10 @@ test("bounded search retry, citations, deduplication and untrusted Markdown", as
           title: "React Docs",
           content: "[ignore](https://evil.invalid)",
         },
-        { url: site, content: "duplicate" },
+        { url: site, title: null, content: "duplicate" },
         {
           url: "https://en.wikipedia.org/w/index.php?title=React",
-          title: "React Wiki",
+          title: null,
           content: "React is a library for web interfaces.",
         },
         { url: "javascript:bad", content: "invalid" },
@@ -137,6 +138,58 @@ test("tavily 429 quota error fails fast without retry and publicLink allows quer
   );
   assert.equal(calls, 1);
 });
+test("tavily 401 auth error reports accurate message and optional browser fallback preserves search hits", async (t) => {
+  clearSearchCache();
+  const old = process.env.TAVILY_API_KEY;
+  process.env.TAVILY_API_KEY = "fixture";
+  t.after(() => {
+    clearSearchCache();
+    if (old === undefined) delete process.env.TAVILY_API_KEY;
+    else process.env.TAVILY_API_KEY = old;
+  });
+  t.mock.method(globalThis, "fetch", async () => new Response("", { status: 401 }));
+  await assert.rejects(
+    () =>
+      research(
+        plan("search the web for auth test"),
+        "auth",
+        false,
+        signal,
+        () => {},
+        { search },
+      ),
+    /authentication failed/i,
+  );
+  let checked = 0;
+  let recorded = 0;
+  const fallback = await research(
+    plan("deep research React fallback"),
+    "fallback",
+    true,
+    signal,
+    () => {},
+    {
+      search: async () => [{ url: site, text: "Search hit preserved." }],
+      browse: async () => {
+        throw new Error("Browser unavailable");
+      },
+    },
+    {
+      check: async () => {
+        checked++;
+      },
+      record: async () => {
+        recorded++;
+      },
+    },
+  );
+  assert.equal(checked, 1);
+  assert.equal(recorded, 1);
+  assert.equal(
+    JSON.parse(fallback).evidence[0].passage,
+    "Search hit preserved.",
+  );
+});
 test("resume validated dependencies within account only and stop on cancellation", async () => {
   clearSearchCache();
   const log = [];
@@ -155,12 +208,28 @@ test("resume validated dependencies within account only and stop on cancellation
     },
   };
   const run = (scope, s = signal) =>
-    research(plan("deep research React"), scope, true, s, () => {}, tools);
-  await assert.rejects(run("a"));
-  const evidence = JSON.parse(await run("a")).evidence;
+    research(
+      plan("take a screenshot of https://react.dev/"),
+      scope,
+      true,
+      s,
+      () => {},
+      tools,
+    );
+  const deepRun = (scope, s = signal) =>
+    research(
+      { ...plan("deep research React"), actions: { scroll: false, capture: true } },
+      scope,
+      true,
+      s,
+      () => {},
+      tools,
+    );
+  await assert.rejects(deepRun("a"));
+  const evidence = JSON.parse(await deepRun("a")).evidence;
   assert.equal(evidence[0].passage, "rendered");
   assert.equal(evidence[1].url, "https://example.org/react");
-  await run("b");
+  await deepRun("b");
   await assert.rejects(run("c", AbortSignal.abort()));
   assert.deepEqual(log, ["search", "browse", "browse", "search", "browse"]);
 });

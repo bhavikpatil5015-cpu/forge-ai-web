@@ -13,7 +13,12 @@ import {
 } from "@/server/intelligence";
 import { job, orchestrate } from "@/server/agent";
 import { documentText } from "@/server/files";
-import { reserve, finish } from "@/server/usage";
+import {
+  reserve,
+  finish,
+  checkSearchQuota,
+  recordSearchUsage,
+} from "@/server/usage";
 export const POST = route(async (req) => {
   const { id, client } = await identity(req);
   const input = await body(req, job);
@@ -188,6 +193,12 @@ export const POST = route(async (req) => {
               if (last) send({ delta: validated });
               return validated;
             },
+            pipeline.web
+              ? {
+                  check: () => checkSearchQuota(id),
+                  record: () => recordSearchUsage(id, key),
+                }
+              : undefined,
           );
           signal.throwIfAborted();
           if (result) send({ delta: result });

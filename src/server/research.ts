@@ -9,8 +9,29 @@ import {
   type Evidence,
 } from "./browser.ts";
 import { bytes, Problem } from "./security.ts";
+import { sanitizeErrorMessage } from "./intelligence.ts";
 import type { Job } from "./agent.ts";
 import { z } from "zod";
+
+function withTimeout(parent: AbortSignal, ms: number) {
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort(parent.reason);
+  if (parent.aborted) {
+    controller.abort(parent.reason);
+  } else {
+    parent.addEventListener("abort", onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException("Timed out", "TimeoutError"));
+  }, ms);
+  return {
+    signal: controller.signal,
+    dispose() {
+      clearTimeout(timer);
+      parent.removeEventListener("abort", onParentAbort);
+    },
+  };
+}
 
 export function researchPlan(input: Job) {
   if (input.kind !== "assistant" && input.kind !== "agent") return;
@@ -93,8 +114,8 @@ const schema = z.object({
     .array(
       z.object({
         url: z.string(),
-        content: z.string(),
-        title: z.string().optional(),
+        content: z.string().nullish(),
+        title: z.string().nullish(),
       }),
     )
     .max(10),
@@ -175,65 +196,120 @@ export async function search(
   for (let attempt = 0; attempt < 2; attempt++) {
     signal.throwIfAborted();
     send({ stage: attempt ? "Retrying web search" : "Searching the web" });
-    const reqSignal = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
-    const response = await fetch("https://api.tavily.com/search", {
-      method: "POST",
-      redirect: "error",
-      cache: "no-store",
-      signal: reqSignal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + key,
-      },
-      body: JSON.stringify({
-        query,
-        include_domains: docsOnly ? [...hosts] : undefined,
-        max_results: 5,
-        search_depth: "basic",
-        include_answer: false,
-      }),
+    console.info("[orivelo:research] search_request", {
+      attempt,
+      docsOnly,
+      queryLength: query.length,
     });
-    if (!response.ok) {
-      await response.body?.cancel();
-      if ([429, 432, 433].includes(response.status))
-        throw new Problem(
-          429,
-          "Web search free-tier quota or rate limit reached.",
-        );
-      if (!attempt && [502, 503, 504].includes(response.status)) continue;
-      throw new Problem(
-        503,
-        "Search unavailable. Check the provider or free quota.",
-      );
-    }
-    const data = schema.parse(
-      JSON.parse(new TextDecoder().decode(await bytes(response, 128000))),
-    );
-    const sources = new Map<string, Evidence>();
-    for (const r of data.results) {
-      const url = publicLink(r.url);
-      if (url && r.content.trim() && !sources.has(url))
-        sources.set(url, {
-          url,
-          text: r.content.slice(0, 2000),
-          title: r.title?.trim().slice(0, 140),
-        });
-    }
-    if (sources.size) {
-      const results = [...sources.values()];
-      for (const [k, v] of searchCache) {
-        if (v.until <= now) searchCache.delete(k);
-      }
-      if (searchCache.size >= SEARCH_CACHE_MAX) {
-        searchCache.delete(searchCache.keys().next().value!);
-      }
-      searchCache.set(cacheKey, {
-        until: now + SEARCH_CACHE_TTL_MS,
-        results,
+    const reqTimeout = withTimeout(signal, 12000);
+    let response: Response;
+    try {
+      response = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        redirect: "manual",
+        signal: reqTimeout.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + key,
+        },
+        body: JSON.stringify({
+          query,
+          include_domains: docsOnly ? [...hosts] : undefined,
+          max_results: 5,
+          search_depth: "basic",
+          include_answer: false,
+        }),
       });
-      return results;
+    } catch (err) {
+      reqTimeout.dispose();
+      console.error("[orivelo:research] search_fetch_error", {
+        attempt,
+        errorName: err instanceof Error ? err.name : "UnknownError",
+        detail: sanitizeErrorMessage(err),
+      });
+      if (signal.aborted) throw signal.reason;
+      if (!attempt) continue;
+      throw new Problem(502, "Unable to reach Tavily web search.");
     }
-    break;
+    try {
+      if (
+        response.type === "opaqueredirect" ||
+        (response.status >= 300 && response.status < 400)
+      ) {
+        await response.body?.cancel();
+        throw new Problem(502, "Unexpected redirect from Tavily web search.");
+      }
+      console.info("[orivelo:research] search_response", {
+        attempt,
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+        hasBody: Boolean(response.body),
+        requestId: response.headers.get("x-request-id"),
+        cfRay: response.headers.get("cf-ray"),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        if (response.status === 401 || response.status === 403)
+          throw new Problem(
+            503,
+            "Tavily web search authentication failed. Check TAVILY_API_KEY.",
+          );
+        if (response.status === 400 || response.status === 422)
+          throw new Problem(400, "Tavily web search rejected the query.");
+        if ([429, 432, 433].includes(response.status))
+          throw new Problem(
+            429,
+            "Tavily web search free-tier quota or rate limit reached.",
+          );
+        if (!attempt && [502, 503, 504].includes(response.status)) continue;
+        throw new Problem(
+          503,
+          response.status >= 500
+            ? "Tavily web search is temporarily unavailable."
+            : `Tavily web search returned HTTP ${response.status}.`,
+        );
+      }
+      let data: z.infer<typeof schema>;
+      try {
+        const raw = new TextDecoder().decode(await bytes(response, 262144));
+        data = schema.parse(JSON.parse(raw));
+      } catch (err) {
+        if (err instanceof Problem) throw err;
+        console.error("[orivelo:research] search_parse_error", {
+          errorName: err instanceof Error ? err.name : "UnknownError",
+          detail: sanitizeErrorMessage(err),
+        });
+        throw new Problem(502, "Invalid response format from Tavily web search.");
+      }
+      const sources = new Map<string, Evidence>();
+      for (const r of data.results) {
+        const url = publicLink(r.url);
+        const content = r.content?.trim();
+        if (url && content && !sources.has(url))
+          sources.set(url, {
+            url,
+            text: content.slice(0, 2000),
+            title: r.title?.trim().slice(0, 140) || undefined,
+          });
+      }
+      if (sources.size) {
+        const results = [...sources.values()];
+        for (const [k, v] of searchCache) {
+          if (v.until <= now) searchCache.delete(k);
+        }
+        if (searchCache.size >= SEARCH_CACHE_MAX) {
+          searchCache.delete(searchCache.keys().next().value!);
+        }
+        searchCache.set(cacheKey, {
+          until: now + SEARCH_CACHE_TTL_MS,
+          results,
+        });
+        return results;
+      }
+      break;
+    } finally {
+      reqTimeout.dispose();
+    }
   }
   throw new Problem(422, "No usable public search results.");
 }
@@ -252,8 +328,13 @@ export async function research(
     browse?: typeof browse;
     browseMany?: typeof browseMany;
   } = { search, browse, browseMany },
+  quota?: {
+    check: () => Promise<void>;
+    record: () => Promise<void>;
+  },
 ) {
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(35000)]);
+  const overall = withTimeout(parent, 35000);
+  const signal = overall.signal;
   const sources: Evidence[] = [];
   const tasks: {
     id: string;
@@ -292,14 +373,17 @@ export async function research(
       priority: 2,
       after: [],
       run: async () => {
-        hits = await cached("search", () => {
+        hits = await cached("search", async () => {
           enforceSearchQuota(scope);
-          return (tools.search ?? search)(
+          if (quota) await quota.check();
+          const res = await (tools.search ?? search)(
             plan.query,
             signal,
             send,
             plan.browser,
           );
+          if (quota) await quota.record();
+          return res;
         });
         if (!plan.browser) sources.push(...hits);
       },
@@ -310,62 +394,73 @@ export async function research(
       priority: 1,
       after: plan.search ? ["search"] : [],
       run: async () => {
-        const targets = plan.search
-          ? hits
-              .map((h) => h.url)
-              .filter(approved)
-              .slice(0, 2)
-          : plan.urls;
-        if (!targets.length)
-          throw new Problem(
-            422,
-            "No approved browser destination found. Try a direct documentation URL.",
-          );
-        const browseFn = tools.browse ?? browse;
-        if (targets.length > 1 && tools.browseMany && !plan.actions.capture) {
-          const uncached: string[] = [];
-          for (const site of targets) {
-            const key = JSON.stringify([scope, plan.query, site]);
-            const prior = checkpoints.get(key);
-            if (prior && prior.until > Date.now()) {
-              send({ stage: "Resuming from validated " + site });
-              sources.push(...prior.results);
-            } else {
-              uncached.push(site);
-            }
-          }
-          if (uncached.length) {
-            const batch = await tools.browseMany(
-              uncached,
-              plan.actions,
-              send,
-              signal,
+        const optionalBrowse =
+          plan.search && !plan.urls.length && !plan.actions.capture;
+        try {
+          const targets = plan.search
+            ? hits
+                .map((h) => h.url)
+                .filter(approved)
+                .slice(0, 2)
+            : plan.urls;
+          if (!targets.length)
+            throw new Problem(
+              422,
+              "No approved browser destination found. Try a direct documentation URL.",
             );
-            signal.throwIfAborted();
-            if (
-              !batch.length ||
-              batch.some((r) => !publicLink(r.url) || !r.text.trim())
-            )
-              throw new Problem(422, "No verified source.");
-            for (const site of uncached) {
-              const siteResults = batch.filter((r) => r.url.startsWith(site));
-              if (siteResults.length) {
-                checkpoints.set(JSON.stringify([scope, plan.query, site]), {
-                  until: Date.now() + 60000,
-                  results: siteResults,
-                });
+          const browseFn = tools.browse ?? browse;
+          if (targets.length > 1 && tools.browseMany && !plan.actions.capture) {
+            const uncached: string[] = [];
+            for (const site of targets) {
+              const key = JSON.stringify([scope, plan.query, site]);
+              const prior = checkpoints.get(key);
+              if (prior && prior.until > Date.now()) {
+                send({ stage: "Resuming from validated " + site });
+                sources.push(...prior.results);
+              } else {
+                uncached.push(site);
               }
             }
-            sources.push(...batch);
+            if (uncached.length) {
+              const batch = await tools.browseMany(
+                uncached,
+                plan.actions,
+                send,
+                signal,
+              );
+              signal.throwIfAborted();
+              if (
+                !batch.length ||
+                batch.some((r) => !publicLink(r.url) || !r.text.trim())
+              )
+                throw new Problem(422, "No verified source.");
+              for (const site of uncached) {
+                const siteResults = batch.filter((r) => r.url.startsWith(site));
+                if (siteResults.length) {
+                  checkpoints.set(JSON.stringify([scope, plan.query, site]), {
+                    until: Date.now() + 60000,
+                    results: siteResults,
+                  });
+                }
+              }
+              sources.push(...batch);
+            }
+            return;
           }
-          return;
-        }
-        for (const site of targets) {
-          signal.throwIfAborted();
-          const run = () => browseFn(site, plan.actions, send, signal);
-          sources.push(
-            ...(plan.actions.capture ? await run() : await cached(site, run)),
-          );
+          for (const site of targets) {
+            signal.throwIfAborted();
+            const run = () => browseFn(site, plan.actions, send, signal);
+            sources.push(
+              ...(plan.actions.capture ? await run() : await cached(site, run)),
+            );
+          }
+        } catch (err) {
+          if (signal.aborted || !optionalBrowse || !hits.length) throw err;
+          console.warn("[orivelo:research] optional_browser_fallback", {
+            errorName: err instanceof Error ? err.name : "UnknownError",
+            detail: sanitizeErrorMessage(err),
+          });
+          send({ stage: "Browser inspection unavailable; using web search results" });
         }
       },
     });
@@ -445,9 +540,17 @@ export async function research(
     if (signal.aborted)
       throw new Problem(504, "Research stopped or timed out.");
     if (error instanceof Problem) throw error;
+    console.error("[orivelo:research] research_error", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      detail: sanitizeErrorMessage(error),
+    });
     throw new Problem(
       503,
-      "Research unavailable. Check the browser binding, website or search service.",
+      plan.browser && !plan.search
+        ? "Browser inspection failed unexpectedly. Please retry."
+        : "Web search failed unexpectedly. Please retry.",
     );
+  } finally {
+    overall.dispose();
   }
 }

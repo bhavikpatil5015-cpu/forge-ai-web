@@ -182,6 +182,7 @@ export function useConversations(
   function handleSend(text = draft.text) {
     const content = text.trim();
     if (!content || submitting.current) return;
+    if (current && busy.has(current.id)) return;
     if (content.length > 12000 || draft.files.length > 3)
       return flash("Use at most 12,000 characters and three attachments.");
     if (
@@ -195,6 +196,22 @@ export function useConversations(
       return flash(
         "Choose nonempty TXT, MD or CSV files with simple names up to 64 KiB.",
       );
+    const lastMessage = current?.messages.at(-1);
+    const sameAttachmentNames =
+      (lastMessage?.attachments ?? []).join(",") ===
+      draft.files.map((f) => f.name).join(",");
+    if (
+      current &&
+      lastMessage?.role === "user" &&
+      lastMessage.content.trim() === content &&
+      sameAttachmentNames
+    ) {
+      const signal = pending.begin(current.id);
+      if (!signal) return;
+      discard(key);
+      void generate(current.id, lastMessage, signal, undefined, draft.files);
+      return;
+    }
     const decision =
       !current && autoMode
         ? routeIntent(content, { hasFiles: draft.files.length > 0 })
@@ -205,9 +222,9 @@ export function useConversations(
     const signal = pending.begin(id);
     if (!signal) return;
     submitting.current = true;
-    queueMicrotask(() => {
+    setTimeout(() => {
       submitting.current = false;
-    });
+    }, 250);
     const prompt: Message = {
       id: makeId(),
       role: "user",
@@ -259,6 +276,10 @@ export function useConversations(
         return;
       const signal = pending.begin(current.id);
       if (!signal) return;
+      if (!edit && index === current.messages.length - 1) {
+        void generate(current.id, prompt, signal);
+        return;
+      }
       const replacement = {
         ...prompt,
         content,

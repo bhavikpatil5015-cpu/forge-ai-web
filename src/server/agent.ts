@@ -63,13 +63,26 @@ export function orchestrate(input: Job, history: Turn[]) {
       send: Activity,
       managed: boolean,
       step: Parameters<typeof execute>[5],
+      searchQuota?: {
+        check: () => Promise<void>;
+        record: () => Promise<void>;
+      },
     ) {
       if (math) {
         signal.throwIfAborted();
         send({ stage: "Computing deterministic result" });
         return math.markdown;
       }
-      if (web) return research(web, scope, input.structured, signal, send);
+      if (web)
+        return research(
+          web,
+          scope,
+          input.structured,
+          signal,
+          send,
+          undefined,
+          searchQuota,
+        );
       if (development)
         send({ stage: "Understanding requirements and preparing plan" });
       const proposal = development ? preparePlan(decision.request) : undefined;
