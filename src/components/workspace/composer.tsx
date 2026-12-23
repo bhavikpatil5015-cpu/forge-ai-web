@@ -3,7 +3,7 @@ import { Plus, X, ArrowUp, Square, Paperclip, Sparkles, Code2 } from "lucide-rea
 import type { Chat } from "./use-conversations";
 import type { Mode } from "@/lib/workspace";
 import { routeIntent } from "@/lib/router";
-import { OPENROUTER_FREE_MODELS } from "@/lib/models";
+import { ModelPickerButton } from "./model-picker";
 
 function Attachments({
   files,
@@ -206,37 +206,12 @@ export function Composer({
         >
           Agent
         </button>
-        <label
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 4,
-            marginLeft: "auto",
-          }}
-          title="Select free OpenRouter model (free-only default)"
-        >
-          <select
-            aria-label="Model selector"
-            value={chat.selectedModel}
-            onChange={(e) => chat.setSelectedModel(e.target.value)}
-            style={{
-              background: "transparent",
-              color: "var(--muted)",
-              border: "1px solid var(--color-rule)",
-              borderRadius: 6,
-              padding: "3px 6px",
-              fontSize: 11.5,
-              maxWidth: 148,
-              cursor: "pointer",
-            }}
-          >
-            {OPENROUTER_FREE_MODELS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.shortLabel} (Free)
-              </option>
-            ))}
-          </select>
-        </label>
+        <ModelPickerButton
+          activeMode={view}
+          assistantPref={chat.assistantModelPref}
+          agentPref={chat.agentModelPref}
+          onChangePref={chat.setModelPref}
+        />
         <span className="composer-hint">
           TXT, MD, CSV · 64 KiB max
         </span>

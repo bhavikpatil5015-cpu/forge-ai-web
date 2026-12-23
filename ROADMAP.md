@@ -187,6 +187,19 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
+## Phase 4.1 — Intelligent Model Engine & Monochrome Model Picker (Local)
+
+**Status — verified locally (`113/113` tests, `pnpm build`, Chromium `390/768/1440px`); Linux CI triggered.** See [PHASE4.1.md](PHASE4.1.md) for full details.
+
+| Module | Status | Notes |
+| --- | --- | --- |
+| Live OpenRouter discovery (`src/server/model-registry.ts`, `/api/models`) | implemented | Cached 10m live fetch, strict zero-cost pricing check (`prompt === 0 && completion === 0`), deprecation/context flags, honest fallback allowlist. |
+| Capability-aware router (`src/lib/models.ts`) | implemented | `Auto` / `Free` / `Manual` modes across `coding`, `reasoning`, `general`, `multimodal`, and `tools`. Never silently falls back to paid models. |
+| Independent model prefs (`use-conversations.ts`) | implemented | Separate `forge:<user>:model:assistant` and `forge:<user>:model:agent` persistence. |
+| Monochrome Model Picker (`model-picker.tsx`, `globals.css`) | implemented | Searchable modal/mobile drawer, capability filters, `44px` touch targets, safe-area insets, reduced-motion support. |
+
+---
+
 ## Phase 4 — Secure Execution Infrastructure
 
 | Module | Status | Notes |

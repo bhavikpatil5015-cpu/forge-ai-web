@@ -1,5 +1,8 @@
 import { syntaxWarning } from "@/lib/syntax";
-import { DEFAULT_OPENROUTER_MODEL } from "@/lib/models";
+import {
+  DEFAULT_OPENROUTER_MODEL,
+  type ModelPreference,
+} from "@/lib/models";
 import { makeId } from "@/lib/workspace";
 import { routeIntent } from "@/lib/router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -28,26 +31,61 @@ export function useConversations(
   const [streams, setStreams] = useState<Record<string, Progress>>({});
   const [structured, setStructured] = useState(false);
   const [autoMode, setAutoMode] = useState(true);
-  const modelKey = `forge:${userId}:model`;
-  const [selectedModel, setSelectedModelState] = useState<string>(() => {
-    if (typeof window === "undefined") return DEFAULT_OPENROUTER_MODEL;
-    try {
-      return localStorage.getItem(modelKey) || DEFAULT_OPENROUTER_MODEL;
-    } catch {
-      return DEFAULT_OPENROUTER_MODEL;
+  const assistantModelKey = `forge:${userId}:model:assistant`;
+  const agentModelKey = `forge:${userId}:model:agent`;
+  const loadPref = (k: string): ModelPreference => {
+    if (typeof window === "undefined") {
+      return { mode: "auto", modelId: DEFAULT_OPENROUTER_MODEL };
     }
-  });
-  const setSelectedModel = useCallback(
-    (model: string) => {
-      setSelectedModelState(model);
-      try {
-        localStorage.setItem(modelKey, model);
-      } catch {
-        /* Ignore quota / private browsing errors */
+    try {
+      const raw = localStorage.getItem(k);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<ModelPreference>;
+        if (
+          (parsed.mode === "auto" ||
+            parsed.mode === "free" ||
+            parsed.mode === "manual") &&
+          typeof parsed.modelId === "string"
+        ) {
+          return { mode: parsed.mode, modelId: parsed.modelId };
+        }
+      }
+    } catch {
+      /* Ignore corrupt preference */
+    }
+    return { mode: "auto", modelId: DEFAULT_OPENROUTER_MODEL };
+  };
+  const [assistantModelPref, setAssistantModelPref] = useState<ModelPreference>(
+    () => loadPref(assistantModelKey),
+  );
+  const [agentModelPref, setAgentModelPref] = useState<ModelPreference>(() =>
+    loadPref(agentModelKey),
+  );
+  const setModelPref = useCallback(
+    (target: Mode, pref: ModelPreference) => {
+      if (target === "agent") {
+        setAgentModelPref(pref);
+        try {
+          localStorage.setItem(agentModelKey, JSON.stringify(pref));
+        } catch {
+          /* Ignore storage errors */
+        }
+      } else {
+        setAssistantModelPref(pref);
+        try {
+          localStorage.setItem(assistantModelKey, JSON.stringify(pref));
+        } catch {
+          /* Ignore storage errors */
+        }
       }
     },
-    [modelKey],
+    [assistantModelKey, agentModelKey],
   );
+  const activeModelPref = mode === "agent" ? agentModelPref : assistantModelPref;
+  const selectedModel =
+    activeModelPref.mode === "manual"
+      ? activeModelPref.modelId
+      : DEFAULT_OPENROUTER_MODEL;
   const [pending] = useState(() => new Pending());
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [drafts, setDrafts] = useState(() => new Map<string, Draft>());
@@ -342,7 +380,9 @@ export function useConversations(
     autoMode,
     setAutoMode,
     selectedModel,
-    setSelectedModel,
+    assistantModelPref,
+    agentModelPref,
+    setModelPref,
     draft,
     edit,
     discard,

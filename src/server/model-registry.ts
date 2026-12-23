@@ -1,0 +1,186 @@
+/**
+ * Orivelo AI — Phase 4.1 Live OpenRouter Model Discovery
+ *
+ * Fetches real model metadata and pricing from OpenRouter's public /models API,
+ * enforces strict zero-cost verification, caches results safely, and falls back
+ * honestly to the curated allowlist when offline or rate-limited.
+ */
+
+import { z } from "zod";
+import {
+  OPENROUTER_FREE_MODELS,
+  isFreeModelId,
+  type ModelCategory,
+  type ModelOption,
+  type ModelStatus,
+} from "../lib/models.ts";
+
+const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
+const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const rawModelSchema = z.object({
+  id: z.string().min(1).max(200),
+  name: z.string().max(200).optional(),
+  description: z.string().max(1200).optional(),
+  context_length: z.number().nonnegative().optional(),
+  architecture: z
+    .object({
+      modality: z.string().optional(),
+    })
+    .optional(),
+  pricing: z
+    .object({
+      prompt: z.union([z.string(), z.number()]).optional(),
+      completion: z.union([z.string(), z.number()]).optional(),
+    })
+    .optional(),
+  supported_parameters: z.array(z.string()).optional(),
+});
+
+const rawResponseSchema = z.object({
+  data: z.array(rawModelSchema).max(600),
+});
+
+export interface DiscoveryResult {
+  source: "live-openrouter" | "fallback-allowlist";
+  fetchedAt: string;
+  models: ModelOption[];
+}
+
+let cached: { until: number; result: DiscoveryResult } | null = null;
+
+export function clearModelCache() {
+  cached = null;
+}
+
+function parsePerMillion(raw: string | number | undefined): number {
+  const n = typeof raw === "number" ? raw : Number(raw ?? NaN);
+  if (!Number.isFinite(n) || n < 0) return Number.POSITIVE_INFINITY;
+  return Number((n * 1_000_000).toFixed(4));
+}
+
+export function normalizeOpenRouterModels(
+  rawList: z.infer<typeof rawModelSchema>[],
+  freeOnly = true,
+): ModelOption[] {
+  const allowIds = new Set(OPENROUTER_FREE_MODELS.map((m) => m.id));
+  const byId = new Map<string, ModelOption>();
+
+  for (const raw of rawList) {
+    const promptPerMillion = parsePerMillion(raw.pricing?.prompt);
+    const completionPerMillion = parsePerMillion(raw.pricing?.completion);
+    const actuallyZeroCost =
+      promptPerMillion === 0 &&
+      completionPerMillion === 0 &&
+      isFreeModelId(raw.id);
+
+    // In free-only mode, skip any model not verified zero-cost or not allowlisted
+    if (freeOnly && !actuallyZeroCost && !allowIds.has(raw.id)) continue;
+
+    const provider = raw.id.includes("/") ? raw.id.split("/")[0] : "openrouter";
+    const lowerId = raw.id.toLowerCase();
+    const modality = (raw.architecture?.modality ?? "").toLowerCase();
+    const params = new Set(raw.supported_parameters ?? []);
+    const contextLength = raw.context_length ?? 0;
+
+    const coding = /coder|code|llama-3\.3|deepseek|qwen|mistral/.test(lowerId);
+    const reasoning = /r1|reason|think|llama-3\.3|deepseek|gemma-3/.test(lowerId);
+    const vision = modality.includes("image") || /gemma-3|vision|vl|pixtral/.test(lowerId);
+    const tools = params.has("tools") || params.has("tool_choice");
+
+    const category: ModelCategory = vision
+      ? "multimodal"
+      : /coder|code/.test(lowerId)
+        ? "coding"
+        : /r1|reason|think/.test(lowerId)
+          ? "reasoning"
+          : tools
+            ? "tools"
+            : "general";
+
+    let status: ModelStatus = "available";
+    if (/deprecated|legacy|retired/i.test(raw.description ?? "")) {
+      status = "deprecated";
+    } else if (contextLength < 4096) {
+      status = "incompatible";
+    } else if (freeOnly && !actuallyZeroCost) {
+      // Price changed away from zero on OpenRouter — refuse free inference!
+      status = "unavailable";
+    }
+
+    const baseName = (raw.name ?? raw.id).replace(/\s*\(free\)\s*$/i, "").trim();
+    byId.set(raw.id, {
+      id: raw.id,
+      label: baseName,
+      shortLabel: baseName.split(" ").slice(0, 3).join(" ").slice(0, 24),
+      provider,
+      free: actuallyZeroCost,
+      contextLimit: contextLength,
+      category,
+      description:
+        (raw.description ?? "").slice(0, 160) ||
+        `${provider} model discovered from OpenRouter.`,
+      capabilities: { coding, reasoning, vision, tools },
+      pricing: {
+        promptPerMillion: Number.isFinite(promptPerMillion) ? promptPerMillion : -1,
+        completionPerMillion: Number.isFinite(completionPerMillion)
+          ? completionPerMillion
+          : -1,
+        isFree: actuallyZeroCost,
+      },
+      status,
+    });
+  }
+
+  // Ensure curated allowlist entries remain visible with honest availability status
+  for (const curated of OPENROUTER_FREE_MODELS) {
+    if (!byId.has(curated.id)) {
+      byId.set(curated.id, {
+        ...curated,
+        status: rawList.length > 0 ? "unavailable" : "available",
+      });
+    }
+  }
+
+  return [...byId.values()].sort((a, b) => {
+    if (a.status !== b.status) return a.status === "available" ? -1 : 1;
+    if (a.free !== b.free) return a.free ? -1 : 1;
+    return a.label.localeCompare(b.label);
+  });
+}
+
+export async function discoverModels(
+  freeOnly = true,
+  signal?: AbortSignal,
+): Promise<DiscoveryResult> {
+  const now = Date.now();
+  if (cached && cached.until > now) {
+    return cached.result;
+  }
+  const timeout = AbortSignal.timeout(8000);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  try {
+    const res = await fetch(OPENROUTER_MODELS_URL, {
+      method: "GET",
+      redirect: "error",
+      signal: combined,
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) throw Error(`HTTP ${res.status}`);
+    const parsed = rawResponseSchema.parse(await res.json());
+    const models = normalizeOpenRouterModels(parsed.data, freeOnly);
+    const result: DiscoveryResult = {
+      source: "live-openrouter",
+      fetchedAt: new Date(now).toISOString(),
+      models: models.slice(0, 40),
+    };
+    cached = { until: now + MODEL_CACHE_TTL_MS, result };
+    return result;
+  } catch {
+    return {
+      source: "fallback-allowlist",
+      fetchedAt: new Date(now).toISOString(),
+      models: [...OPENROUTER_FREE_MODELS],
+    };
+  }
+}

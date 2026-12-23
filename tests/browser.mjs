@@ -121,7 +121,7 @@ try {
       await button(p, "Send message").evaluate(
         (e) => getComputedStyle(e).width,
       ),
-      "30px",
+      width <= 640 ? "44px" : "30px",
     );
     // Removed UI elements must stay absent from the main chat interface.
     assert.equal(await p.locator(".app-top .sync-pill").count(), 0);
