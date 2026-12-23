@@ -73,3 +73,74 @@ export async function restore(user: string) {
     }),
   );
 }
+
+// Submission only. The database scheduler performs work independently of the page.
+export async function checkpointJob(
+  user: string,
+  p: DevProject,
+  action: string,
+  id: string,
+  parent?: string,
+) {
+  if (!p.cloud)
+    throw Error(
+      "Push the project first. Jobs operate on its last cloud revision.",
+    );
+  const db = await client(user);
+  if (action === "list") {
+    const { data, error } = await db
+      .from("engine_jobs")
+      .select("id,state,revision,dependency,attempts,events,metadata")
+      .eq("owner_id", user)
+      .eq("project_id", p.id);
+    if (error) throw Error(error.message);
+    return data;
+  }
+  if (action === "restore") {
+    const { data, error } = await db
+      .from("engine_jobs")
+      .select("checkpoint")
+      .eq("owner_id", user)
+      .eq("project_id", p.id)
+      .eq("id", id)
+      .eq("state", "completed")
+      .single();
+    if (error) throw Error(error.message);
+    const files = Object.entries(
+      data.checkpoint as Record<string, { content: string }>,
+    ).map(([path, f]) => ({ path, content: f.content, updatedAt: Date.now() }));
+    if (!validTree(files.map((f) => f.path))) throw Error("Invalid checkpoint");
+    return files;
+  }
+  const { readTask } = await import("./studio-task");
+  const task = readTask(user);
+  const details = {
+    session: localStorage.getItem(JSON.stringify(["runtime", user, p.id])),
+    execution:
+      task?.project === p.id
+        ? {
+            id: task.id,
+            revision: task.revision,
+            state: task.state,
+            results: task.results,
+          }
+        : null,
+    research: JSON.parse(
+      localStorage.getItem(JSON.stringify(["references", user, p.id])) ?? "[]",
+    ),
+  };
+  for (let attempt = 0; ; attempt++) {
+    const { data, error, status } = await db.rpc("engine_task", {
+      project: p.id,
+      job: id,
+      action,
+      expected: p.cloud.revision,
+      details,
+      parent: parent ?? null,
+    });
+    if (!error) return { id, state: data };
+    if (attempt >= 2 || action !== "enqueue" || (status > 0 && status < 500))
+      throw Error(error.message);
+    await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+  }
+}

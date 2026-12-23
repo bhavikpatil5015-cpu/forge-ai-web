@@ -57,12 +57,13 @@ export function TaskPanel({
   file?: ProjectFile | null;
   update?: (p: DevProject) => boolean;
 }) {
-  const [task, set] = useState(() => readTask(user)),
+  const [latest, set] = useState(() => readTask(user)),
     [stdin, input] = useState(""),
     [request, ask] = useState(""),
     [error, fail] = useState(""),
     [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
+  const task=project && latest?.project!==project.id?null:latest
   useEffect(() => {
     const refresh = () => set(readTask(user));
     const key = "forge:studio-task:" + user;
@@ -135,7 +136,7 @@ export function TaskPanel({
 
       <div className="task-console-body">
         <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-          QuickJS WASM worker · synchronous standalone <code>.js</code> only.
+          QuickJS WASM worker · synchronous standalone <code>.js or .ts</code> only.
           Shell, Node.js, filesystem, and network access are unavailable.
         </p>
 
@@ -165,13 +166,13 @@ export function TaskPanel({
               <button
                 type="button"
                 className="btn btn-sm btn-accent"
-                disabled={!!busy || !file?.path.endsWith(".js")}
+                disabled={!!busy || !file || !/\.[jt]s$/.test(file.path)}
                 onClick={() =>
                   file &&
                   attempt(() => runTask(user, project, file.path, request, stdin))
                 }
               >
-                <Play size={12} /> Run JS
+                <Play size={12} /> Run {file?.path.endsWith(".ts")?"TS":"JS"}
               </button>
               <button
                 type="button"

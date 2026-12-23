@@ -40,6 +40,9 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Generate on-demand parser assets
+        run: node scripts/parsers.mjs
+
       - name: Regression & database security tests
         run: pnpm test
 
@@ -63,6 +66,11 @@ jobs:
           ls -lh .open-next
           echo "=== worker.js size ==="
           wc -c .open-next/worker.js
+          test -s .open-next/assets/parsers/tree-sitter-tsx.wasm
+          if grep -Fq 'ASM_CONSTS[start]=eval(' .open-next/server-functions/default/handler.mjs; then
+            echo "Browser parser was bundled into the server"
+            exit 1
+          fi
           echo "=== WASM assets ==="
           find .open-next -name '*.wasm' -exec ls -lh {} + || true
           echo "=== Largest server chunks ==="

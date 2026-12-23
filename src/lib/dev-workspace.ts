@@ -311,6 +311,7 @@ export function loadProjects(storageKey: string): DevProject[] {
 export function saveProjects(storageKey: string, projects: DevProject[]) {
   try {
     localStorage.setItem(storageKey, JSON.stringify(projects));
+    if(typeof window!=="undefined" && window.dispatchEvent) queueMicrotask(()=>window.dispatchEvent(new Event(storageKey)));
     return true;
   } catch {
     return false;

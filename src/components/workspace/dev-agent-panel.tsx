@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { invoke, names, type Request } from "@/lib/engine/registry";
+import { useEffect, useState, useRef } from "react";
 import {
   AlertTriangle,
   Bot,
@@ -42,8 +43,10 @@ const WORKFLOW_STAGES = [
 export function DevAgentPanel({
   userId,
   onOpenStudio,
+  onContext,
 }: {
   userId: string;
+  onContext?: (value: string) => void;
   onOpenStudio?: () => void;
 }) {
   const storageKey = "forge:dev-projects:" + userId;
@@ -72,34 +75,87 @@ export function DevAgentPanel({
     const ev = devAgentEventName(userId);
     window.addEventListener(ev, refreshRun);
     window.addEventListener("storage", refreshProjects);
+    window.addEventListener(storageKey, refreshProjects);
     return () => {
       window.removeEventListener(ev, refreshRun);
       window.removeEventListener("storage", refreshProjects);
+      window.removeEventListener(storageKey, refreshProjects);
     };
   }, [userId, storageKey]);
 
   const activeProject =
     projects.find((p) => p.id === selectedId) ?? projects[0] ?? null;
 
+  const expected = useRef(projects);
   function persistProject(updated: DevProject) {
     const current = loadProjects(storageKey);
+    if (
+      JSON.stringify(expected.current.find((p) => p.id === updated.id)) !==
+      JSON.stringify(current.find((p) => p.id === updated.id))
+    )
+      throw Error("Project changed. Reload before continuing.");
     const exists = current.some((p) => p.id === updated.id);
     const next = exists
       ? current.map((p) => (p.id === updated.id ? updated : p))
       : [updated, ...current];
-    saveProjects(storageKey, next);
+    if (!saveProjects(storageKey, next)) throw Error("Project storage full");
+    expected.current = next;
     setProjects(next);
     setSelectedId(updated.id);
   }
 
+  const [output, setOutput] = useState("");
+  const [context, setContext] = useState("");
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
   async function handleStart() {
     const prompt = taskInput.trim();
     if (!prompt || busy) return;
     setError("");
+    expected.current = projects;
     setBusy(true);
     try {
       const target =
         activeProject ?? createProject("Orivelo Web Project", "web");
+      setOutput("");
+      setContext("");
+      if (prompt.startsWith("/")) {
+        const [, name, raw] = prompt.match(/^\/(\w+)(?:\s+([\s\S]*))?$/) ?? [];
+        if (
+          !activeProject &&
+          name !== "create_project" &&
+          name !== "runtime_status"
+        )
+          throw Error("Create or select a Studio project first");
+        const args = raw?.startsWith("{")
+          ? JSON.parse(raw)
+          : { query: raw ?? "" };
+        controller.current = new AbortController();
+        const result = await invoke(
+          {
+            user: userId,
+            project: target,
+            signal: controller.current.signal,
+            approve: (r) =>
+              window.confirm(
+                "Approve " +
+                  r.tool +
+                  " for " +
+                  target.name +
+                  "? Review all inputs before allowing external access or changes.\n" +
+                  prompt,
+              ),
+            save: persistProject,
+          },
+          { ...args, tool: name } as Request,
+        );
+        if (!result.ok) throw Error(result.error);
+        const text = JSON.stringify(result.data, null, 2) ?? "No result";
+        setOutput(text.slice(0, 12000));
+        if (name === "get_relevant_context" && text.length < 8500)
+          setContext(text);
+        return;
+      }
       const result = await runDevAgentWorkflow(userId, target, prompt, {
         onUpdate: (r, p) => {
           setRun({ ...r });
@@ -111,6 +167,7 @@ export function DevAgentPanel({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      controller.current = null;
       setBusy(false);
     }
   }
@@ -118,6 +175,7 @@ export function DevAgentPanel({
   async function handleResume() {
     if (!run || !activeProject || busy) return;
     setError("");
+    expected.current = projects;
     setBusy(true);
     try {
       const result = await runDevAgentWorkflow(
@@ -144,6 +202,7 @@ export function DevAgentPanel({
   async function handleConfirm(approved: boolean) {
     if (!run || !activeProject || busy) return;
     setError("");
+    expected.current = projects;
     setBusy(true);
     try {
       const result = await runDevAgentWorkflow(
@@ -170,12 +229,19 @@ export function DevAgentPanel({
 
   function handleRollback() {
     if (!run || !activeProject || busy) return;
+    expected.current = projects;
+    if (!window.confirm("Restore the pre-run snapshot?")) return;
     const res = rollbackDevAgentRun(userId, activeProject, run);
     if (!res.ok) {
       setError(res.error ?? "Rollback failed.");
       return;
     }
-    persistProject(res.project);
+    try {
+      persistProject(res.project);
+    } catch (e) {
+      setError(String(e));
+      return;
+    }
     setRun(res.run);
   }
 
@@ -215,7 +281,12 @@ export function DevAgentPanel({
             <select
               aria-label="Target Studio Project"
               value={selectedId}
-              onChange={(e) => setSelectedId(e.target.value)}
+              disabled={busy}
+              onChange={(e) => {
+                setSelectedId(e.target.value);
+                setOutput("");
+                setContext("");
+              }}
               className="pill"
               style={{ maxWidth: 180 }}
             >
@@ -256,7 +327,11 @@ export function DevAgentPanel({
           <button
             type="button"
             className="pill"
-            onClick={() => cancelDevAgentRun(userId)}
+            onClick={() =>
+              controller.current
+                ? controller.current.abort()
+                : cancelDevAgentRun(userId)
+            }
           >
             <Square size={12} /> Stop
           </button>
@@ -273,8 +348,32 @@ export function DevAgentPanel({
         )}
       </div>
 
+      <details>
+        <summary>Developer tools</summary>
+        <p>
+          Enter /find_symbol MyComponent, /research npm react@19.0.0 or
+          /run_script {'{"path":"test.js"}'}
+        </p>
+        <small>{names.join(" · ")}</small>
+      </details>
+      {output && (
+        <pre
+          style={{ maxHeight: 220, overflow: "auto", whiteSpace: "pre-wrap" }}
+        >
+          {output}
+        </pre>
+      )}
+      {context && onContext && (
+        <button className="pill" onClick={() => onContext(context)}>
+          Add reviewed snippets to chat draft
+        </button>
+      )}
       {error && (
-        <p className="muted" role="alert" style={{ color: "var(--danger)", fontSize: 12 }}>
+        <p
+          className="muted"
+          role="alert"
+          style={{ color: "var(--danger)", fontSize: 12 }}
+        >
           {error}
         </p>
       )}
@@ -318,7 +417,14 @@ export function DevAgentPanel({
               aria-label="Confirm destructive action"
               style={{ padding: 10, display: "grid", gap: 8 }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 12,
+                }}
+              >
                 <ShieldAlert size={14} />
                 <span>{run.pendingConfirmation.reason}</span>
               </div>
@@ -343,7 +449,14 @@ export function DevAgentPanel({
           )}
 
           {run.summary && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                fontSize: 12,
+              }}
+            >
               <CheckCircle2 size={14} />
               <span>{run.summary}</span>
             </div>
@@ -367,7 +480,10 @@ export function DevAgentPanel({
           {run.changes.length > 0 && (
             <details className="run-log">
               <summary>
-                <FileCode2 size={12} style={{ display: "inline", marginRight: 6 }} />
+                <FileCode2
+                  size={12}
+                  style={{ display: "inline", marginRight: 6 }}
+                />
                 Changes · {run.changes.length} file(s)
               </summary>
               <div style={{ display: "grid", gap: 8, marginTop: 6 }}>
@@ -438,16 +554,20 @@ export function DevAgentPanel({
                 </button>
               )}
             {run.preRunCheckpointId && activeProject && (
-              <button
-                type="button"
-                className="pill"
-                onClick={handleRollback}
-              >
+              <button type="button" className="pill" onClick={handleRollback}>
                 <RotateCcw size={12} /> Rollback Checkpoint
               </button>
             )}
             {run.stage === "failed" && (
-              <span className="muted" style={{ fontSize: 11, display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <span
+                className="muted"
+                style={{
+                  fontSize: 11,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
                 <AlertTriangle size={12} /> Fix or rollback before retrying.
               </span>
             )}

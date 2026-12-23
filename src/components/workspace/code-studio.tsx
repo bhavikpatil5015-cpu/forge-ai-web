@@ -1,4 +1,5 @@
 "use client";
+import {lookup,graphKey} from "@/lib/engine/client";
 import dynamic from "next/dynamic";
 import { validTree, unpack } from "@/lib/archive";
 import { inspect } from "@/lib/cortex";
@@ -231,6 +232,31 @@ export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnT
   );
   const dirty = activeFile !== null && draftContent !== activeFile.content;
 
+  const [graphStatus,setGraphStatus]=useState("")
+  useEffect(()=>{
+    if(!activeProject)return
+    const controller=new AbortController()
+    const timer=setTimeout(()=>{
+      lookup(userId,activeProject,"index_project","",0,controller.signal,setGraphStatus)
+        .then(result=>setGraphStatus(String((result as {indexed:number}).indexed)+" indexed"))
+        .catch(()=>{if(!controller.signal.aborted)setGraphStatus("index unavailable")})
+    },450)
+    return ()=>{clearTimeout(timer);controller.abort()}
+  },[userId,activeProject])
+  useEffect(()=>{
+    const refresh=()=>{
+      const raw=localStorage.getItem(storageKey)
+      if(raw===baseline.current)return
+      if(dirty||busy){setFailure("External change detected. Export your draft before reloading.");return}
+      const next=loadProjects(storageKey)
+      baseline.current=raw
+      setProjects(next)
+      setDraftContent(next.find(p=>p.id===activeProjectId)?.files.find(f=>f.path===activeFilePath)?.content??"")
+    }
+    window.addEventListener(storageKey,refresh)
+    window.addEventListener("storage",refresh)
+    return ()=>{window.removeEventListener(storageKey,refresh);window.removeEventListener("storage",refresh)}
+  },[storageKey,dirty,busy,activeProjectId,activeFilePath])
   const logEvent = useCallback(
     (stage: DevActivityEvent["stage"], label: string, detail?: string) => {
       setEvents((prev) =>
@@ -369,6 +395,7 @@ export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnT
     setActiveFilePath(fallback?.files[0]?.path ?? null);
     setDraftContent(fallback?.files[0]?.content ?? "");
     setStatus(`Deleted "${activeProject.name}"`);
+    void import("idb-keyval").then(db=>db.del(graphKey(userId,activeProject.id))).catch(()=>{});
     logEvent("editing", `Deleted project ${activeProject.name}`);
   }
 
@@ -692,6 +719,7 @@ export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnT
           : failure ||
             status ||
             "Local workspace · cloud sync requires reviewed migration"}
+        {activeProject && graphStatus && " · CodeGraph "+graphStatus}
       </div>
       <div style={{ display: "contents" }} inert={busy}>
         <div className="studio-topbar">

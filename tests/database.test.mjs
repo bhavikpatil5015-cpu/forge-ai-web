@@ -95,6 +95,58 @@ insert into storage.objects values('forge-private','${a}/file');`);
       /Project quota/,
     );
     const v2 = await push(v, { "a.js": "three" });
+    const job = crypto.randomUUID(),
+      child = crypto.randomUUID();
+    const task = (id, action, parent = null) =>
+      scalar(
+        "select engine_task('p',$1,$2,$3,'{}',$4)",
+        id,
+        action,
+        v2,
+        parent,
+      );
+    assert.equal(await task(job, "request"), "waiting");
+    assert.equal(await task(job, "approve"), "queued");
+    assert.equal(await task(job, "enqueue"), "queued");
+    assert.equal(await task(job, "pause"), "paused");
+    assert.equal(await task(child, "enqueue", job), "queued");
+    await assert.rejects(db.exec("select engine_tick()"), /permission denied/);
+    await db.exec("set role service_role");
+    assert.equal(await scalar("select engine_tick()"), null);
+    await db.exec("set role authenticated");
+    assert.equal(await task(job, "resume"), "queued");
+    await db.exec("set role service_role");
+    await db.exec("begin; select engine_tick(); rollback");
+    assert.equal(await scalar("select engine_tick()"), job);
+    assert.equal(await scalar("select engine_tick()"), child);
+    await db.exec("set role authenticated");
+    assert.equal(
+      await scalar(
+        "select count(*) from engine_jobs where checkpoint is not null",
+      ),
+      2,
+    );
+    const cancel = crypto.randomUUID(),
+      dependent = crypto.randomUUID();
+    assert.equal(await task(cancel, "enqueue"), "queued");
+    assert.equal(await task(dependent, "enqueue", cancel), "queued");
+    assert.equal(await task(cancel, "cancel"), "cancelled");
+    await db.exec("set role service_role");
+    assert.equal(await scalar("select engine_tick()"), dependent);
+    await db.exec("set role authenticated");
+    assert.equal(
+      await scalar("select state from engine_jobs where id=$1", dependent),
+      "failed",
+    );
+    assert.ok(
+      (await scalar(
+        "select version from workspace_signals where topic='operations'",
+      )) > 0,
+    );
+    await assert.rejects(
+      db.exec("update engine_jobs set state='completed'"),
+      /permission denied/,
+    );
     const files = await scalar("select files from studio_projects");
     assert.equal(files["a.js"].previous, "one");
     assert.equal(files["b.js"].content, "two");
@@ -104,6 +156,7 @@ insert into storage.objects values('forge-private','${a}/file');`);
     );
     await db.exec(`set test.uid='${b}'`);
     assert.equal(await scalar("select count(*) from studio_projects"), 0);
+    assert.equal(await scalar("select count(*) from engine_jobs"), 0);
     await assert.rejects(push(v2, {}, true), /Revision conflict/);
     await db.exec(`set test.uid='${a}'`);
     assert.equal(await push(v2, {}, true), 0);

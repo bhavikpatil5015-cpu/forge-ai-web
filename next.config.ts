@@ -1,6 +1,18 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  webpack(config, { isServer }) {
+    // Tree-sitter loads and parses only in the browser indexing Worker.
+    if (isServer) config.resolve.alias["web-tree-sitter$"] = false;
+    if (!isServer)
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        fs: false,
+        "fs/promises": false,
+        module: false,
+      };
+    return config;
+  },
   poweredByHeader: false,
   async headers() {
     return [

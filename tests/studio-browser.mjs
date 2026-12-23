@@ -50,6 +50,10 @@ try {
     await p.getByPlaceholder("Project name…").fill("Browser project");
     await button(p, "Create").click();
     await p.getByLabel("Edit index.html").waitFor();
+    await p
+      .getByText(/CodeGraph [1-9]\d* indexed/)
+      .first()
+      .waitFor();
     assert.ok(
       await p.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -104,6 +108,26 @@ try {
       .first()
       .waitFor();
     if (width === 1440) {
+      p.on("dialog", (dialog) => dialog.accept());
+      const dev = p.getByLabel("Development task", { exact: true });
+      const tool = async (command, expected) => {
+        await dev.fill(command);
+        await dev.press("Enter");
+        await p
+          .locator('section[aria-label="Development Agent"] pre')
+          .filter({ hasText: expected })
+          .first()
+          .waitFor({ timeout: 25000 });
+      };
+      await tool("/search_code browser", "app.js");
+      await tool(
+        '/create_file {"path":"check.ts","content":"const num:number=42;console.log(num)"}',
+        "check.ts",
+      );
+      await tool('/run_script {"path":"check.ts"}', '"exitCode": 0');
+      await tool("/git_init", "main");
+      await tool("/git_commit browser", /[a-f0-9]{40}/);
+      await tool("/git_log", "browser");
       await nav(p, BRAND.products.studio);
       await p.getByTitle("app.js", { exact: true }).click();
       await editor.click();

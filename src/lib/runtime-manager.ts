@@ -36,12 +36,12 @@ export class RuntimeManager {
       this.current ||
       start - this.last < 500 ||
       normalizePath(file.path) !== file.path ||
-      !/[.]js$/i.test(file.path) ||
+      !/[.][jt]s$/i.test(file.path) ||
       new TextEncoder().encode(file.content).length > MAX_FILE_BYTES ||
       stdin.length > 4096
     )
       throw Error(
-        "Only one bounded .js script can run at a time. Retry after 500 ms.",
+        "Only one bounded .js or .ts script can run at a time. Retry after 500 ms.",
       );
     this.last = start;
     const worker = new Worker(new URL("./quick.worker.ts", import.meta.url));

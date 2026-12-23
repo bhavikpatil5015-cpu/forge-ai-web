@@ -1,7 +1,6 @@
 import { researchPlan, research } from "./research.ts";
 import type { Activity } from "./browser.ts";
 import { understand, preparePlan } from "../lib/planning.ts";
-import { solveMathPrompt } from "../lib/math.ts";
 import { Problem } from "./security.ts";
 
 import { team } from "./team.ts";
@@ -37,13 +36,6 @@ export function orchestrate(input: Job, history: Turn[]) {
     input.files.length > 0,
   );
   const web = researchPlan(input);
-  const math =
-    !web &&
-    !input.files.length &&
-    !input.structured &&
-    (input.kind === "assistant" || input.kind === "agent")
-      ? solveMathPrompt(input.prompt)
-      : null;
   if (
     input.automatic &&
     input.conversation &&
@@ -54,7 +46,6 @@ export function orchestrate(input: Job, history: Turn[]) {
     input.kind === "agent" && decision.route.intent === "development";
   return {
     web,
-    deterministic: Boolean(math),
     async run(
       scope: string,
       docs: string[],
@@ -68,11 +59,6 @@ export function orchestrate(input: Job, history: Turn[]) {
         record: () => Promise<void>;
       },
     ) {
-      if (math) {
-        signal.throwIfAborted();
-        send({ stage: "Computing deterministic result" });
-        return math.markdown;
-      }
       if (web)
         return research(
           web,

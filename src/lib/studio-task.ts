@@ -15,6 +15,7 @@ export type StudioTask = {
   step: number;
   attempt: number;
   error?: string;
+  results?: {path:string;exitCode:number|null;durationMs:number}[];
 };
 const key = (user: string) => "forge:studio-task:" + user;
 const active = new Map<string, { runtime: RuntimeManager; stop: boolean }>();
@@ -130,6 +131,7 @@ export async function runTask(
             }
           });
           if (buffer) save(buffer);
+          (task.results??=[]).push({path:file.path,exitCode:r.exitCode,durationMs:r.durationMs});
           save(
             file.path +
               " · exit " +
@@ -155,6 +157,7 @@ export async function runTask(
         clearInterval(timer);
         state.runtime.cancel();
         active.delete(user);
+        window.dispatchEvent(new CustomEvent("orivelo-runtime",{detail:{user,task}}));
       }
     },
   );

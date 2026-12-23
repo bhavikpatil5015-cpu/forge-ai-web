@@ -71,14 +71,12 @@ export const POST = route(async (req) => {
   const pipeline = orchestrate(input, history);
   checkResearchAccess(pipeline.web);
   const provider =
-    pipeline.web || pipeline.deterministic ? undefined : runtime();
+    pipeline.web ? undefined : runtime();
   const requestId = input.request;
   console.info("[orivelo:run] request_validated", {
     requestId,
     kind: input.kind,
-    provider: pipeline.deterministic
-      ? "deterministic"
-      : pipeline.web
+    provider: pipeline.web
         ? "research"
         : provider?.kado
           ? "kado"

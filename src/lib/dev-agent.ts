@@ -9,6 +9,7 @@
  * enforces bounded retries & loop detection, and respects provider restrictions honestly.
  */
 
+import {invoke} from "./engine/registry.ts"
 import { repair } from "./changes.ts";
 import { analyzeProject, diagnose, inspect, type CortexReport } from "./cortex.ts";
 import {
@@ -122,7 +123,7 @@ const STORAGE_PREFIX = "orivelo:dev-agent:";
 
 const activeRuns = new Map<
   string,
-  { stop: boolean; runtime: RuntimeManager }
+  { stop: boolean; runtime: RuntimeManager; abort:AbortController }
 >();
 
 export function devAgentEventName(userId: string) {
@@ -154,6 +155,7 @@ export function cancelDevAgentRun(userId: string) {
   const active = activeRuns.get(userId);
   if (active) {
     active.stop = true;
+    active.abort.abort();
     active.runtime.cancel();
   }
   const current = readDevAgentRun(userId);
@@ -586,7 +588,8 @@ export async function runDevAgentWorkflow(
   existingRun?: DevAgentRun,
   confirmationDecision?: { approved: boolean },
 ): Promise<{ run: DevAgentRun; project: DevProject }> {
-  const control = { stop: false, runtime: new RuntimeManager() };
+  let focus:string[]=[]
+  const control = { abort:new AbortController(),stop: false, runtime: new RuntimeManager() };
   activeRuns.set(userId, control);
 
   let project = initialProject;
@@ -664,6 +667,12 @@ export async function runDevAgentWorkflow(
       if (run.stage === "inspect") {
         addRole("Architect");
         const inspection = inspect(project.files, run.request);
+        if(typeof Worker!=="undefined"){
+          const hit=await invoke({user:userId,project,signal:control.abort.signal},{tool:"get_relevant_context",query:request.slice(0,500)})
+          if(hit.ok && Array.isArray(hit.data))focus=hit.data.map(f=>f.path)
+          else emit("CodeGraph unavailable. Using local static inspection.")
+        }
+        if(focus.length)inspection.focus=focus;
         const analysis = analyzeProject(project.files);
         emit(
           `Architect [Inspect]: scanned ${analysis.fileCount} files (~${analysis.estimatedTokens} tokens), focus: ${inspection.focus.slice(0, 4).join(", ") || "none"}`,
@@ -676,6 +685,7 @@ export async function runDevAgentWorkflow(
       if (run.stage === "plan") {
         addRole("Architect");
         const inspection = inspect(project.files, run.request);
+        if(focus.length)inspection.focus=focus;
         run.plan = preparePlan(run.request, inspection);
         emit(
           `Architect [Plan]: prepared ${run.plan.steps.length}-step plan (${run.plan.complexity})`,
