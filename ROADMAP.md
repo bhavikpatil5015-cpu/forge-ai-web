@@ -114,11 +114,17 @@ Local verification after final edits passed `pnpm typecheck`, `pnpm lint` (0 err
 
 ## Phase 3 — Autonomous Development Agent
 
+**Status — implemented (local verification complete; remote execution & authorized coding model remain deferred).**
+
 | Module | Status | Notes |
 | --- | --- | --- |
-| Multi-file planning, patch review & deterministic fixes | partial | Narrow deterministic review fixes exist in `src/lib/changes.ts`; autonomous LLM edits disabled. |
-| Iterative test-fix-verify loop | pending | Blocked on Phase 2 coding provider and Phase 4 execution sandbox. |
-| Persistent resumable task queue | partial | Local Web Lock + browser storage task tracking exists; durable remote queue pending. |
+| Unified Development Agent & sequential roles (`src/lib/dev-agent.ts`) | verified | State-driven workflow (`understand → inspect → plan → implement → validate → debug → review → complete`) invoking only needed sequential roles (`Architect`, `Developer`, `Debugger`, `Tester`, `Reviewer`). Enforces bounded retries (`3`), step cap (`14`), loop detection, and history summarization. |
+| Secure Studio tool layer (`src/lib/dev-tools.ts`) | verified | Schema-validated `readFileTool`, `createFileTool`, `editFileTool`, `applyPatchTool`, `renameFileTool`, `deleteFileTool`, `searchProjectTool`, `createCheckpointTool`, `restoreCheckpointTool`, and ZIP import/export. Enforces path normalization, sensitive-file protection (`.env`, `wrangler.jsonc`, keys/locks), revision checks, and explicit confirmation for destructive edits. |
+| Multi-file creation, debugging & review (`src/lib/dev-agent.ts`) | verified | Verified by `tests/phase3-agent.test.mjs`: multi-file website scaffolding (`index.html`, `styles.css`, `app.js`, `README.md`), API/SQL schema scaffolding, targeted patching, deterministic JSON/JS/missing-asset debugging (`Debugger`), QuickJS/Preview/Cortex validation (`Tester`), and secret/change-verification gating (`Reviewer`). |
+| Live Development Experience (`src/components/workspace/dev-agent-panel.tsx`) | implemented | Integrated into Agent mode in `chat-workspace.tsx` and synced with Code Studio (`forge:dev-projects:<userId>`). Displays active role, workflow stages, expandable diffs, real validation results, destructive-action confirmation, and Stop / Resume / Rollback controls. |
+| Provider restriction honesty & execution limits | verified | Respects `codingRoute()` (`src/server/providers.ts`): never routes autonomous coding loops through Kado; surfaces provider limitation notice instead of simulating LLM coding. Uses QuickJS WASM + Preview + Cortex static analysis only (Node/Python/shell/build execution deferred to Phase 4). |
+
+Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), **91/91** unit tests (`pnpm test`, including `tests/phase3-agent.test.mjs`), `pnpm build` (`next build --webpack`), `pnpm test:browser` (`390px`, `768px`, `1440px`), and `node tests/studio-browser.mjs` (`390px`, `768px`, `1440px`). Remaining blockers before full LLM-driven autonomous coding: configuring an authorized `coding-runtime` provider slot and Phase 4 isolated execution sandbox.
 
 ---
 

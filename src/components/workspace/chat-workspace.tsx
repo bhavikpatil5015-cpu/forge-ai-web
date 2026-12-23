@@ -1,4 +1,5 @@
 import { TaskPanel } from "./studio-task";
+import { DevAgentPanel } from "./dev-agent-panel";
 import { Bot, Sparkles } from "lucide-react";
 import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
@@ -57,6 +58,9 @@ function ChatWorkspace({
       <div className="chat-shell is-empty">
         <div className="chat-empty-stage">
           {isAgent && userId && <TaskPanel user={userId} />}
+          {isAgent && userId && (
+            <DevAgentPanel userId={userId} onOpenStudio={onOpenStudio} />
+          )}
           {welcome}
           {composer}
         </div>
