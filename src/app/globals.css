@@ -3466,6 +3466,89 @@ details[open] .chev-closed { display: none; }
   }
 }
 
+/* ==========================================================================
+   Phase 4.2 — Complete Monochrome Design System Refinement & Accessibility
+   ========================================================================== */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 1.5px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+.chat-feed,
+.side-list,
+.studio-explorer,
+.settings-main,
+.model-picker-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-rule) transparent;
+}
+
+.app-shell,
+.app-main,
+.chat-shell,
+.settings-shell {
+  overflow-x: hidden;
+}
+
+.composer-box {
+  border: 1px solid var(--color-rule);
+  background: var(--color-surface);
+  transition: border-color 140ms ease;
+}
+.composer-box:focus-within {
+  border-color: var(--color-ink);
+}
+
+.composer-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.composer-mode-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.mode-tab {
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.thread-row.is-active {
+  background: var(--color-surface);
+}
+.thread-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-ink);
+  flex: none;
+}
+
+@media (max-width: 380px) {
+  .app-top {
+    padding-inline: 8px;
+  }
+  .composer {
+    padding-inline: 8px;
+  }
+  .composer-hint {
+    display: none;
+  }
+  .model-picker-trigger {
+    padding-inline: 8px;
+    font-size: 11.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-box,
+  .mode-tab {
+    transition: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;

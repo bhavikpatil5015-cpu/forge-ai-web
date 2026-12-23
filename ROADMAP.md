@@ -196,7 +196,17 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 | Live OpenRouter discovery (`src/server/model-registry.ts`, `/api/models`) | implemented | Cached 10m live fetch, strict zero-cost pricing check (`prompt === 0 && completion === 0`), deprecation/context flags, honest fallback allowlist. |
 | Capability-aware router (`src/lib/models.ts`) | implemented | `Auto` / `Free` / `Manual` modes across `coding`, `reasoning`, `general`, `multimodal`, and `tools`. Never silently falls back to paid models. |
 | Independent model prefs (`use-conversations.ts`) | implemented | Separate `forge:<user>:model:assistant` and `forge:<user>:model:agent` persistence. |
-| Monochrome Model Picker (`model-picker.tsx`, `globals.css`) | implemented | Searchable modal/mobile drawer, capability filters, `44px` touch targets, safe-area insets, reduced-motion support. |
+| Monochrome Model Picker (`model-picker.tsx`, `globals.css`) | verified (local) | Searchable modal/mobile drawer, capability filters, `44px` touch targets, safe-area insets, reduced-motion support. |
+
+---
+
+## Phase 4.2 — Product UI/UX Refinement & Live Provider Status (Local)
+
+**Status — verified locally (`113/113` tests, `pnpm build`, Chromium `390/768/1440px`); Linux CI triggered.** See [PHASE4.2.md](PHASE4.2.md) for details.
+
+- Added global monochrome `:focus-visible` outlines, thin monochrome scrollbars, `overflow-x: hidden` guards, refined composer focus border, and `<= 380px` mobile tightening in `src/app/globals.css`.
+- Added live `GET /api/models` provider/free-only/catalog status inside `Settings → Intelligence` (`src/components/workspace/account.tsx`).
+- Preserved landing page, OpenRouter free-only protections, CodeGraph/Research/Self-Healing/Execution engines, and pending migrations.
 
 ---
 

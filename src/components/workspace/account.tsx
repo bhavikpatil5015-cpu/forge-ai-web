@@ -168,6 +168,37 @@ export function Settings({
     builtAt: string;
     dirty?: boolean;
   } | null>(null);
+  const [modelStatus, setModelStatus] = useState<{
+    activeProvider: string;
+    freeOnly: boolean;
+    source: string;
+    defaultModel: string | null;
+    freeCount: number;
+  } | null>(null);
+  useEffect(() => {
+    if (category !== "intelligence" || modelStatus) return;
+    let active = true;
+    fetch("/api/models", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setModelStatus({
+          activeProvider: String(data.activeProvider ?? "none"),
+          freeOnly: Boolean(data.freeOnly),
+          source: String(data.source ?? "fallback-allowlist"),
+          defaultModel: data.defaultModel ?? null,
+          freeCount: Array.isArray(data.models)
+            ? data.models.filter((m: { free?: boolean }) => m.free).length
+            : 0,
+        });
+      })
+      .catch(() => {
+        /* Keep unavailable state honest */
+      });
+    return () => {
+      active = false;
+    };
+  }, [category, modelStatus]);
   useEffect(() => {
     if (category !== "about" || deployInfo) return;
     let active = true;
@@ -495,6 +526,23 @@ export function Settings({
                 <span>Structured planning and optional read-only web research.</span>
               </div>
               <span className="pill">Read-only</span>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Inference provider</strong>
+                <span>
+                  {modelStatus
+                    ? modelStatus.activeProvider === "openrouter"
+                      ? `OpenRouter active (${modelStatus.source === "live-openrouter" ? "live catalog" : "verified allowlist"}, ${modelStatus.freeCount} free models)`
+                      : modelStatus.activeProvider === "none"
+                        ? "No inference key configured in this environment."
+                        : `${modelStatus.activeProvider} active`
+                    : "Checking provider status…"}
+                </span>
+              </div>
+              <span className="pill">
+                {modelStatus?.freeOnly ? "Free-only" : modelStatus ? "Standard" : "…"}
+              </span>
             </div>
             <div className="settings-row">
               <div className="settings-row-info">
