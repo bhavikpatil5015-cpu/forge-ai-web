@@ -118,13 +118,53 @@ export async function investigate(q: string, signal: AbortSignal) {
     }),
   );
   signal.throwIfAborted();
+  const rankedSources = sources
+    .flatMap((s) =>
+      s.status === "fulfilled" && s.value.excerpt ? [s.value] : [],
+    )
+    .sort((a, b) => b.score - a.score);
   return {
     untrusted: true,
-    sources: sources
-      .flatMap((s) =>
-        s.status === "fulfilled" && s.value.excerpt ? [s.value] : [],
-      )
-      .sort((a, b) => b.score - a.score),
+    instructionIsolation: "data-only" as const,
+    citationsVerified: rankedSources.every((s) => verifyCitationUrl(s.url)),
+    sources: rankedSources,
+  };
+}
+
+export function verifyCitationUrl(url: string): boolean {
+  const npm =
+    /^https:\/\/registry\.npmjs\.org\/(?:@[\w-]+%2F)?[a-z0-9][\w.-]*\/(?:latest|\d+\.\d+\.\d+)$/.test(
+      url,
+    );
+  return npm || Boolean(approved(url));
+}
+
+export function analyzePackageCompatibility(meta: {
+  name?: string;
+  version?: string;
+  engines?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  deprecated?: string | boolean;
+}) {
+  const warnings: string[] = [];
+  if (meta.deprecated) {
+    warnings.push(
+      typeof meta.deprecated === "string"
+        ? `Deprecated: ${meta.deprecated}`
+        : "Package version is deprecated.",
+    );
+  }
+  const nodeEngine = meta.engines?.node;
+  const peers = Object.entries(meta.peerDependencies ?? {}).map(
+    ([pkgName, range]) => ({ package: pkgName, range }),
+  );
+  return {
+    name: meta.name ?? "unknown",
+    version: meta.version ?? "unknown",
+    deprecated: Boolean(meta.deprecated),
+    nodeEngine: nodeEngine ?? null,
+    peerDependencies: peers,
+    warnings,
   };
 }
 export async function mcp(

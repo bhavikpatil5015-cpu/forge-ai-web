@@ -9,7 +9,14 @@
  * enforces bounded retries & loop detection, and respects provider restrictions honestly.
  */
 
-import {invoke} from "./engine/registry.ts"
+import { invoke } from "./engine/registry.ts";
+import {
+  classifyError,
+  createSelfHealState,
+  markSelfHealRetest,
+  recordFailureAndCheckLoop,
+  type SelfHealState,
+} from "./engine/self-heal.ts";
 import { repair } from "./changes.ts";
 import { analyzeProject, diagnose, inspect, type CortexReport } from "./cortex.ts";
 import {
@@ -99,6 +106,8 @@ export interface DevAgentRun {
   pendingConfirmation?: ToolConfirmationRequest;
   error?: string;
   errorHashes: string[];
+  selfHeal?: SelfHealState;
+  verificationMode?: "runtime_verified" | "static_analysis";
 }
 
 export interface DevAgentHooks {
@@ -667,10 +676,23 @@ export async function runDevAgentWorkflow(
       if (run.stage === "inspect") {
         addRole("Architect");
         const inspection = inspect(project.files, run.request);
-        if(typeof Worker!=="undefined"){
-          const hit=await invoke({user:userId,project,signal:control.abort.signal},{tool:"get_relevant_context",query:request.slice(0,500)})
-          if(hit.ok && Array.isArray(hit.data))focus=hit.data.map(f=>f.path)
-          else emit("CodeGraph unavailable. Using local static inspection.")
+        if (typeof Worker !== "undefined") {
+          const hit = await invoke(
+            { user: userId, project, signal: control.abort.signal },
+            { tool: "get_relevant_context", query: request.slice(0, 500) },
+          );
+          if (hit.ok && Array.isArray(hit.data))
+            focus = hit.data.map((f) => f.path);
+          else emit("CodeGraph unavailable. Using local static inspection.");
+          const cycles = await invoke(
+            { user: userId, project, signal: control.abort.signal },
+            { tool: "detect_cycles" },
+          );
+          if (cycles.ok && Array.isArray(cycles.data) && cycles.data.length > 0) {
+            emit(
+              `CodeGraph [Cycles]: detected ${cycles.data.length} circular dependency chain(s)`,
+            );
+          }
         }
         if(focus.length)inspection.focus=focus;
         const analysis = analyzeProject(project.files);
@@ -855,15 +877,38 @@ export async function runDevAgentWorkflow(
           hooks,
         );
         run.validation = entries;
+        const ranRuntime = entries.some(
+          (e) =>
+            e.kind === "quickjs" &&
+            !/unavailable/i.test(e.summary),
+        );
+        run.verificationMode = ranRuntime ? "runtime_verified" : "static_analysis";
         const failed = entries.filter((e) => !e.ok);
+        if (run.selfHeal) {
+          run.selfHeal = markSelfHealRetest(
+            run.selfHeal,
+            failed.length === 0,
+            ranRuntime,
+          );
+        }
         emit(
-          `Tester [Validate]: ${entries.length} check(s) run (${failed.length} failed)`,
+          `Tester [Validate · ${run.verificationMode}]: ${entries.length} check(s) run (${failed.length} failed)`,
         );
         if (failed.length > 0 && run.taskKind !== "review") {
+          const primaryDiag = classifyError(
+            failed[0].stderr || failed[0].summary,
+            failed[0].target,
+          );
+          const healState =
+            run.selfHeal ?? createSelfHealState(MAX_ATTEMPTS, ranRuntime);
+          const check = recordFailureAndCheckLoop(healState, primaryDiag);
+          run.selfHeal = check.next;
           const hash = `${run.stage}:${failed.map((f) => `${f.target}:${f.summary}`).join("|")}`;
-          if (run.errorHashes.includes(hash)) {
+          if (!check.allowRepair || run.errorHashes.includes(hash)) {
             run.stage = "failed";
-            run.error = `Loop detected: repeated validation failure (${failed[0].summary})`;
+            run.error =
+              check.reason ??
+              `Loop detected: repeated validation failure (${failed[0].summary})`;
             emit(run.error);
             break;
           }
@@ -895,14 +940,20 @@ export async function runDevAgentWorkflow(
           continue;
         }
         const diag = run.validation
-          .filter((v) => !v.ok && v.stderr)
+          .filter((v) => !v.ok)
           .map((v) => {
-            const d = diagnose(v.stderr ?? "");
-            return `${v.target}: ${d.kind}${d.locations.length ? ` (${d.locations.join(", ")})` : ""}`;
+            const structured = classifyError(v.stderr || v.summary, v.target);
+            const d = v.stderr ? diagnose(v.stderr) : null;
+            const locs = structured.frames.length
+              ? ` (${structured.frames.map((f) => f.raw).join(", ")})`
+              : d?.locations.length
+                ? ` (${d.locations.join(", ")})`
+                : "";
+            return `${v.target}: [${structured.category}] ${structured.rootCause}${locs}`;
           });
         emit(
           diag.length
-            ? `Debugger [Debug]: diagnosed ${diag.join("; ")}`
+            ? `Debugger [Analyze]: ${diag.join("; ")}`
             : "Debugger [Debug]: no automatic deterministic patch applicable",
         );
         run.stage = "review";

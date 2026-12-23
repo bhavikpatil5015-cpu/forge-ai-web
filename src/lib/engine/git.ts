@@ -30,6 +30,66 @@ export async function localGit(
       await git.branch({ ...repo, ref: value });
       return git.listBranches(repo);
     }
+    if (op === "git_checkout") {
+      if (!/^[a-zA-Z][\w-]{0,60}$/.test(value)) throw Error("Invalid branch");
+      const branches = await git.listBranches(repo);
+      if (!branches.includes(value)) throw Error("Branch not found");
+      const currentHead = await git.resolveRef({ ...repo, ref: "HEAD" }).catch((e) => {
+        if (e.code === "NotFoundError") return;
+        throw e;
+      });
+      if (currentHead) {
+        const curPaths = await git.listFiles({ ...repo, ref: currentHead });
+        const eligibleNow = p.files.filter(eligible);
+        for (const path of new Set([...curPaths, ...eligibleNow.map((f) => f.path)])) {
+          const before = curPaths.includes(path)
+            ? new TextDecoder().decode(
+                (await git.readBlob({ ...repo, oid: currentHead, filepath: path })).blob,
+              )
+            : undefined;
+          const after = eligibleNow.find((f) => f.path === path)?.content;
+          if (before !== after) {
+            throw Error("Commit or restore uncommitted changes before switching branches");
+          }
+        }
+      }
+      await git.writeRef({ ...repo, ref: "HEAD", value: "refs/heads/" + value, symbolic: true, force: true });
+      return { branch: value, branches };
+    }
+    if (op === "git_merge_preview") {
+      if (!/^[a-zA-Z][\w-]{0,60}$/.test(value)) throw Error("Invalid branch");
+      const branches = await git.listBranches(repo);
+      if (!branches.includes(value)) throw Error("Branch not found");
+      const currentOid = await git.resolveRef({ ...repo, ref: "HEAD" }).catch(() => undefined);
+      const targetOid = await git.resolveRef({ ...repo, ref: "refs/heads/" + value }).catch(() => undefined);
+      if (!currentOid || !targetOid) {
+        return { source: branch, target: value, fastForward: false, conflicts: [], changes: [] };
+      }
+      if (currentOid === targetOid) {
+        return { source: branch, target: value, fastForward: true, conflicts: [], changes: [] };
+      }
+      const curPaths = await git.listFiles({ ...repo, ref: currentOid });
+      const tgtPaths = await git.listFiles({ ...repo, ref: targetOid });
+      const conflicts: string[] = [];
+      const changes: { path: string; status: "added" | "deleted" | "modified" }[] = [];
+      for (const path of new Set([...curPaths, ...tgtPaths])) {
+        const curBlob = curPaths.includes(path)
+          ? new TextDecoder().decode((await git.readBlob({ ...repo, oid: currentOid, filepath: path })).blob)
+          : undefined;
+        const tgtBlob = tgtPaths.includes(path)
+          ? new TextDecoder().decode((await git.readBlob({ ...repo, oid: targetOid, filepath: path })).blob)
+          : undefined;
+        if (curBlob !== tgtBlob) {
+          if (curBlob !== undefined && tgtBlob !== undefined) {
+            conflicts.push(path);
+            changes.push({ path, status: "modified" });
+          } else {
+            changes.push({ path, status: curBlob === undefined ? "added" : "deleted" });
+          }
+        }
+      }
+      return { source: branch, target: value, fastForward: false, conflicts, changes };
+    }
     const head = await git.resolveRef({ ...repo, ref: "HEAD" }).catch((e) => {
       if (e.code === "NotFoundError") return;
       throw e;

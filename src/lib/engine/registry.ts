@@ -16,10 +16,16 @@ const graph = [
   "find_symbol",
   "find_references",
   "get_dependencies",
+  "get_reverse_dependencies",
   "get_related_files",
+  "detect_cycles",
+  "get_component_tree",
+  "get_api_db_map",
   "get_project_structure",
   "analyze_change_impact",
+  "analyze_change_impact_detail",
   "get_relevant_context",
+  "build_context_pack",
 ] as const;
 const runtime = [
   "runtime_status",
@@ -39,6 +45,8 @@ const git = [
   "git_log",
   "git_branch",
   "git_branches",
+  "git_checkout",
+  "git_merge_preview",
   "git_restore",
 ] as const;
 const mutation = [
@@ -118,6 +126,7 @@ export async function invoke(ctx: Context, input: Request): Promise<Result> {
         "git_status",
         "git_diff",
         "git_branches",
+        "git_merge_preview",
         ...remoteOnly,
       ]) &&
       !ctx.approve?.(req)

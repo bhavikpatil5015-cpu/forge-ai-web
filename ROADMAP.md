@@ -128,6 +128,24 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
+## Phase 3.2 — Advanced Autonomous Development Engine
+
+**Status — implemented (local verification complete; hosted migrations, queue consumer, and remote sandbox remain gated).** See [PHASE3.2.md](PHASE3.2.md) for full details and benchmarks.
+
+| Module | Status | Notes |
+| --- | --- | --- |
+| CodeGraph 2.0 (`src/lib/engine/graph.ts`) | verified | `tsconfig.json` path aliases, verified vs heuristic edge confidence, barrel re-exports, `get_reverse_dependencies`, `detect_cycles`, `get_component_tree`, `get_api_db_map`, `analyze_change_impact_detail`. |
+| Intelligent Context Engine (`src/lib/engine/context.ts`) | verified | Personalized PageRank power-iteration ranking, BM25 + symbol + path + stack-trace + recency weighting, deduplication, progressive expansion (`0/1/2`), strict UTF-8 byte budget. Zero embeddings required. |
+| Self-Healing Engine (`src/lib/engine/self-heal.ts`, `src/lib/dev-agent.ts`) | verified | Error classification (9 categories), stack-trace frame parsing, repeated-error fingerprinting, bounded attempts, explicit `runtime_verified` vs `static_analysis` mode. |
+| Persistent Autonomous Operations (`supabase/migrations/20261223010000_engine_v2.sql`) | partial | Verified locally in PGlite (leases, visibility-timeout reclaim, heartbeats, idempotent enqueue, stale-worker rejection, RLS). Awaiting approval to apply to hosted DB and activate consumer. |
+| Unified Execution Engine (`src/lib/engine/runtime.ts`) | verified | Full capability matrix covering JS/TS (QuickJS), preview, logs, cancellation, and honest unavailability for Node/Python/terminal/install/build/server. |
+| Technical Research Engine (`src/server/technical.ts`) | verified | `verifyCitationUrl()`, `analyzePackageCompatibility()`, and `instructionIsolation: "data-only"` untrusted framing. |
+| Advanced Git Engine (`src/lib/engine/git.ts`, `src/lib/engine/registry.ts`) | verified | `git_checkout` with uncommitted-change protection and non-destructive `git_merge_preview` conflict detection. |
+
+Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), **101/101** unit tests (`pnpm test`, including `tests/phase3.2.test.mjs`), `pnpm build` (`next build --webpack`), and `pnpm benchmark:engine` (cold indexing `-18.6%`, incremental `-16.9%`, PPR context pack `6.01 ms`).
+
+---
+
 ## Phase 4 — Secure Execution Infrastructure
 
 | Module | Status | Notes |

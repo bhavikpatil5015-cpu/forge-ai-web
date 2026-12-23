@@ -34,13 +34,27 @@ export interface IsolatedAdapter {
 }
 export function capabilities() {
   const { available } = new RuntimeManager().health();
+  const remote = getExecutionRuntimeStatus();
   return {
     browser: {
       available,
       languages: available ? ["js", "ts"] : [],
       standalone: true,
     },
-    remote: getExecutionRuntimeStatus(),
+    remote,
+    matrix: [
+      { id: "javascript", label: "JavaScript (standalone)", supported: available, runtime: "quickjs-wasm", reason: available ? "Isolated QuickJS WASM worker" : "Worker/WASM unavailable" },
+      { id: "typescript", label: "TypeScript (type-stripped)", supported: available, runtime: "quickjs-wasm", reason: available ? "Sucrase strip-types + QuickJS WASM (no type checking)" : "Worker/WASM unavailable" },
+      { id: "preview", label: "HTML/CSS static preview", supported: true, runtime: "sandbox-iframe", reason: "Scriptless sandboxed iframe" },
+      { id: "logs", label: "Execution logs", supported: true, runtime: "browser-local", reason: "Streamed into local Studio task log" },
+      { id: "cancellation", label: "Cancellation", supported: true, runtime: "quickjs-wasm", reason: "Worker termination & AbortSignal" },
+      { id: "node", label: "Node.js project runtime", supported: false, runtime: "remote-sandbox", reason: remote.reason },
+      { id: "python", label: "Python execution", supported: false, runtime: "remote-sandbox", reason: remote.reason },
+      { id: "terminal", label: "Terminal commands", supported: false, runtime: "remote-sandbox", reason: remote.reason },
+      { id: "install", label: "Package installation", supported: false, runtime: "remote-sandbox", reason: remote.reason },
+      { id: "build", label: "Framework builds", supported: false, runtime: "remote-sandbox", reason: remote.reason },
+      { id: "server", label: "Development servers", supported: false, runtime: "remote-sandbox", reason: remote.reason },
+    ],
   };
 }
 export async function runtimeTool(

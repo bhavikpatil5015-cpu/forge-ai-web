@@ -1,5 +1,12 @@
 import { Parser, Language, type Node } from "web-tree-sitter";
 import { normalizePath, type ProjectFile } from "../dev-workspace.ts";
+import {
+  buildContextPack,
+  rankFilesWithContext,
+  tokenizeWords,
+  type ContextEdge,
+  type ContextOptions,
+} from "./context.ts";
 
 const grammars = new Map(
   Object.entries({
@@ -17,6 +24,7 @@ const grammars = new Map(
 const languages = new Map<string, Language>();
 let init: Promise<void> | undefined;
 const browser = typeof process === "undefined" || !process.versions?.node;
+
 export function eligible({ path, content }: ProjectFile) {
   return (
     normalizePath(path) === path &&
@@ -32,14 +40,82 @@ export function eligible({ path, content }: ProjectFile) {
     )
   );
 }
-type Mark = { name: string; kind: string; line: number; owner?: string };
-const words = (s: string) => s.toLowerCase().match(/[\p{L}\d_$]+/gu) ?? [];
+
+type Mark = {
+  name: string;
+  kind: string;
+  line: number;
+  owner?: string;
+  confidence?: "verified" | "heuristic";
+};
+
+type ReExport = {
+  source: string;
+  names: string[]; // ["*"] for wildcard
+  line: number;
+};
+
+type PathAlias = { prefix: string; suffix: string; targets: string[] };
+
+/**
+ * Safely parse tsconfig.json / jsconfig.json compilerOptions.paths & baseUrl.
+ * Strips single-line and block comments plus trailing commas.
+ */
+export function parsePathAliases(files: ProjectFile[]): {
+  baseUrl: string;
+  aliases: PathAlias[];
+} {
+  const cfg =
+    files.find((f) => f.path === "tsconfig.json") ??
+    files.find((f) => f.path.endsWith("/tsconfig.json")) ??
+    files.find((f) => f.path === "jsconfig.json");
+  if (!cfg) return { baseUrl: "", aliases: [] };
+  try {
+    const stripped = cfg.content
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:])\/\/.*$/gm, "$1")
+      .replace(/,\s*([}\]])/g, "$1");
+    const json = JSON.parse(stripped) as {
+      compilerOptions?: {
+        baseUrl?: string;
+        paths?: Record<string, string[]>;
+      };
+    };
+    const baseUrl = (json.compilerOptions?.baseUrl ?? "")
+      .replace(/^\.\/?/, "")
+      .replace(/\/+$/, "");
+    const rawPaths = json.compilerOptions?.paths ?? {};
+    const aliases: PathAlias[] = [];
+    for (const [pattern, targets] of Object.entries(rawPaths)) {
+      if (!Array.isArray(targets)) continue;
+      const star = pattern.indexOf("*");
+      aliases.push({
+        prefix: star === -1 ? pattern : pattern.slice(0, star),
+        suffix: star === -1 ? "" : pattern.slice(star + 1),
+        targets: targets.filter((t): t is string => typeof t === "string"),
+      });
+    }
+    return { baseUrl, aliases };
+  } catch {
+    return { baseUrl: "", aliases: [] };
+  }
+}
+
 async function parse(path: string, source: string, hash: string) {
   const marks: Mark[] = [],
-    imports: string[] = [];
-  const add = (kind: string, name: string, line: number, owner?: string) => {
+    imports: string[] = [],
+    reExports: ReExport[] = [],
+    apiRefs: string[] = [],
+    dbTables: string[] = [];
+  const add = (
+    kind: string,
+    name: string,
+    line: number,
+    owner?: string,
+    confidence: "verified" | "heuristic" = "verified",
+  ) => {
     if (name && name.length <= 150 && marks.length < 3000)
-      marks.push({ kind, name, line, owner });
+      marks.push({ kind, name, line, owner, confidence });
   };
   const ext = path.split(".").pop()!.toLowerCase();
   const lang = grammars.get(ext);
@@ -89,7 +165,7 @@ async function parse(path: string, source: string, hash: string) {
             n.parent?.type === "export_statement" ||
             n.parent?.parent?.type === "export_statement"
           )
-            add("export", name, line);
+            add("export", name, line, undefined, "verified");
           add(
             fn
               ? /^[A-Z]/.test(name) && lang !== "python"
@@ -99,6 +175,7 @@ async function parse(path: string, source: string, hash: string) {
             name,
             line,
             owner,
+            "verified",
           );
           owner = name;
         }
@@ -111,30 +188,54 @@ async function parse(path: string, source: string, hash: string) {
             field("source")?.slice(1, -1) ??
             field("module_name") ??
             (lang === "python" ? name : undefined);
-          if (spec) imports.push(spec);
+          if (spec) {
+            imports.push(spec);
+            if (t === "export_statement") {
+              const star = /\bexport\s+\*\s+from\b/.test(n.text);
+              const named = [...n.text.matchAll(/\b([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?/g)]
+                .filter(() => !star)
+                .map((m) => m[2] ?? m[1])
+                .filter((x) => !["export", "from", "type", "as", "default"].includes(x));
+              reExports.push({
+                source: spec,
+                names: star ? ["*"] : named.slice(0, 32),
+                line,
+              });
+            }
+          }
           add(
             t.startsWith("export") ? "export" : "import",
             n.text.split(/[\n{]/)[0].slice(0, 140),
             line,
+            undefined,
+            "verified",
           );
         }
         if (t === "call_expression" || t === "call") {
           const callee = field("function") ?? "";
-          add("call", callee.split(".").pop()!, line, owner);
+          const leaf = callee.split(".").pop()!;
+          add("call", leaf, line, owner, "verified");
+          const rawArgs = field("arguments") ?? "";
           if (["require", "import"].includes(callee)) {
-            const spec = field("arguments")?.match(
-              /^\(["']([^"']+)["']\)$/,
-            )?.[1];
+            const spec = rawArgs.match(/^\(["']([^"']+)["']\)$/)?.[1];
             if (spec) imports.push(spec);
+          }
+          if (leaf === "fetch") {
+            const apiMatch = rawArgs.match(/["'`](\/api\/[^"'`?\s)]+)/);
+            if (apiMatch && apiRefs.length < 64) apiRefs.push(apiMatch[1]);
+          }
+          if (leaf === "from" && callee.includes(".")) {
+            const tblMatch = rawArgs.match(/^\(["'`]([a-zA-Z_][\w.]*)["'`]\)/);
+            if (tblMatch && dbTables.length < 64) dbTables.push(tblMatch[1]);
           }
         }
         if (t === "jsx_opening_element" || t === "jsx_self_closing_element")
-          add("renders", name ?? "", line, owner);
+          add("renders", name ?? "", line, owner, "verified");
         if (
           (t === "identifier" || t === "property_identifier") &&
           n.parent?.childForFieldName("name")?.id !== n.id
         )
-          add("reference", n.text, line, owner);
+          add("reference", n.text, line, owner, "verified");
         if (
           [
             "tag_name",
@@ -144,7 +245,7 @@ async function parse(path: string, source: string, hash: string) {
             "export_specifier",
           ].includes(t)
         )
-          add(t, n.text, line, owner);
+          add(t, n.text, line, owner, "verified");
         if (t === "pair") add("key", field("key")?.slice(1, -1) ?? "", line);
         for (const child of n.namedChildren)
           if (child) visit(child, owner, depth + 1);
@@ -166,6 +267,8 @@ async function parse(path: string, source: string, hash: string) {
             "heading",
             source.slice(n.from, n.to),
             source.slice(0, n.from).split("\n").length,
+            undefined,
+            "verified",
           );
       },
     });
@@ -175,10 +278,13 @@ async function parse(path: string, source: string, hash: string) {
       const m = s.match(
         /(?:create table(?: if not exists)?|model)\s+["`]?([\w.]+)/i,
       );
-      if (m) add("schema", m[1], i + 1);
+      if (m) {
+        add("schema", m[1], i + 1, undefined, "heuristic");
+        dbTables.push(m[1]);
+      }
     });
   const counts = new Map<string, number>();
-  const tokens = words(path + " " + source);
+  const tokens = tokenizeWords(path + " " + source);
   for (const w of tokens)
     if (w.length <= 100 && counts.size < 8192)
       counts.set(w, (counts.get(w) ?? 0) + 1);
@@ -187,14 +293,20 @@ async function parse(path: string, source: string, hash: string) {
     hash,
     marks,
     imports,
+    reExports,
+    apiRefs: [...new Set(apiRefs)],
+    dbTables: [...new Set(dbTables)],
     counts,
     length: tokens.length,
     entry: /(^|\/)(index|main|app|page|route|server)\./i.test(path),
     api: /(^|\/)api\//.test(path),
-    config: /config|package.json/.test(path),
+    config: /config|package\.json|tsconfig\.json|jsconfig\.json/.test(path),
   };
 }
-export type Index = Awaited<ReturnType<typeof parse>>[];
+
+export type IndexRow = Awaited<ReturnType<typeof parse>>;
+export type Index = IndexRow[];
+
 export async function index(
   files: ProjectFile[],
   old: Index = [],
@@ -219,16 +331,8 @@ export async function index(
   }
   return next;
 }
-function resolve(path: string, spec: string, paths: string[]) {
-  const parts = spec.startsWith(".") ? path.split("/").slice(0, -1) : [];
-  if (path.endsWith(".py"))
-    spec = spec.replace(/^\./, "./").replace(/(\w)\./g, "$1/");
-  for (const p of spec.replace(/^@\//, "").split("/")) {
-    if (p === "..") {
-      if (!parts.pop()) return;
-    } else if (p !== ".") parts.push(p);
-  }
-  const base = parts.join("/");
+
+function matchPathCandidate(base: string, paths: string[]): string | undefined {
   return (
     paths.find((p) => p === base) ??
     paths.find(
@@ -236,31 +340,172 @@ function resolve(path: string, spec: string, paths: string[]) {
     )
   );
 }
+
+function resolveImport(
+  fromPath: string,
+  spec: string,
+  paths: string[],
+  aliasConfig: ReturnType<typeof parsePathAliases>,
+): ContextEdge | undefined {
+  // 1. Explicit relative import
+  if (spec.startsWith(".")) {
+    const parts = fromPath.split("/").slice(0, -1);
+    const norm = fromPath.endsWith(".py")
+      ? spec.replace(/^\./, "./").replace(/(\w)\./g, "$1/")
+      : spec;
+    for (const p of norm.split("/")) {
+      if (p === "..") {
+        if (!parts.pop()) return;
+      } else if (p !== ".") parts.push(p);
+    }
+    const target = matchPathCandidate(parts.join("/"), paths);
+    return target
+      ? { target, confidence: "verified", resolution: "relative" }
+      : undefined;
+  }
+
+  // 2. tsconfig.json / jsconfig.json path aliases
+  for (const alias of aliasConfig.aliases) {
+    if (spec.startsWith(alias.prefix) && spec.endsWith(alias.suffix)) {
+      const wildcard = spec.slice(
+        alias.prefix.length,
+        spec.length - alias.suffix.length,
+      );
+      for (const rawTarget of alias.targets) {
+        const replaced = rawTarget.replace("*", wildcard).replace(/^\.\/?/, "");
+        const candidate = aliasConfig.baseUrl
+          ? `${aliasConfig.baseUrl}/${replaced}`
+          : replaced;
+        const target = matchPathCandidate(candidate, paths);
+        if (target) {
+          return { target, confidence: "verified", resolution: "tsconfig-alias" };
+        }
+      }
+    }
+  }
+
+  // 3. Fallback default "@/" alias (heuristic)
+  if (spec.startsWith("@/")) {
+    const stripped = spec.slice(2);
+    const direct = matchPathCandidate(stripped, paths);
+    const underSrc = direct ? undefined : matchPathCandidate("src/" + stripped, paths);
+    const target = direct ?? underSrc;
+    if (target) {
+      return { target, confidence: "heuristic", resolution: "default-alias" };
+    }
+  }
+
+  // 4. Python module fallback
+  if (fromPath.endsWith(".py") && !spec.includes("/")) {
+    const target = matchPathCandidate(spec.replace(/\./g, "/"), paths);
+    if (target) {
+      return { target, confidence: "heuristic", resolution: "lexical" };
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Detect circular dependencies across directed edges using iterative DFS coloring.
+ */
+function detectCyclesInGraph(
+  graph: { path: string; dependencies: string[] }[],
+): string[][] {
+  const adj = new Map(graph.map((g) => [g.path, g.dependencies]));
+  const state = new Map<string, 0 | 1 | 2>(); // 0=unvisited, 1=visiting, 2=done
+  const stack: string[] = [];
+  const cycles: string[][] = [];
+  const seenKeys = new Set<string>();
+
+  function dfs(node: string) {
+    state.set(node, 1);
+    stack.push(node);
+    for (const next of adj.get(node) ?? []) {
+      const s = state.get(next) ?? 0;
+      if (s === 0) {
+        dfs(next);
+      } else if (s === 1) {
+        const idx = stack.indexOf(next);
+        if (idx !== -1) {
+          const cycle = [...stack.slice(idx), next];
+          const body = cycle.slice(0, -1);
+          const minIdx = body.reduce(
+            (best, p, i) => (p < body[best] ? i : best),
+            0,
+          );
+          const canonical = [
+            ...body.slice(minIdx),
+            ...body.slice(0, minIdx),
+            body[minIdx],
+          ].join(" -> ");
+          if (!seenKeys.has(canonical) && cycles.length < 32) {
+            seenKeys.add(canonical);
+            cycles.push([...body.slice(minIdx), ...body.slice(0, minIdx), body[minIdx]]);
+          }
+        }
+      }
+    }
+    stack.pop();
+    state.set(node, 2);
+  }
+
+  for (const g of graph) {
+    if ((state.get(g.path) ?? 0) === 0) dfs(g.path);
+  }
+  return cycles;
+}
+
 export function query(
   rows: Index,
   files: ProjectFile[],
   tool: string,
   q = "",
   budget = 1500,
+  options: ContextOptions = {},
 ) {
   const paths = rows.map((r) => r.path);
-  const graph = rows.map((r) => ({
-    ...r,
-    dependencies: [
-      ...new Set(
-        r.imports
-          .map((s) => resolve(r.path, s, paths))
-          .filter((p): p is string => !!p),
-      ),
-    ],
-  }));
+  const aliasConfig = parsePathAliases(files);
+  const graph = rows.map((r) => {
+    const edgeMap = new Map<string, ContextEdge>();
+    for (const s of r.imports) {
+      const resolved = resolveImport(r.path, s, paths, aliasConfig);
+      if (resolved && !edgeMap.has(resolved.target)) {
+        edgeMap.set(resolved.target, resolved);
+      }
+    }
+    const edges = [...edgeMap.values()];
+    return {
+      ...r,
+      edges,
+      dependencies: edges.map((e) => e.target),
+    };
+  });
+
+  const reverseDeps = new Map<string, string[]>();
+  for (const node of graph) {
+    for (const dep of node.dependencies) {
+      const list = reverseDeps.get(dep) ?? [];
+      if (!list.includes(node.path)) list.push(node.path);
+      reverseDeps.set(dep, list);
+    }
+  }
+
   const neighbors = (p: string, reverse = false) =>
-    graph
-      .filter((r) => r.dependencies.includes(p) || (!reverse && r.path === p))
-      .flatMap((r) => (r.path === p ? r.dependencies : [r.path]));
+    reverse
+      ? (reverseDeps.get(p) ?? [])
+      : [
+          ...(graph.find((r) => r.path === p)?.dependencies ?? []),
+          ...(reverseDeps.get(p) ?? []),
+        ];
+
   if (tool === "get_dependencies")
     return graph.find((r) => r.path === q)?.dependencies ?? [];
+  if (tool === "get_reverse_dependencies")
+    return reverseDeps.get(q) ?? [];
   if (tool === "get_related_files") return [...new Set(neighbors(q))];
+  if (tool === "detect_cycles") return detectCyclesInGraph(graph);
+
   if (tool === "analyze_change_impact") {
     const impacted = new Set([q]);
     for (const p of impacted)
@@ -268,6 +513,92 @@ export function query(
     impacted.delete(q);
     return [...impacted];
   }
+
+  if (tool === "analyze_change_impact_detail") {
+    const visited = new Map<
+      string,
+      { path: string; depth: number; via: string; confidence: "verified" | "heuristic" }
+    >();
+    const queue: { path: string; depth: number }[] = [{ path: q, depth: 0 }];
+    const seen = new Set([q]);
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const caller of reverseDeps.get(cur.path) ?? []) {
+        if (seen.has(caller)) continue;
+        seen.add(caller);
+        const callerNode = graph.find((g) => g.path === caller);
+        const edge = callerNode?.edges.find((e) => e.target === cur.path);
+        visited.set(caller, {
+          path: caller,
+          depth: cur.depth + 1,
+          via: cur.path,
+          confidence: edge?.confidence ?? "heuristic",
+        });
+        queue.push({ path: caller, depth: cur.depth + 1 });
+      }
+    }
+    return {
+      source: q,
+      impactedCount: visited.size,
+      impacted: [...visited.values()].sort((a, b) => a.depth - b.depth || a.path.localeCompare(b.path)),
+    };
+  }
+
+  if (tool === "get_component_tree") {
+    const components = new Map<string, string>();
+    for (const g of graph) {
+      for (const m of g.marks) {
+        if (m.kind === "component") components.set(m.name, g.path);
+      }
+    }
+    return graph.flatMap((g) =>
+      g.marks
+        .filter((m) => m.kind === "renders" && /^[A-Z]/.test(m.name))
+        .map((m) => ({
+          file: g.path,
+          parent: m.owner ?? "(module)",
+          renders: m.name,
+          targetFile: components.get(m.name) ?? null,
+          line: m.line,
+          confidence: components.has(m.name)
+            ? g.dependencies.includes(components.get(m.name)!)
+              ? "verified"
+              : "heuristic"
+            : "heuristic",
+        })),
+    );
+  }
+
+  if (tool === "get_api_db_map") {
+    const apiRoutes = graph
+      .filter((g) => g.api)
+      .map((g) => ({
+        path: g.path,
+        route:
+          "/" +
+          g.path
+            .replace(/^src\/app\//, "")
+            .replace(/^app\//, "")
+            .replace(/\/route\.[jt]sx?$/, ""),
+      }));
+    const tables = graph.flatMap((g) =>
+      (g.dbTables ?? []).map((table) => ({
+        table,
+        file: g.path,
+        kind: /\.(sql|prisma)$/i.test(g.path) ? "definition" : "query",
+      })),
+    );
+    const fetches = graph.flatMap((g) =>
+      (g.apiRefs ?? []).map((endpoint) => ({
+        file: g.path,
+        endpoint,
+        matchedRoute:
+          apiRoutes.find((r) => endpoint.startsWith(r.route))?.path ?? null,
+      })),
+    );
+    return { apiRoutes, fetches, tables };
+  }
+
   if (tool === "find_references" || tool === "find_symbol")
     return graph.flatMap((r) =>
       r.marks
@@ -279,101 +610,88 @@ export function query(
         )
         .map((m) => ({ ...m, path: r.path })),
     );
-  if (!["get_relevant_context", "search_code"].includes(tool)) {
-    const symbols = new Map(
-      rows.map((r) => [
-        r.path,
-        new Set(
-          r.marks
-            .filter(
-              (m) =>
-                !["call", "renders", "reference", "import"].includes(m.kind),
-            )
-            .map((m) => m.name),
-        ),
-      ]),
-    );
-    return graph.map(
-      ({ path, dependencies, entry, api, config, marks, imports }) => ({
-        path,
-        dependencies,
-        entry,
-        api,
-        config,
-        marks,
-        imports,
-        links: marks
-          .filter((m) => m.kind === "call" || m.kind === "renders")
-          .map((m) => ({
-            ...m,
-            targets: [path, ...dependencies].filter((p) =>
-              symbols.get(p)?.has(m.name),
-            ),
-          })),
-      }),
+
+  if (tool === "build_context_pack") {
+    return buildContextPack(graph, files, q, budget, options);
+  }
+
+  if (tool === "search_code") {
+    return rankFilesWithContext(graph, q, options).map(
+      ({ path, score, ppr, reasons }) => ({ path, score, ppr, reasons }),
     );
   }
-  const terms = [...new Set(words(q))].slice(0, 24);
-  const avg = graph.reduce((n, r) => n + r.length, 0) / graph.length || 1;
-  const scores = graph.map((r) => {
-    let score = 0;
-    for (const w of terms) {
-      const df = graph.filter((x) => x.counts.has(w)).length;
-      const tf = r.counts.get(w) ?? 0;
-      score +=
-        (Math.log(1 + (graph.length - df + 0.5) / (df + 0.5)) * tf * 2.2) /
-        (tf + 1.2 * (0.25 + (0.75 * r.length) / avg));
-      if (r.path.toLowerCase().includes(w)) score += 3;
-      if (
-        r.marks.some(
-          (m) =>
-            m.name.toLowerCase() === w &&
-            !["reference", "renders", "call"].includes(m.kind),
-        )
-      )
-        score += 7;
-      else if (
-        w.length >= 4 &&
-        r.marks.some((m) => {
-          const s = m.name.toLowerCase();
-          let i = 0;
-          for (const c of s) if (c === w[i]) i++;
-          return i === w.length;
-        })
-      )
-        score += 1;
+
+  if (tool === "get_relevant_context") {
+    const pack = buildContextPack(graph, files, q, budget, options);
+    return pack.excerpts.map(({ path, snippet }) => ({ path, snippet }));
+  }
+
+  // Default: get_project_structure with cross-file symbol resolution (including barrel re-exports)
+  const symbols = new Map(
+    rows.map((r) => [
+      r.path,
+      new Set(
+        r.marks
+          .filter(
+            (m) =>
+              !["call", "renders", "reference", "import"].includes(m.kind),
+          )
+          .map((m) => m.name),
+      ),
+    ]),
+  );
+
+  // One-hop barrel re-export resolution
+  const exportedFrom = new Map<string, Map<string, string>>();
+  for (const g of graph) {
+    const map = new Map<string, string>();
+    for (const s of symbols.get(g.path) ?? []) map.set(s, g.path);
+    for (const re of g.reExports ?? []) {
+      const targetEdge = resolveImport(g.path, re.source, paths, aliasConfig);
+      if (!targetEdge) continue;
+      const targetSymbols = symbols.get(targetEdge.target);
+      if (!targetSymbols) continue;
+      if (re.names.includes("*")) {
+        for (const sym of targetSymbols) if (!map.has(sym)) map.set(sym, targetEdge.target);
+      } else {
+        for (const sym of re.names) if (targetSymbols.has(sym)) map.set(sym, targetEdge.target);
+      }
     }
-    return { path: r.path, score };
-  });
-  for (const { path } of scores
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3))
-    for (const n of neighbors(path)) {
-      const hit = scores.find((x) => x.path === n);
-      if (hit) hit.score += 0.7;
-    }
-  const ranked = scores
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score);
-  if (tool === "search_code") return ranked;
-  let left = Math.min(4096, budget) * 3;
-  const seen = new Set<string>();
-  return ranked.slice(0, 8).flatMap(({ path }) => {
-    const lines = files.find((f) => f.path === path)!.content.split("\n");
-    const i = Math.max(
-      0,
-      lines.findIndex((l) => terms.some((t) => l.toLowerCase().includes(t))),
-    );
-    const snippet = lines
-      .slice(Math.max(0, i - 3), i + 14)
-      .join("\n")
-      .slice(0, Math.max(0, Math.min(1200, left - path.length - 50)));
-    const bytes =
-      new TextEncoder().encode(JSON.stringify({ path, snippet })).length + 2;
-    if (!snippet || seen.has(snippet) || bytes > left) return [];
-    seen.add(snippet);
-    left -= bytes;
-    return [{ path, snippet }];
-  });
+    exportedFrom.set(g.path, map);
+  }
+
+  return graph.map(
+    ({ path, dependencies, edges, entry, api, config, marks, imports }) => ({
+      path,
+      dependencies,
+      edges,
+      entry,
+      api,
+      config,
+      marks,
+      imports,
+      links: marks
+        .filter((m) => m.kind === "call" || m.kind === "renders")
+        .map((m) => {
+          const resolvedTargets = new Set<string>();
+          let confidence: "verified" | "heuristic" = "heuristic";
+          for (const candidate of [path, ...dependencies]) {
+            const origin = exportedFrom.get(candidate)?.get(m.name);
+            if (origin) {
+              resolvedTargets.add(origin);
+              if (candidate === path) confidence = "verified";
+              else {
+                const edge = edges.find((e) => e.target === candidate);
+                if (edge?.confidence === "verified") confidence = "verified";
+              }
+            }
+          }
+          return {
+            ...m,
+            targets: [...resolvedTargets],
+            confidence,
+          };
+        }),
+    }),
+  );
 }
