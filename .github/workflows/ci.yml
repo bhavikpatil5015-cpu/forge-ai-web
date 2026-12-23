@@ -34,14 +34,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Generate build metadata & parser assets
+        run: node scripts/parsers.mjs && node scripts/build-meta.mjs
+        env:
+          ORIVELO_COMMIT_SHA: ${{ github.sha }}
+          ORIVELO_BRANCH: ${{ github.ref_name }}
+          ORIVELO_ENV: production
+
       - name: Typecheck
         run: pnpm typecheck
 
       - name: Lint
         run: pnpm lint
-
-      - name: Generate on-demand parser assets
-        run: node scripts/parsers.mjs
 
       - name: Regression & database security tests
         run: pnpm test
