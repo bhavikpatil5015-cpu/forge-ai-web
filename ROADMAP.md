@@ -348,6 +348,7 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 | Module | Status | Notes |
 | --- | --- | --- |
 | Explicit UUID allowlist admin gate | verified | Fail-closed when `FORGE_ADMIN_IDS` is empty (`src/server/security.ts`). |
+| Phase 6.1 — E2B Cloud Linux Runtime | implemented | Cloudflare Workers–native E2B REST + `envd` Connect-RPC adapter (`src/server/cloud-runtime/`), 12-state `CloudRuntimeManager`, 21 validated tools, `/api/cloud-runtime`, Hobby plan budget protection, and additive RLS migration `20261224020000_cloud_runtime.sql` (`PHASE6.1.md`). Live E2B execution verification remains blocked locally because `E2B_API_KEY` is configured only in Cloudflare Workers. |
 | Full admin dashboard & usage analytics | pending | Intentionally deferred during Phase 1 stabilization. |
 | Custom SMTP, rate-limit hardening & observability | pending | Requires hosted Supabase / Cloudflare configuration. |
 | Public beta readiness audit | pending | Scheduled after Phases 1–5. |

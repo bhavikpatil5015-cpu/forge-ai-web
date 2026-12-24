@@ -9,6 +9,8 @@ import { globalRuntimeSessions } from "@/lib/engine/session-manager";
 import { discoverModels } from "@/server/model-registry";
 import { isFreeOnlyMode, providerCapabilities } from "@/server/providers";
 import { DEFAULT_KADO_MODEL } from "@/lib/models";
+import { isE2BConfigured } from "@/server/cloud-runtime/e2b-adapter";
+import { getCloudBudgetConfig } from "@/server/cloud-runtime/budget";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +69,18 @@ export async function GET(req: Request) {
             ? "supported-not-run"
             : "unverified-no-key",
           sandboxExecution: "ready",
+        },
+      },
+      e2b: {
+        configured: isE2BConfigured(),
+        keyStatus: isE2BConfigured() ? "configured-server" : "missing",
+        provider: "e2b",
+        plan: "hobby-optimized",
+        limits: {
+          maxConcurrentGlobal: getCloudBudgetConfig().maxConcurrentGlobal,
+          maxConcurrentPerUser: getCloudBudgetConfig().maxConcurrentPerUser,
+          maxSessionSeconds: getCloudBudgetConfig().maxSessionSeconds,
+          idleShutdownSeconds: getCloudBudgetConfig().idleShutdownSeconds,
         },
       },
     },

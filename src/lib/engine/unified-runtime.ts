@@ -102,6 +102,7 @@ export function redactRuntimeSecrets(input: string): string {
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
     .replace(/sk-or-[A-Za-z0-9._-]+/gi, "[REDACTED_KEY]")
     .replace(/kado_live_[A-Za-z0-9._-]+/gi, "[REDACTED_KEY]")
+    .replace(/e2b_[A-Za-z0-9._-]+/gi, "[REDACTED_KEY]")
     .replace(/sb_(?:secret|publishable)_[A-Za-z0-9._-]+/gi, "[REDACTED_KEY]")
     .replace(/ghp_[A-Za-z0-9]{20,}/g, "[REDACTED_TOKEN]");
 }
