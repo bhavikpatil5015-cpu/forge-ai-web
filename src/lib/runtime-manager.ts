@@ -4,10 +4,11 @@ import {
   type ProjectFile,
   MAX_FILE_BYTES,
 } from "./dev-workspace.ts";
+import { executePythonInBrowser } from "./engine/python-runner.ts";
 
 export class RuntimeManager {
   private current?: {
-    worker: Worker;
+    worker?: Worker;
     cancel: () => void;
     start: number;
     bytes: number;
@@ -31,19 +32,44 @@ export class RuntimeManager {
     onOutput?: (s: string) => void,
   ): Promise<ExecutionResult> {
     const start = performance.now();
+    const isPython = /[.]py$/i.test(file.path);
+    const isJsTs = /[.][jt]s$/i.test(file.path);
     if (
       !this.health().available ||
       this.current ||
       start - this.last < 500 ||
       normalizePath(file.path) !== file.path ||
-      !/[.][jt]s$/i.test(file.path) ||
+      (!isJsTs && !isPython) ||
       new TextEncoder().encode(file.content).length > MAX_FILE_BYTES ||
       stdin.length > 4096
     )
       throw Error(
-        "Only one bounded .js or .ts script can run at a time. Retry after 500 ms.",
+        "Only one bounded .js, .ts, or .py script can run at a time. Retry after 500 ms.",
       );
     this.last = start;
+    if (isPython) {
+      const controller = new AbortController();
+      this.current = {
+        start,
+        bytes: 0,
+        cancel: () => controller.abort(),
+      };
+      try {
+        return await executePythonInBrowser({
+          code: file.content,
+          stdin,
+          signal: controller.signal,
+          onOutput: (_channel, line) => {
+            if (this.current) {
+              this.current.bytes += new TextEncoder().encode(line).length;
+            }
+            onOutput?.(line);
+          },
+        });
+      } finally {
+        this.current = undefined;
+      }
+    }
     const worker = new Worker(new URL("./quick.worker.ts", import.meta.url));
     let timer: number | undefined;
     try {

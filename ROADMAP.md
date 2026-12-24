@@ -312,6 +312,13 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 - Hardened `src/lib/sse.ts`, `src/app/api/run/route.ts`, `src/server/cline-bridge.ts` (malformed tool JSON safety, `toolCallId` dedupe, strict free-only fallback), and `src/lib/engine/cline-runtime.ts` (`execute_script` tool + untrusted data framing).
 - Added lazy-loaded Pyodide `0.27.5` browser runner (`src/lib/engine/python-runner.ts`, zero Worker bundle bloat) and improved `src/lib/preview.ts` leading-slash multi-file asset resolution.
 
+### Phase 5.2.3 — Live Runtime Activation & End-to-End Verification
+
+- Wired `UnifiedRuntimeController` directly into `src/components/workspace/use-conversations.ts` (auto-init on mount, cross-tab/mobile hooks, `task_started` / stage / `task_completed` transitions, completion checkpoints, clean disposal) and connected SSE deduplication + `/api/runtime` helpers in `src/lib/orivelo-service.ts`.
+- Upgraded `src/lib/engine/python-runner.ts` to reuse a lazy-initialized Pyodide Web Worker across runs (terminating only on cancel/timeout/error/dispose) and routed `.py` execution through `src/lib/runtime-manager.ts`, `src/lib/tools.ts`, and `src/lib/studio-task.ts`.
+- Verified Linux CI packaging for `100763b` (run `51578615002`: **success**, `Total Upload: 9862.20 KiB / gzip: 2135.06 KiB`), passed `155/155` tests (including `tests/phase5.2.3-live-runtime.test.mjs`), `pnpm build`, `pnpm benchmark:engine` (`cold: 314.79 ms`, `incremental: 26.35 ms`), and browser verification at `390px`, `768px`, and `1440px`.
+- Live OpenRouter inference and hosted Supabase migration activation remain blocked on external credentials/approval (`PHASE5.2.3.md`).
+
 ### Deferred Infrastructure (Consolidated from Earlier Phase 4/5 Placeholders)
 
 - **Execution Infrastructure**: In-browser QuickJS WASM JS/TS runner and sandboxed preview remain verified locally; remote container/Node.js/Python/shell execution remains deferred pending an approved zero-budget host.

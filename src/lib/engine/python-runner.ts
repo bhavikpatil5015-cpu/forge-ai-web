@@ -23,6 +23,15 @@ export interface PythonRunnerOptions {
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 65_536;
 
+/**
+ * Module-scoped reusable Pyodide worker so consecutive Python executions reuse
+ * the already-loaded WASM runtime instead of re-downloading/re-compiling.
+ * Terminated immediately on cancellation, timeout, worker error, or explicit dispose.
+ */
+let sharedWorker: Worker | null = null;
+let sharedWorkerUrl: string | null = null;
+let activePythonRun = false;
+
 export function isPythonBrowserRuntimeAvailable(): boolean {
   return (
     typeof Worker !== "undefined" &&
@@ -30,6 +39,39 @@ export function isPythonBrowserRuntimeAvailable(): boolean {
     typeof URL !== "undefined" &&
     typeof WebAssembly !== "undefined"
   );
+}
+
+/**
+ * Explicitly terminate and release the cached Pyodide Web Worker.
+ */
+export function disposePythonRuntime(): void {
+  if (sharedWorker) {
+    try {
+      sharedWorker.terminate();
+    } catch {
+      // Ignore termination errors during teardown.
+    }
+    sharedWorker = null;
+  }
+  if (sharedWorkerUrl) {
+    try {
+      URL.revokeObjectURL(sharedWorkerUrl);
+    } catch {
+      // Ignore revoke errors during teardown.
+    }
+    sharedWorkerUrl = null;
+  }
+  activePythonRun = false;
+}
+
+function getOrCreatePyodideWorker(): Worker {
+  if (sharedWorker) return sharedWorker;
+  const blob = new Blob([buildPyodideWorkerSource(PYODIDE_CDN_BASE)], {
+    type: "text/javascript",
+  });
+  sharedWorkerUrl = URL.createObjectURL(blob);
+  sharedWorker = new Worker(sharedWorkerUrl);
+  return sharedWorker;
 }
 
 /**
@@ -98,8 +140,9 @@ self.onmessage = async (event) => {
 }
 
 /**
- * Execute Python code inside a lazy-loaded, isolated Pyodide Web Worker.
- * Requires network access to the pinned Pyodide CDN on first run (cached by browser).
+ * Execute Python code inside a lazy-loaded, reusable, isolated Pyodide Web Worker.
+ * Requires network access to the pinned Pyodide CDN on first run (reused thereafter).
+ * Terminates and resets the worker only on cancellation, timeout, or fatal worker error.
  */
 export async function executePythonInBrowser(
   options: PythonRunnerOptions,
@@ -109,18 +152,20 @@ export async function executePythonInBrowser(
       "Python WASM runtime requires a browser environment with Web Workers and WebAssembly.",
     );
   }
+  if (activePythonRun) {
+    throw Error("Python runtime is already busy executing another script.");
+  }
+  activePythonRun = true;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
-  const blob = new Blob([buildPyodideWorkerSource(PYODIDE_CDN_BASE)], {
-    type: "text/javascript",
-  });
-  const url = URL.createObjectURL(blob);
-  const worker = new Worker(url);
+  const worker = getOrCreatePyodideWorker();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let mustReset = false;
 
   let rejectOnAbort: (() => void) | undefined;
   const onAbort = () => {
-    worker.terminate();
+    mustReset = true;
+    disposePythonRuntime();
     rejectOnAbort?.();
   };
   options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -128,16 +173,19 @@ export async function executePythonInBrowser(
   try {
     return await new Promise<ExecutionResult>((resolve, reject) => {
       if (options.signal?.aborted) {
+        mustReset = true;
         reject(Error("Python execution cancelled"));
         return;
       }
       rejectOnAbort = () => reject(Error("Python execution cancelled"));
       timer = setTimeout(() => {
-        worker.terminate();
+        mustReset = true;
+        disposePythonRuntime();
         reject(Error("Python execution timed out"));
       }, timeoutMs);
 
-      worker.onerror = () => {
+      const handleError = () => {
+        mustReset = true;
         reject(
           Error(
             "Failed to initialize Python WASM runtime (Pyodide CDN may be blocked or offline).",
@@ -145,13 +193,31 @@ export async function executePythonInBrowser(
         );
       };
 
-      worker.onmessage = ({ data }) => {
+      const handleMessage = ({ data }: MessageEvent) => {
         if (!data) return;
         if (data.type === "output") {
           options.onOutput?.(data.channel, data.line);
         } else if (data.type === "done") {
           resolve(data.result as ExecutionResult);
         }
+      };
+
+      worker.addEventListener("error", handleError, { once: true });
+      worker.addEventListener("message", handleMessage);
+
+      const origFinally = () => {
+        worker.removeEventListener("error", handleError);
+        worker.removeEventListener("message", handleMessage);
+      };
+      const wrapResolve = resolve;
+      resolve = (v) => {
+        origFinally();
+        wrapResolve(v);
+      };
+      const wrapReject = reject;
+      reject = (e) => {
+        origFinally();
+        wrapReject(e);
       };
 
       worker.postMessage({
@@ -163,7 +229,10 @@ export async function executePythonInBrowser(
   } finally {
     if (timer) clearTimeout(timer);
     options.signal?.removeEventListener("abort", onAbort);
-    worker.terminate();
-    URL.revokeObjectURL(url);
+    if (mustReset) {
+      disposePythonRuntime();
+    } else {
+      activePythonRun = false;
+    }
   }
 }

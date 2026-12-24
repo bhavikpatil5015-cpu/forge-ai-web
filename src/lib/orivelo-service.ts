@@ -1,4 +1,8 @@
-import { events } from "./sse.ts";
+import {
+  createEventDeduplicator,
+  events,
+  type RuntimeSSEEvent,
+} from "./sse.ts";
 import type { Job } from "../server/agent";
 export type Progress = {
   stage: string;
@@ -6,29 +10,50 @@ export type Progress = {
   site?: string;
   image?: string;
   steps?: string[];
+  sessionId?: string;
+  persistenceMode?: "supabase" | "isolate-memory";
+  seq?: number;
 };
+
+export interface GenerateOptions {
+  sessionId?: string;
+  onEvent?: (event: RuntimeSSEEvent & { persistenceMode?: "supabase" | "isolate-memory" }) => void;
+}
+
 export async function generateText(
   user: string,
   input: Partial<Job>,
   signal: AbortSignal,
   report: (progress: Progress) => void,
+  options?: GenerateOptions,
 ) {
   signal = AbortSignal.any([signal, AbortSignal.timeout(165000)]);
+  const requestId = options?.sessionId ?? crypto.randomUUID();
   const response = await fetch("/api/run", {
     method: "POST",
     signal,
     headers: { "Content-Type": "application/json", "x-forge-user": user },
-    body: JSON.stringify({ ...input, request: crypto.randomUUID() }),
+    body: JSON.stringify({ ...input, request: requestId }),
   });
   if (!response.ok || !response.body)
     throw Error((await response.json()).error || "Unable to start generation.");
+  const dedupe = createEventDeduplicator(0);
   let content = "",
     stage = "Starting",
     last = 0;
-  let site: string | undefined, image: string | undefined;
+  let site: string | undefined,
+    image: string | undefined,
+    persistenceMode: "supabase" | "isolate-memory" | undefined;
   const steps: string[] = [];
   for await (const line of events(response.body, signal)) {
-    const event = JSON.parse(line);
+    const event = JSON.parse(line) as RuntimeSSEEvent & {
+      site?: string;
+      image?: string;
+      persistenceMode?: "supabase" | "isolate-memory";
+    };
+    if (!dedupe.accept(event)) continue;
+    if (event.persistenceMode) persistenceMode = event.persistenceMode;
+    options?.onEvent?.(event);
     if (event.error) throw Error(event.error);
     if (event.stage) {
       stage = event.stage;
@@ -42,11 +67,74 @@ export async function generateText(
     if (event.delta) content += event.delta;
     if (event.done && content) return content;
     if (event.stage || Date.now() - last > 48) {
-      report({ stage, content, site, image, steps: steps.slice(-12) });
+      report({
+        stage,
+        content,
+        site,
+        image,
+        steps: steps.slice(-12),
+        sessionId: event.sessionId ?? requestId,
+        persistenceMode,
+        seq: event.seq,
+      });
       last = Date.now();
     }
   }
   throw Error("Stream interrupted. Retry the request.");
+}
+
+export async function fetchRuntimeHealth(user: string, signal?: AbortSignal) {
+  const response = await fetch("/api/runtime", {
+    method: "GET",
+    headers: { "x-forge-user": user },
+    signal,
+  });
+  if (!response.ok) return null;
+  return (await response.json()) as {
+    ok: boolean;
+    health?: { active: number; total: number };
+    timestamp?: number;
+  };
+}
+
+export async function replayRuntimeEvents(
+  user: string,
+  sessionId: string,
+  lastSeq = 0,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({
+    sessionId,
+    lastSeq: String(Math.max(0, Math.floor(lastSeq))),
+  });
+  const response = await fetch(`/api/runtime?${params.toString()}`, {
+    method: "GET",
+    headers: { "x-forge-user": user },
+    signal,
+  });
+  if (!response.ok) return null;
+  return (await response.json()) as {
+    ok: boolean;
+    sessionId: string;
+    persistenceMode?: "supabase" | "isolate-memory";
+    events?: Array<{ seq: number; type: string; message?: string }>;
+  };
+}
+
+export async function cancelRuntimeSession(
+  user: string,
+  sessionId: string,
+  reason = "Cancelled by user",
+) {
+  try {
+    await fetch("/api/runtime", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forge-user": user },
+      body: JSON.stringify({ action: "cancel", sessionId, reason }),
+    });
+  } catch {
+    // Best-effort server cancellation; AbortSignal already aborts the stream.
+  }
 }
 export function upload(
   user: string,

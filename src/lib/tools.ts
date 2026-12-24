@@ -82,7 +82,7 @@ export const tools = {
     },
     limits: { timeoutMs: 5000, stdin: 4096, concurrency: 1 },
     input: z.object({
-      file: file.refine((f) => /\.[jt]s$/i.test(f.path)),
+      file: file.refine((f) => /\.(?:js|ts|py)$/i.test(f.path)),
       stdin: z.string().max(4096),
     }),
     output: z.object({

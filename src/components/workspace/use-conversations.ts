@@ -6,7 +6,13 @@ import {
 import { makeId } from "@/lib/workspace";
 import { routeIntent } from "@/lib/router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { generateText, upload, type Progress } from "@/lib/orivelo-service";
+import {
+  cancelRuntimeSession,
+  generateText,
+  upload,
+  type Progress,
+} from "@/lib/orivelo-service";
+import { UnifiedRuntimeController } from "@/lib/engine/unified-runtime";
 import {
   Pending,
   addPrompt,
@@ -87,6 +93,7 @@ export function useConversations(
       ? activeModelPref.modelId
       : DEFAULT_OPENROUTER_MODEL;
   const [pending] = useState(() => new Pending());
+  const runtimeRef = useRef<UnifiedRuntimeController | null>(null);
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [drafts, setDrafts] = useState(() => new Map<string, Draft>());
   const [notice, setNotice] = useState("");
@@ -102,12 +109,20 @@ export function useConversations(
   }, []);
   useEffect(() => {
     mounted.current = true;
+    const controller = new UnifiedRuntimeController({
+      userId,
+      engine: "orivelo",
+    });
+    controller.initialize();
+    runtimeRef.current = controller;
     return () => {
       mounted.current = false;
       clearTimeout(timer.current);
       pending.cancelMissing(new Set());
+      controller.dispose();
+      runtimeRef.current = null;
     };
-  }, [pending]);
+  }, [pending, userId]);
   useEffect(() => {
     const ids = new Set(conversations.map((c) => c.id));
     pending.cancelMissing(ids);
@@ -170,6 +185,18 @@ export function useConversations(
             ),
           }));
         }
+        const requestId = crypto.randomUUID();
+        const runtime = runtimeRef.current;
+        runtime?.startSession("orivelo", requestId);
+        runtime?.recordEvent("task_started", {
+          sessionId: requestId,
+          message: `Started ${resolvedMode ?? current?.mode ?? mode} run`,
+        });
+        const onAbortRuntime = () => {
+          runtime?.cancel("Cancelled by user", requestId);
+          void cancelRuntimeSession(userId, requestId, "Cancelled by user");
+        };
+        signal.addEventListener("abort", onAbortRuntime, { once: true });
         const generated = await generateText(
           userId,
           {
@@ -184,6 +211,32 @@ export function useConversations(
           },
           signal,
           report,
+          {
+            sessionId: requestId,
+            onEvent: (ev) => {
+              if (ev.stage) {
+                runtime?.recordEvent("tool_executed", {
+                  sessionId: requestId,
+                  externalSeq: ev.seq,
+                  message: ev.stage,
+                  data: { persistenceMode: ev.persistenceMode },
+                });
+              } else if (ev.heartbeat) {
+                runtime?.recordHeartbeat(requestId);
+              }
+            },
+          },
+        ).finally(() => {
+          signal.removeEventListener("abort", onAbortRuntime);
+        });
+        runtime?.recordEvent("task_completed", {
+          sessionId: requestId,
+          message: "Response completed",
+        });
+        runtime?.saveCheckpoint(
+          "Response completed",
+          { conversationId: id, promptId: prompt.id },
+          requestId,
         );
         if (signal.aborted) return;
         const content = structured

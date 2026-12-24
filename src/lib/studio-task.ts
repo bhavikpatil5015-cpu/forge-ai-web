@@ -119,7 +119,10 @@ export async function runTask(
           if (state.stop) throw Error("Cancelled");
           const file = project.files.find((f) => f.path === files[task.step]);
           if (!file) throw Error("File missing");
-          save("QuickJS · " + file.path);
+          save(
+            (/[.]py$/i.test(file.path) ? "Pyodide · " : "QuickJS · ") +
+              file.path,
+          );
           let last = 0,
             buffer = "";
           const r = await runLocal(state.runtime,file, stdin, (line) => {
