@@ -1,7 +1,17 @@
+import path from "node:path";
 import type { NextConfig } from "next";
+
+const clineLlmsShim = path.resolve(
+  process.cwd(),
+  "src/lib/engine/cline-llms-shim.ts",
+);
 
 const nextConfig: NextConfig = {
   webpack(config, { isServer }) {
+    // Replace @cline/llms (14.56 MB with AWS/Vertex/SAP deps) with our lightweight
+    // OpenRouter-compatible Workers/browser-safe shim.
+    config.resolve.alias["@cline/llms$"] = clineLlmsShim;
+    config.resolve.alias["@cline/llms"] = clineLlmsShim;
     // Tree-sitter loads and parses only in the browser indexing Worker.
     if (isServer) config.resolve.alias["web-tree-sitter$"] = false;
     if (!isServer)

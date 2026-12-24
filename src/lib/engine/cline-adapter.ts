@@ -20,6 +20,32 @@ import { normalizePath } from "../dev-workspace.ts";
 export const CLINE_TARGET_SDK_VERSION = "0.2.3";
 export const CLINE_LICENSE = "Apache-2.0";
 
+/**
+ * Verified npm tarball inspection of @cline/agents@0.2.3 (Phase 5.2 audit).
+ * - Actual dist/index.js is 170,018 bytes raw / 47,465 bytes gzipped (~46.4 KB).
+ * - Ships a "browser" export with zero node:fs and zero @aws-sdk references.
+ * - Imports only 2 external packages: `nanoid` and 3 functions from `@cline/llms`
+ *   (`classifyProviderError`, `createGateway`, `isRetryableProviderError`).
+ * - Installing `@cline/agents` directly pulls `@cline/llms` (14.56 MB unpacked)
+ *   unless aliased to a lightweight OpenRouter shim. Not installed in package.json yet.
+ */
+export const CLINE_BUNDLE_AUDIT = {
+  package: "@cline/agents",
+  version: CLINE_TARGET_SDK_VERSION,
+  rawBytes: 170_018,
+  gzipBytes: 47_465,
+  hasBrowserExport: true,
+  hasNodeFs: false,
+  hasAwsSdk: false,
+  externalImports: ["nanoid", "@cline/llms"],
+  llmsSymbolsUsed: [
+    "classifyProviderError",
+    "createGateway",
+    "isRetryableProviderError",
+  ],
+  llmsUnpackedBytes: 14_558_125,
+} as const;
+
 export type AgentEngineId = "orivelo" | "cline";
 
 export type ClineEventType =

@@ -1,6 +1,25 @@
 import { events } from "../lib/sse.ts";
+import { summarizeConversationHistory } from "../lib/engine/conversation-budget.ts";
 import { Problem } from "./security.ts";
-export type Turn = { role: "user" | "assistant" | "system"; content: string };
+export type ToolCallRecord = {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+};
+export type ToolDefinition = {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+};
+export type Turn = {
+  role: "user" | "assistant" | "system" | "tool";
+  content: string;
+  tool_call_id?: string;
+  tool_calls?: ToolCallRecord[];
+};
 import { runtime, providerCapabilities, resolveModel } from "./providers.ts";
 export { runtime };
 // Stable, pseudonymous and scoped to Orivelo AI Web. Never send raw email,
@@ -27,11 +46,15 @@ async function kadoIdentifier(userId: string | undefined) {
   );
 }
 export function context(turns: Turn[], budget = 12000, query = "") {
+  const cleanTurns = turns.filter(
+    (t): t is { role: "user" | "assistant"; content: string } =>
+      (t.role === "user" || t.role === "assistant") && Boolean(t.content.trim()),
+  );
   const terms = [
     ...new Set(query.toLowerCase().match(/[\p{L}\p{M}\d]{3,}/gu)),
   ].slice(0, 24);
   const seen = new Set<string>();
-  const candidates = turns
+  const candidates = cleanTurns
     .slice(-48)
     .map(({ role, content }, i, all) => {
       const lower = content.toLowerCase();
@@ -40,21 +63,37 @@ export function context(turns: Turn[], budget = 12000, query = "") {
         terms.filter((t) => lower.includes(t)).length;
       return { role, content, i, score };
     })
-    .filter((t) => t.role !== "system")
     .sort((a, b) => b.score - a.score || b.i - a.i);
   const selected = [];
   for (const t of candidates) {
     if (budget <= 0 || selected.length >= 16) break;
     const key = t.role + t.content.trim();
-    if (seen.has(key) || !t.content.trim()) continue;
+    if (seen.has(key)) continue;
     seen.add(key);
     const content = t.content.slice(-Math.min(3000, budget));
     selected.push({ ...t, content });
     budget -= content.length;
   }
-  return selected
+  const ordered = selected
     .sort((a, b) => a.i - b.i)
     .map(({ role, content }) => ({ role, content }));
+  const droppedTurns = cleanTurns.slice(
+    0,
+    Math.max(0, cleanTurns.length - ordered.length),
+  );
+  if (droppedTurns.length > 0 && budget > 256) {
+    const compacted = summarizeConversationHistory(
+      [...droppedTurns, ...ordered],
+      Math.max(400, Math.floor((budget + 2000) / 4)),
+    );
+    if (compacted.summary) {
+      return [
+        { role: "user" as const, content: compacted.summary.slice(0, 600) },
+        ...ordered,
+      ];
+    }
+  }
+  return ordered;
 }
 export function sanitizeErrorMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? "");
@@ -73,6 +112,10 @@ export async function complete(
   structured = false,
   userId?: string,
   requestedModel?: string,
+  options?: {
+    tools?: ToolDefinition[];
+    toolChoice?: "auto" | "none";
+  },
 ) {
   const { url, token, kado, openrouter } = runtime();
   const model = resolveModel(requestedModel);
@@ -99,11 +142,16 @@ export async function complete(
       "Shorten the request or attachments to fit the context budget.",
     );
   const safety = kado ? await kadoIdentifier(userId) : undefined;
+  const enableTools =
+    !kado &&
+    Boolean(options?.tools?.length) &&
+    !structured;
   console.info("[orivelo:run] upstream_request", {
     provider,
     model,
     structured,
     messageCount: messages.length,
+    toolCount: enableTools ? options!.tools!.length : 0,
     hasSafetyId: Boolean(safety),
   });
   let response: Response;
@@ -139,17 +187,31 @@ export async function complete(
           stream_options: { include_usage: true },
           max_tokens: maxTokens,
           ...(structured ? { response_format: { type: "json_object" } } : {}),
+          ...(enableTools
+            ? {
+                tools: options!.tools,
+                tool_choice: options?.toolChoice ?? "auto",
+              }
+            : {}),
         }),
       });
-      if (
-        attempt ||
-        kado ||
-        ![502, 503, 504].includes(response.status) ||
-        response.headers.has("retry-after")
-      )
-        break;
+      const retryAfterRaw = Number(response.headers.get("retry-after"));
+      const canRetryRateLimit =
+        !kado &&
+        attempt === 0 &&
+        response.status === 429 &&
+        Number.isFinite(retryAfterRaw) &&
+        retryAfterRaw > 0 &&
+        retryAfterRaw <= 3;
+      const canRetryTransient =
+        !kado &&
+        attempt === 0 &&
+        [502, 503, 504].includes(response.status) &&
+        !response.headers.has("retry-after");
+      if (!canRetryRateLimit && !canRetryTransient) break;
       await response.body?.cancel();
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      const delayMs = canRetryRateLimit ? retryAfterRaw * 1000 : 250;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   } catch (err) {
     console.error("[orivelo:run] upstream_fetch_error", {
@@ -188,6 +250,7 @@ export async function complete(
     input: number | null = null,
     output: number | null = null,
     eventCount = 0;
+  const toolCallMap = new Map<number, ToolCallRecord>();
   for await (const data of events(response.body, signal)) {
     if (!data) continue;
     if (data === "[DONE]") {
@@ -197,7 +260,18 @@ export async function complete(
     let event: {
       error?: unknown;
       usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
-      choices?: Array<{ delta?: { content?: unknown } }>;
+      choices?: Array<{
+        finish_reason?: unknown;
+        delta?: {
+          content?: unknown;
+          tool_calls?: Array<{
+            index?: unknown;
+            id?: unknown;
+            type?: unknown;
+            function?: { name?: unknown; arguments?: unknown };
+          }>;
+        };
+      }>;
     };
     try {
       event = JSON.parse(data);
@@ -228,23 +302,58 @@ export async function complete(
           ? (event.usage.completion_tokens as number)
           : null;
     }
-    const chunk = event.choices?.[0]?.delta?.content;
+    const choice = event.choices?.[0];
+    const chunk = choice?.delta?.content;
     if (typeof chunk === "string") {
       text += chunk;
       if (text.length > 24000) throw new Problem(502, "Response too long.");
       delta(chunk);
     }
+    if (Array.isArray(choice?.delta?.tool_calls)) {
+      for (const tc of choice.delta.tool_calls) {
+        const idx =
+          typeof tc.index === "number" && Number.isInteger(tc.index) && tc.index >= 0
+            ? tc.index
+            : 0;
+        const existing = toolCallMap.get(idx) ?? {
+          id: typeof tc.id === "string" && tc.id ? tc.id : `call_${idx}`,
+          type: "function" as const,
+          function: { name: "", arguments: "" },
+        };
+        if (typeof tc.id === "string" && tc.id) existing.id = tc.id;
+        if (typeof tc.function?.name === "string") {
+          existing.function.name += tc.function.name;
+        }
+        if (typeof tc.function?.arguments === "string") {
+          existing.function.arguments += tc.function.arguments;
+        }
+        if (existing.function.arguments.length > 32768) {
+          throw new Problem(502, "Tool call arguments exceeded safe limit.");
+        }
+        toolCallMap.set(idx, existing);
+      }
+    }
+    if (choice?.finish_reason === "tool_calls") {
+      done = true;
+    }
   }
+  const toolCalls = [...toolCallMap.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, call]) => call)
+    .filter((call) => call.function.name.trim().length > 0);
   console.info("[orivelo:run] upstream_stream_complete", {
     provider,
     done,
     eventCount,
     hasText: Boolean(text.trim()),
     textLength: text.length,
+    toolCallCount: toolCalls.length,
     inputTokens: input,
     outputTokens: output,
   });
-  if (!done || !text.trim())
+  if (!done || (!text.trim() && toolCalls.length === 0))
     throw new Problem(502, "Incomplete response. Retry when connected.");
-  return { text, input, output };
+  return toolCalls.length
+    ? { text, input, output, toolCalls }
+    : { text, input, output };
 }

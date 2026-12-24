@@ -30,6 +30,17 @@ interface IntegrationStatus {
     latencyMs: number | null;
     source: string | null;
     freeModelCount: number | null;
+    toolCapableFreeCount?: number | null;
+    checks?: {
+      network: string;
+      apiKey: string;
+      catalog: string;
+      freeModels: string;
+      toolCalling: string;
+      authenticatedInference: string;
+      streaming: string;
+      toolExecution: string;
+    };
   };
 }
 
@@ -317,6 +328,16 @@ export function IntegrationsSection({ userId }: { userId: string }) {
             <p style={{ margin: 0 }}>
               Default model: {status?.openrouter.defaultModel ?? "Not configured"}
             </p>
+            {status?.openrouter.checks && (
+              <p style={{ margin: 0 }}>
+                Checks · network: {status.openrouter.checks.network} · key:{" "}
+                {status.openrouter.checks.apiKey} · catalog:{" "}
+                {status.openrouter.checks.catalog} · inference:{" "}
+                {status.openrouter.checks.authenticatedInference} · streaming:{" "}
+                {status.openrouter.checks.streaming} · tools:{" "}
+                {status.openrouter.checks.toolExecution}
+              </p>
+            )}
             <p style={{ margin: 0 }}>
               Cline shares the authorized server OpenRouter key — no duplicate key required.
             </p>

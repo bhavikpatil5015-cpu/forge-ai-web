@@ -30,6 +30,13 @@ test("Dynamic model normalization enforces strict zero-cost pricing and status f
       pricing: { prompt: "0", completion: "0.000001" },
     },
     {
+      // Non-zero request or image fee must ALSO be rejected in free-only mode!
+      id: "vendor/hidden-fee:free",
+      name: "Hidden Fee",
+      context_length: 32768,
+      pricing: { prompt: "0", completion: "0", request: "0.005" },
+    },
+    {
       // Deprecated model flag
       id: "qwen/qwen-2.5-coder-32b-instruct:free",
       name: "Qwen 2.5 Coder 32B",
@@ -55,6 +62,9 @@ test("Dynamic model normalization enforces strict zero-cost pricing and status f
 
   const fake = normalized.find((m) => m.id === "vendor/fake-free:free");
   assert.equal(fake, undefined);
+
+  const hiddenFee = normalized.find((m) => m.id === "vendor/hidden-fee:free");
+  assert.equal(hiddenFee, undefined);
 
   const qwen = normalized.find((m) => m.id === "qwen/qwen-2.5-coder-32b-instruct:free");
   assert.equal(qwen.status, "deprecated");
@@ -134,6 +144,11 @@ test("Live discovery caches OpenRouter results and falls back honestly on failur
   const second = await discoverModels(true);
   assert.equal(second.source, "live-openrouter");
   assert.equal(calls, 1); // served from cache
+
+  // Cache is keyed by freeOnly mode so false does not collide with true
+  const standard = await discoverModels(false);
+  assert.equal(standard.source, "live-openrouter");
+  assert.equal(calls, 2);
 
   clearModelCache();
   t.mock.method(globalThis, "fetch", async () => {

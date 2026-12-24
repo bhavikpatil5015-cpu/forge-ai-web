@@ -20,7 +20,8 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@cline/llms": ["./src/lib/engine/cline-llms-shim.ts"]
     }
   },
   "include": [

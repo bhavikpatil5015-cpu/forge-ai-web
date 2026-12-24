@@ -290,23 +290,21 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
-## Phase 4 — Secure Execution Infrastructure
+## Phase 5.2 — Real-Time Pipeline Stabilization & Verified Audits (Local)
 
-| Module | Status | Notes |
-| --- | --- | --- |
-| In-browser QuickJS synchronous JS runner | verified | Disposable worker, no network/FS/Node globals. |
-| Remote isolated sandbox / container execution | pending | Evaluated E2B / WebContainers; no zero-budget approved runtime yet. |
-| Multi-language & async runtime support | pending | Depends on approved sandbox infrastructure. |
+**Status — verified locally (`133/133` tests, `pnpm typecheck`, `pnpm lint`, `pnpm build`).** See [PHASE5.2-STABILIZATION.md](PHASE5.2-STABILIZATION.md) for complete repair summary, classification matrix, and activation checklist.
 
----
+- Enforced zero-cost validation across **all** OpenRouter pricing fields (`prompt`, `completion`, `image`, `request`, `input_cache_read`, `input_cache_write`, `internal_reasoning`, `web_search`) and keyed discovery cache by `freeOnly` (`src/server/model-registry.ts`).
+- Added streaming `delta.tool_calls` accumulation, optional `tools`/`tool_choice`, and bounded `Retry-After` `429` backoff to `complete()` (`src/server/intelligence.ts`).
+- Connected `routeInternalCapabilities()` into `orchestrate()`/`execute()` (`src/server/agent.ts`) and `summarizeConversationHistory()` into `context()` (`src/server/intelligence.ts`).
+- Added monotonic `seq` IDs and structured execution events (`task_started`, `context_retrieved`, `validation_started`, `task_completed`, `task_failed`, `task_cancelled`) to `src/app/api/run/route.ts`.
+- Completed verified `@cline/agents@0.2.3` tarball inspection (`170 KB` raw / `46.4 KB` gzip, browser export, zero `node:fs`/`aws-sdk`, only 3 `@cline/llms` imports). Stored as `CLINE_BUNDLE_AUDIT`.
+- Consolidated duplicate `Phase 4` and `Phase 5` roadmap headings below into the single canonical roadmap history.
 
-## Phase 5 — Advanced Tools, MCP, Skills & Automation
+### Deferred Infrastructure (Consolidated from Earlier Phase 4/5 Placeholders)
 
-| Module | Status | Notes |
-| --- | --- | --- |
-| Web search with citations | implemented | Moved to Phase 2.5. Hosted verification pending. |
-| MCP client & tool integrations | pending | Scheduled after Phase 2–4. |
-| Reusable skills & approval-gated workflows | partial | Basic approval-gated workflow skeleton tested in `tests/backend.test.mjs`. |
+- **Execution Infrastructure**: In-browser QuickJS WASM JS/TS runner and sandboxed preview remain verified locally; remote container/Node.js/Python/shell execution remains deferred pending an approved zero-budget host.
+- **Advanced Tools & MCP**: External MCP servers remain disabled pending explicit approval; internal Skills, Dev Team, and Research remain integrated on demand without standalone sidebar pages.
 
 ---
 

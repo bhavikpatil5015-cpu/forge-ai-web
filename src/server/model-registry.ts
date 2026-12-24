@@ -32,6 +32,12 @@ const rawModelSchema = z.object({
     .object({
       prompt: z.union([z.string(), z.number()]).optional(),
       completion: z.union([z.string(), z.number()]).optional(),
+      image: z.union([z.string(), z.number()]).optional(),
+      request: z.union([z.string(), z.number()]).optional(),
+      input_cache_read: z.union([z.string(), z.number()]).optional(),
+      input_cache_write: z.union([z.string(), z.number()]).optional(),
+      internal_reasoning: z.union([z.string(), z.number()]).optional(),
+      web_search: z.union([z.string(), z.number()]).optional(),
     })
     .optional(),
   supported_parameters: z.array(z.string()).optional(),
@@ -47,16 +53,22 @@ export interface DiscoveryResult {
   models: ModelOption[];
 }
 
-let cached: { until: number; result: DiscoveryResult } | null = null;
+const cacheByMode = new Map<boolean, { until: number; result: DiscoveryResult }>();
 
 export function clearModelCache() {
-  cached = null;
+  cacheByMode.clear();
 }
 
 function parsePerMillion(raw: string | number | undefined): number {
   const n = typeof raw === "number" ? raw : Number(raw ?? NaN);
   if (!Number.isFinite(n) || n < 0) return Number.POSITIVE_INFINITY;
   return Number((n * 1_000_000).toFixed(4));
+}
+
+function isOptionalFieldZero(raw: string | number | undefined): boolean {
+  if (raw === undefined || raw === null || raw === "") return true;
+  const n = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(n) && n === 0;
 }
 
 export function normalizeOpenRouterModels(
@@ -69,9 +81,17 @@ export function normalizeOpenRouterModels(
   for (const raw of rawList) {
     const promptPerMillion = parsePerMillion(raw.pricing?.prompt);
     const completionPerMillion = parsePerMillion(raw.pricing?.completion);
+    const extraPricingFree =
+      isOptionalFieldZero(raw.pricing?.image) &&
+      isOptionalFieldZero(raw.pricing?.request) &&
+      isOptionalFieldZero(raw.pricing?.input_cache_read) &&
+      isOptionalFieldZero(raw.pricing?.input_cache_write) &&
+      isOptionalFieldZero(raw.pricing?.internal_reasoning) &&
+      isOptionalFieldZero(raw.pricing?.web_search);
     const actuallyZeroCost =
       promptPerMillion === 0 &&
       completionPerMillion === 0 &&
+      extraPricingFree &&
       isFreeModelId(raw.id);
 
     // In free-only mode, skip any model not verified zero-cost or not allowlisted
@@ -145,6 +165,9 @@ export function normalizeOpenRouterModels(
   return [...byId.values()].sort((a, b) => {
     if (a.status !== b.status) return a.status === "available" ? -1 : 1;
     if (a.free !== b.free) return a.free ? -1 : 1;
+    if (a.capabilities.tools !== b.capabilities.tools) {
+      return a.capabilities.tools ? -1 : 1;
+    }
     return a.label.localeCompare(b.label);
   });
 }
@@ -154,6 +177,7 @@ export async function discoverModels(
   signal?: AbortSignal,
 ): Promise<DiscoveryResult> {
   const now = Date.now();
+  const cached = cacheByMode.get(freeOnly);
   if (cached && cached.until > now) {
     return cached.result;
   }
@@ -172,9 +196,9 @@ export async function discoverModels(
     const result: DiscoveryResult = {
       source: "live-openrouter",
       fetchedAt: new Date(now).toISOString(),
-      models: models.slice(0, 40),
+      models: models.slice(0, 60),
     };
-    cached = { until: now + MODEL_CACHE_TTL_MS, result };
+    cacheByMode.set(freeOnly, { until: now + MODEL_CACHE_TTL_MS, result });
     return result;
   } catch {
     return {

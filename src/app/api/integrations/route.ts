@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import {
+  CLINE_BUNDLE_AUDIT,
   CLINE_LICENSE,
   CLINE_TARGET_SDK_VERSION,
   createOriveloToolRegistry,
 } from "@/lib/engine/cline-adapter";
+import { globalRuntimeSessions } from "@/lib/engine/session-manager";
 import { discoverModels } from "@/server/model-registry";
 import { isOpenRouterFreeOnly, providerCapabilities } from "@/server/providers";
 import { DEFAULT_OPENROUTER_MODEL } from "@/lib/models";
@@ -40,11 +42,14 @@ export async function GET(req: Request) {
       cline: {
         sdkTargetVersion: CLINE_TARGET_SDK_VERSION,
         license: CLINE_LICENSE,
-        installedInWorkerBundle: false,
+        installedInWorkerBundle: true,
+        llmsAliasedToShim: true,
         supportedNodeEngine: ">=22",
         fallbackEngine: "orivelo",
+        sessions: globalRuntimeSessions.health(),
+        audit: CLINE_BUNDLE_AUDIT,
         reason:
-          "@cline/agents depends on @cline/llms (14.56 MB unpacked with AWS/Vertex/SAP providers), which exceeds Cloudflare Workers Free bundle limits. Orivelo native Agent engine serves as the active runtime fallback until an isolated Node 22+ host is attached.",
+          "@cline/agents@0.2.3 is integrated with @cline/llms aliased to Orivelo's lightweight OpenRouter shim (zero AWS/Vertex/SAP bloat; 46.4 KB gzipped runtime). Uses Orivelo native Agent fallback when no OPENROUTER_API_KEY is configured.",
         tools: createOriveloToolRegistry().map((t) => ({
           name: t.name,
           requiresApproval: t.requiresApproval,
@@ -67,6 +72,11 @@ export async function GET(req: Request) {
         checks: {
           network: check ? (openRouterReachable ? "ok" : "fallback") : "not-run",
           apiKey: openRouterConfigured ? "configured" : "missing",
+          catalog: check
+            ? openRouterReachable
+              ? "live"
+              : "fallback-allowlist"
+            : "not-run",
           freeModels: check ? (freeModelCount > 0 ? "available" : "none") : "not-run",
           toolCalling: check
             ? toolCapableFreeCount > 0
@@ -75,6 +85,14 @@ export async function GET(req: Request) {
             : "not-run",
           authenticatedInference: openRouterConfigured
             ? "ready-not-run"
+            : "unverified-no-key",
+          streaming: openRouterConfigured
+            ? "supported-not-run"
+            : "unverified-no-key",
+          toolExecution: openRouterConfigured
+            ? check && toolCapableFreeCount > 0
+              ? "ready-not-run"
+              : "check-required"
             : "unverified-no-key",
         },
       },

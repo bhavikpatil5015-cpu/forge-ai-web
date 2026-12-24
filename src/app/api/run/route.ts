@@ -116,13 +116,17 @@ export const POST = route(async (req) => {
     },
     start(controller) {
       let closed = false;
+      let seq = 0;
       void processJob();
       async function processJob() {
         function send(event: object) {
           if (closed || cancel.signal.aborted || req.signal.aborted) return;
           try {
+            seq += 1;
             controller.enqueue(
-              encoder.encode("data: " + JSON.stringify(event) + "\n\n"),
+              encoder.encode(
+                "data: " + JSON.stringify({ seq, ...event }) + "\n\n",
+              ),
             );
           } catch {
             closed = true;
@@ -132,6 +136,19 @@ export const POST = route(async (req) => {
           if (!signal.aborted) send({ heartbeat: true });
         }, 15000);
         try {
+          send({
+            event: "task_started",
+            stage: "Task started",
+            capabilities: pipeline.internalPlan.capabilities,
+            roles: pipeline.internalPlan.roles,
+          });
+          if (history.length > 0) {
+            send({
+              event: "context_retrieved",
+              stage: "Context retrieved",
+              turns: history.length,
+            });
+          }
           if(input.files.length) send({ stage: "Reading attachments" });
           const docs = await Promise.all(
             input.files.map(async (file) =>
@@ -174,7 +191,7 @@ export const POST = route(async (req) => {
                 }),
               );
               signal.throwIfAborted();
-              send({ stage: "Validating response" });
+              send({ event: "validation_started", stage: "Validating response" });
               const validated = verify(
                 answer.text,
                 input.structured && last,
@@ -208,7 +225,7 @@ export const POST = route(async (req) => {
             requestId: key,
             kind: input.kind,
           });
-          send({ done: true });
+          send({ event: "task_completed", done: true });
         } catch (err) {
           const stopped = cancel.signal.aborted || req.signal.aborted;
           console.error("[orivelo:run] failed", {
@@ -225,6 +242,7 @@ export const POST = route(async (req) => {
             () => {},
           );
           send({
+            event: stopped ? "task_cancelled" : "task_failed",
             error: signal.aborted
               ? "Generation timed out or was stopped."
               : err instanceof Problem

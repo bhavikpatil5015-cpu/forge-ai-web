@@ -133,9 +133,9 @@ export function providerCapabilities(): ProviderDescriptor[] {
       configured: activeOpenRouter,
       supportsStreaming: true,
       supportsAutonomousCoding: false,
-      supportsToolExecution: false,
+      supportsToolExecution: true,
       requiresSafetyIdentifier: false,
-      note: "Primary Phase 4 inference provider. Enforces curated :free models by default unless ORIVELO_OPENROUTER_FREE_ONLY=0.",
+      note: "Primary Phase 5.2 inference provider. Enforces verified zero-cost :free models by default unless ORIVELO_OPENROUTER_FREE_ONLY=0. Supports streaming and model-generated tool calls when a tool-capable free model is selected.",
     },
     {
       id: "kado",
