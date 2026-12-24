@@ -67,10 +67,10 @@ test("Dynamic model normalization enforces strict zero-cost pricing and status f
   assert.equal(hiddenFee, undefined);
 
   const qwen = normalized.find((m) => m.id === "qwen/qwen-2.5-coder-32b-instruct:free");
-  assert.equal(qwen.status, "deprecated");
+  assert.equal(qwen, undefined);
 
   const tiny = normalized.find((m) => m.id === "tiny/model:free");
-  assert.equal(tiny.status, "incompatible");
+  assert.equal(tiny, undefined);
 });
 
 test("Capability-aware router picks best model per task and never falls back to paid", () => {
@@ -156,5 +156,5 @@ test("Live discovery caches OpenRouter results and falls back honestly on failur
   });
   const fallback = await discoverModels(true);
   assert.equal(fallback.source, "fallback-allowlist");
-  assert.ok(fallback.models.length >= 4);
+  assert.equal(fallback.models.length, 0);
 });

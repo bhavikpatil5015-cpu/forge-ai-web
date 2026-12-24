@@ -1,8 +1,5 @@
 import { syntaxWarning } from "@/lib/syntax";
-import {
-  DEFAULT_OPENROUTER_MODEL,
-  type ModelPreference,
-} from "@/lib/models";
+import { type ModelPreference } from "@/lib/models";
 import { makeId } from "@/lib/workspace";
 import { classifyPrompt } from "@/lib/route-engine";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -44,7 +41,7 @@ export function useConversations(
   const agentModelKey = `forge:${userId}:model:agent`;
   const loadPref = (k: string): ModelPreference => {
     if (typeof window === "undefined") {
-      return { mode: "auto", modelId: DEFAULT_OPENROUTER_MODEL };
+      return { mode: "auto", modelId: "" };
     }
     try {
       const raw = localStorage.getItem(k);
@@ -62,7 +59,7 @@ export function useConversations(
     } catch {
       /* Ignore corrupt preference */
     }
-    return { mode: "auto", modelId: DEFAULT_OPENROUTER_MODEL };
+    return { mode: "auto", modelId: "" };
   };
   const [assistantModelPref, setAssistantModelPref] = useState<ModelPreference>(
     () => loadPref(assistantModelKey),

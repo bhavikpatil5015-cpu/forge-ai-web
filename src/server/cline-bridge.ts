@@ -25,10 +25,10 @@ import {
   isRetryableProviderError,
 } from "../lib/engine/cline-llms-shim.ts";
 import {
-  OPENROUTER_FREE_MODELS,
   isFreeModelId,
   type ModelOption,
 } from "../lib/models.ts";
+import { getCachedModelsSnapshot } from "./model-registry.ts";
 import {
   classifyPrompt,
   rankEligibleModels,
@@ -135,14 +135,16 @@ function toOpenRouterTools(request: AgentModelRequest): ToolDefinition[] {
 export function selectFreeFallbackModel(
   failedModel?: string,
   requireTools = true,
-  catalog: readonly ModelOption[] = OPENROUTER_FREE_MODELS,
+  catalog?: readonly ModelOption[],
 ): string | null {
+  const effectiveCatalog =
+    catalog ?? getCachedModelsSnapshot(true)?.models ?? [];
   const classification = {
     ...classifyPrompt({ prompt: "fix bug and update project code" }),
     requiresTools: requireTools,
   };
   const excludeIds = new Set<string>(failedModel ? [failedModel] : []);
-  const { ranked } = rankEligibleModels(catalog, classification, {
+  const { ranked } = rankEligibleModels(effectiveCatalog, classification, {
     freeOnly: true,
     excludeIds,
     tracker: globalRouteTelemetry,
@@ -194,7 +196,8 @@ export function buildOpenRouterClineModel(options: {
 }): AgentModel {
   const freeOnly = isOpenRouterFreeOnly();
   const seenToolCallIds = new Set<string>();
-  const catalog = options.catalog ?? OPENROUTER_FREE_MODELS;
+  const catalog =
+    options.catalog ?? getCachedModelsSnapshot(freeOnly)?.models ?? [];
 
   return {
     async *stream(request: AgentModelRequest): AsyncIterable<AgentModelEvent> {

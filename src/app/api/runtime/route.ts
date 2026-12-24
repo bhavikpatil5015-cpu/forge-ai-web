@@ -155,7 +155,13 @@ export const POST = route(async (req) => {
     );
     const requested =
       input.model && (!freeOnly || isFreeModelId(input.model))
-        ? activeCatalog.models.find((m) => m.id === input.model)
+        ? activeCatalog.models.find(
+            (m) =>
+              m.id === input.model &&
+              m.status === "available" &&
+              (!freeOnly || m.free) &&
+              (input.tools?.length ? m.capabilities.tools : true),
+          )
         : undefined;
     const initialModel = requested ?? routePlan.decision.selectedModel;
     if (!initialModel) {

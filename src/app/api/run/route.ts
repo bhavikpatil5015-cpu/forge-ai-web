@@ -354,9 +354,19 @@ export const POST = route(async (req) => {
               rollbackCheckpoint: (checkpointId) =>
                 callBrowser("rollback_checkpoint", { checkpointId }),
             };
+            const validRequestedModel =
+              input.model &&
+              activeCatalog.models.some(
+                (m) =>
+                  m.id === input.model &&
+                  m.status === "available" &&
+                  (!freeOnly || m.free),
+              )
+                ? input.model
+                : undefined;
             const model = buildOpenRouterClineModel({
               userId: id,
-              requestedModel: input.model ?? routeDecision.selectedModel?.id,
+              requestedModel: validRequestedModel ?? routeDecision.selectedModel?.id,
               allowFreeFallback: true,
               catalog: activeCatalog.models,
             });
@@ -428,8 +438,7 @@ export const POST = route(async (req) => {
                 const stageAssignment = routeDecision.workflowStages[step];
                 const stageModel =
                   stageAssignment?.model ?? routeDecision.selectedModel;
-                const useRouteFallback =
-                  Boolean(provider?.openrouter && stageModel && !input.model);
+                const useRouteFallback = Boolean(provider?.openrouter && stageModel);
                 const answer = useRouteFallback
                   ? (
                       await executeWithRouteFallback({
@@ -461,7 +470,7 @@ export const POST = route(async (req) => {
                       () => {},
                       input.structured && last,
                       id,
-                      input.model ?? routeDecision.selectedModel?.id,
+                      routeDecision.selectedModel?.id ?? input.model,
                     );
                 checked(
                   await db.from("usage_records").insert({

@@ -157,7 +157,7 @@ test("Phase 5.2.2: Cline bridge malformed tool JSON & free-only fallback", () =>
   assert.equal(parseToolArgumentsSafely("[]").ok, false);
 
   const primary = OPENROUTER_FREE_MODELS[0].id;
-  const fallback = selectFreeFallbackModel(primary, true);
+  const fallback = selectFreeFallbackModel(primary, true, OPENROUTER_FREE_MODELS);
   assert.ok(fallback);
   assert.notEqual(fallback, primary);
   assert.equal(isFreeModelId(fallback), true);

@@ -7,7 +7,15 @@ import { globalToolBridge } from "../src/server/tool-bridge.ts";
 import { runClineAgentTurn } from "../src/lib/engine/cline-runtime.ts";
 import { SANDBOX_TOOL_NAMES } from "../src/lib/sandbox/types.ts";
 import { classifyPrompt } from "../src/lib/route-engine.ts";
-import { normalizeOpenRouterModels } from "../src/server/model-registry.ts";
+import {
+  clearModelCache,
+  invalidateModelInCache,
+  isModelInvalidated,
+  normalizeOpenRouterModels,
+} from "../src/server/model-registry.ts";
+import { executeWithRouteFallback } from "../src/server/route-engine.ts";
+import { validateModelSelection } from "../src/lib/models.ts";
+import { Problem } from "../src/server/security.ts";
 
 test("Phase 5.4.1 — SandboxFilesystem CRUD, transactions, revisions, security & checkpoints", async () => {
   const fs = new SandboxFilesystem("user-sandbox-a");
@@ -472,4 +480,83 @@ test("P0 Hotfix — Live OpenRouter free tool-capable models are marked coding-e
     assert.equal(m.capabilities.tools, true);
     assert.equal(m.capabilities.coding, true);
   }
+});
+
+test("P0 Hotfix — Live catalog approves live free models, rejects stale Mistral, and auto-recovers on 404", async () => {
+  clearModelCache();
+  const liveCatalog = normalizeOpenRouterModels(
+    [
+      {
+        id: "nvidia/nemotron-3.5-lightning:free",
+        name: "Nemotron 3.5 Lightning (free)",
+        context_length: 1000000,
+        pricing: { prompt: "0", completion: "0" },
+        supported_parameters: ["tools", "tool_choice"],
+      },
+      {
+        id: "google/gemma-4-31b-it:free",
+        name: "Gemma 4 31B IT (free)",
+        context_length: 131072,
+        pricing: { prompt: "0", completion: "0" },
+        supported_parameters: ["tools", "tool_choice"],
+      },
+    ],
+    true,
+  );
+
+  // Live model is approved when validating against live catalog
+  const okLive = validateModelSelection(
+    "nvidia/nemotron-3.5-lightning:free",
+    true,
+    liveCatalog,
+  );
+  assert.equal(okLive.ok, true);
+
+  // Stale Mistral model is rejected when absent from live catalog
+  const staleCheck = validateModelSelection(
+    "mistralai/mistral-small-3.1-24b-instruct:free",
+    true,
+    liveCatalog,
+  );
+  assert.equal(staleCheck.ok, false);
+
+  // Fallback recovers cleanly from 404 and invalidates the dead model
+  const classification = classifyPrompt({ prompt: "Build a working calculator" });
+  const staleModel = {
+    ...liveCatalog[0],
+    id: "mistralai/mistral-small-3.1-24b-instruct:free",
+    status: "available",
+  };
+  let calls = 0;
+  const recovered = await executeWithRouteFallback({
+    initialModel: staleModel,
+    classification,
+    catalog: liveCatalog,
+    signal: new AbortController().signal,
+    freeOnly: true,
+    maxFallbacks: 2,
+    toolCallAttempted: true,
+    run: async (model) => {
+      calls += 1;
+      if (model.id.includes("mistral-small")) {
+        throw new Problem(
+          502,
+          `Selected free model (${model.id}) is no longer available on the provider.`,
+        );
+      }
+      return { ok: true, id: model.id };
+    },
+  });
+  assert.equal(calls, 2);
+  assert.equal(recovered.fallbacksUsed, 1);
+  assert.notEqual(
+    recovered.modelUsed.id,
+    "mistralai/mistral-small-3.1-24b-instruct:free",
+  );
+  assert.equal(
+    isModelInvalidated("mistralai/mistral-small-3.1-24b-instruct:free"),
+    true,
+  );
+  invalidateModelInCache("clear-check", 0);
+  clearModelCache();
 });

@@ -16,7 +16,12 @@ import {
   type RouteTaskCategory,
 } from "../lib/route-engine.ts";
 import { isFreeModelId, type ModelOption } from "../lib/models.ts";
-import { discoverModels, getCachedModelsSnapshot } from "./model-registry.ts";
+import {
+  discoverModels,
+  getCachedModelsSnapshot,
+  invalidateModelInCache,
+  isModelInvalidated,
+} from "./model-registry.ts";
 import { isOpenRouterFreeOnly } from "./providers.ts";
 import { Problem } from "./security.ts";
 
@@ -51,7 +56,10 @@ export function classifyRouteError(err: unknown): {
   if (status === 413 || /context\s*(?:budget|length|limit|window)/i.test(msg)) {
     return { category: "context_limit", retryable: true };
   }
-  if (status === 404 || /not\s+found|deprecated|removed|unavailable/i.test(msg)) {
+  if (
+    status === 404 ||
+    /not\s+found|deprecated|removed|unavailable|no\s+longer\s+available/i.test(msg)
+  ) {
     return { category: "model_removed", retryable: true };
   }
   if (/tool.*(?:unsupported|not supported|invalid)|unsupported.*tool/i.test(msg)) {
@@ -79,16 +87,31 @@ export function classifyRouteError(err: unknown): {
 export async function getActiveModelCatalog(
   freeOnly = isOpenRouterFreeOnly(),
   signal?: AbortSignal,
+  options?: { forceRefresh?: boolean },
 ): Promise<{
   models: ModelOption[];
   source: "live-openrouter" | "fallback-allowlist" | "cached-openrouter";
 }> {
-  const cached = getCachedModelsSnapshot(freeOnly);
-  if (cached) {
-    return { models: cached.models, source: "cached-openrouter" };
+  if (!options?.forceRefresh) {
+    const cached = getCachedModelsSnapshot(freeOnly);
+    if (cached) {
+      return {
+        models: cached.models.filter(
+          (m) => m.status === "available" && !isModelInvalidated(m.id),
+        ),
+        source: "cached-openrouter",
+      };
+    }
   }
-  const discovered = await discoverModels(freeOnly, signal);
-  return { models: discovered.models, source: discovered.source };
+  const discovered = await discoverModels(freeOnly, signal, {
+    forceRefresh: options?.forceRefresh,
+  });
+  return {
+    models: discovered.models.filter(
+      (m) => m.status === "available" && !isModelInvalidated(m.id),
+    ),
+    source: discovered.source,
+  };
 }
 
 /**
@@ -172,7 +195,19 @@ export async function executeWithRouteFallback<T>(options: {
   const freeOnly = options.freeOnly ?? isOpenRouterFreeOnly();
   const maxFallbacks = Math.max(0, Math.min(3, options.maxFallbacks ?? 2));
   const tried = new Set<string>();
-  let current: ModelOption | null = options.initialModel;
+  let activeCatalog: readonly ModelOption[] = options.catalog;
+  let refreshedOnce = false;
+  // Revalidate initial model before first inference attempt.
+  let current: ModelOption | null =
+    options.initialModel.status === "available" &&
+    !isModelInvalidated(options.initialModel.id)
+      ? options.initialModel
+      : selectNextCompatibleModel(
+          activeCatalog,
+          options.classification,
+          tried,
+          freeOnly,
+        );
   let fallbacksUsed = 0;
   let lastError: unknown = null;
 
@@ -219,8 +254,23 @@ export async function executeWithRouteFallback<T>(options: {
         break;
       }
 
+      if (errInfo.category === "model_removed") {
+        invalidateModelInCache(current.id);
+        if (!refreshedOnce) {
+          refreshedOnce = true;
+          const refreshed = await getActiveModelCatalog(
+            freeOnly,
+            options.signal,
+            { forceRefresh: true },
+          );
+          if (refreshed.models.length > 0) {
+            activeCatalog = refreshed.models;
+          }
+        }
+      }
+
       const next = selectNextCompatibleModel(
-        options.catalog,
+        activeCatalog,
         options.classification,
         tried,
         freeOnly,

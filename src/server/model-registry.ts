@@ -8,7 +8,6 @@
 
 import { z } from "zod";
 import {
-  OPENROUTER_FREE_MODELS,
   isFreeModelId,
   type ModelCategory,
   type ModelOption,
@@ -56,9 +55,36 @@ export interface DiscoveryResult {
 }
 
 const cacheByMode = new Map<boolean, { until: number; result: DiscoveryResult }>();
+const invalidatedModels = new Map<string, number>();
+const INVALIDATION_TTL_MS = 15 * 60 * 1000;
 
 export function clearModelCache() {
   cacheByMode.clear();
+  invalidatedModels.clear();
+}
+
+export function invalidateModelInCache(modelId: string, ttlMs = INVALIDATION_TTL_MS) {
+  if (!modelId) return;
+  invalidatedModels.set(modelId, Date.now() + ttlMs);
+  for (const [mode, entry] of cacheByMode.entries()) {
+    const updated = entry.result.models.map((m) =>
+      m.id === modelId ? { ...m, status: "unavailable" as const } : m,
+    );
+    cacheByMode.set(mode, {
+      ...entry,
+      result: { ...entry.result, models: updated },
+    });
+  }
+}
+
+export function isModelInvalidated(modelId: string, now = Date.now()): boolean {
+  const until = invalidatedModels.get(modelId);
+  if (!until) return false;
+  if (until <= now) {
+    invalidatedModels.delete(modelId);
+    return false;
+  }
+  return true;
 }
 
 export function getCachedModelsSnapshot(freeOnly = true): DiscoveryResult | null {
@@ -83,7 +109,6 @@ export function normalizeOpenRouterModels(
   rawList: z.infer<typeof rawModelSchema>[],
   freeOnly = true,
 ): ModelOption[] {
-  const allowIds = new Set(OPENROUTER_FREE_MODELS.map((m) => m.id));
   const byId = new Map<string, ModelOption>();
 
   for (const raw of rawList) {
@@ -102,8 +127,8 @@ export function normalizeOpenRouterModels(
       extraPricingFree &&
       isFreeModelId(raw.id);
 
-    // In free-only mode, skip any model not verified zero-cost or not allowlisted
-    if (freeOnly && !actuallyZeroCost && !allowIds.has(raw.id)) continue;
+    // In free-only mode, skip any model not verified zero-cost from live OpenRouter metadata.
+    if (freeOnly && !actuallyZeroCost) continue;
 
     const provider = raw.id.includes("/") ? raw.id.split("/")[0] : "openrouter";
     const lowerId = raw.id.toLowerCase();
@@ -184,34 +209,31 @@ export function normalizeOpenRouterModels(
     });
   }
 
-  // Ensure curated allowlist entries remain visible with honest availability status
-  for (const curated of OPENROUTER_FREE_MODELS) {
-    if (!byId.has(curated.id)) {
-      byId.set(curated.id, {
-        ...curated,
-        status: rawList.length > 0 ? "unavailable" : "available",
-      });
-    }
-  }
-
-  return [...byId.values()].sort((a, b) => {
-    if (a.status !== b.status) return a.status === "available" ? -1 : 1;
-    if (a.free !== b.free) return a.free ? -1 : 1;
-    if (a.capabilities.tools !== b.capabilities.tools) {
-      return a.capabilities.tools ? -1 : 1;
-    }
-    return a.label.localeCompare(b.label);
-  });
+  // Never re-inject obsolete hardcoded allowlist models into a live catalog.
+  // Only return models verified directly from OpenRouter (respecting recent 404 invalidations).
+  const now = Date.now();
+  return [...byId.values()]
+    .filter((m) => m.status === "available" && !isModelInvalidated(m.id, now))
+    .sort((a, b) => {
+      if (a.free !== b.free) return a.free ? -1 : 1;
+      if (a.capabilities.tools !== b.capabilities.tools) {
+        return a.capabilities.tools ? -1 : 1;
+      }
+      return a.label.localeCompare(b.label);
+    });
 }
 
 export async function discoverModels(
   freeOnly = true,
   signal?: AbortSignal,
+  options?: { forceRefresh?: boolean },
 ): Promise<DiscoveryResult> {
   const now = Date.now();
-  const cached = cacheByMode.get(freeOnly);
-  if (cached && cached.until > now) {
-    return cached.result;
+  if (!options?.forceRefresh) {
+    const cached = cacheByMode.get(freeOnly);
+    if (cached && cached.until > now) {
+      return cached.result;
+    }
   }
   const timeout = AbortSignal.timeout(8000);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -237,10 +259,11 @@ export async function discoverModels(
       errorName: err instanceof Error ? err.name : "UnknownError",
       message: err instanceof Error ? err.message.slice(0, 160) : String(err).slice(0, 160),
     });
+    // Never fall back to stale hardcoded model IDs that return HTTP 404.
     return {
       source: "fallback-allowlist",
       fetchedAt: new Date(now).toISOString(),
-      models: [...OPENROUTER_FREE_MODELS],
+      models: [],
     };
   }
 }

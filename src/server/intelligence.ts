@@ -20,7 +20,8 @@ export type Turn = {
   tool_call_id?: string;
   tool_calls?: ToolCallRecord[];
 };
-import { runtime, providerCapabilities, resolveModel } from "./providers.ts";
+import { runtime, providerCapabilities, resolveModel, isOpenRouterFreeOnly } from "./providers.ts";
+import { getCachedModelsSnapshot } from "./model-registry.ts";
 export { runtime };
 // Stable, pseudonymous and scoped to Orivelo AI Web. Never send raw email,
 // name, IP address, or a browser-supplied end-user identifier.
@@ -118,7 +119,10 @@ export async function complete(
   },
 ) {
   const { url, token, kado, openrouter } = runtime();
-  const model = resolveModel(requestedModel);
+  const cachedCatalog = openrouter
+    ? getCachedModelsSnapshot(isOpenRouterFreeOnly())?.models
+    : undefined;
+  const model = resolveModel(requestedModel, cachedCatalog);
   const provider = openrouter ? "openrouter" : kado ? "kado" : "legacy";
   signal = AbortSignal.any([signal, AbortSignal.timeout(60000)]);
   signal.throwIfAborted();

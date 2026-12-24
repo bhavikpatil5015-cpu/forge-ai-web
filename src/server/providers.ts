@@ -3,6 +3,7 @@ import {
   DEFAULT_OPENROUTER_MODEL,
   isFreeModelId,
   validateModelSelection,
+  type ModelOption,
 } from "../lib/models.ts";
 
 const KADO_ENDPOINT = "https://api.kado.so/v1/chat/completions";
@@ -83,11 +84,14 @@ export function runtime() {
   return { url, model, token, kado: false, openrouter: false, freeOnly: false };
 }
 
-export function resolveModel(requestedModel?: string | null): string {
+export function resolveModel(
+  requestedModel?: string | null,
+  catalog?: readonly ModelOption[],
+): string {
   const active = runtime();
   if (!active.openrouter) return active.model;
   if (!requestedModel || !requestedModel.trim()) return active.model;
-  const check = validateModelSelection(requestedModel, active.freeOnly);
+  const check = validateModelSelection(requestedModel, active.freeOnly, catalog);
   if (!check.ok) throw new Problem(403, check.error);
   return check.model;
 }
