@@ -308,14 +308,8 @@ export async function runClientSandboxAgent(
       }
 
       report(`Executing ${toolName}`);
-      if (
-        toolName === "create_project" ||
-        toolName === "create_file" ||
-        toolName === "write_file" ||
-        toolName === "patch_file"
-      ) {
-        options.onOpenStudio?.();
-      }
+      // Phase 6.1.1: Never auto-redirect users to Code Studio.
+      // Code Studio remains manually accessible until Phase 6.2 VS Code integration.
 
       const execRes = await engine.executeTool(
         {

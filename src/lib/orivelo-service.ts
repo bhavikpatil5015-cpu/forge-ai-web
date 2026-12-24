@@ -4,12 +4,20 @@ import {
   type RuntimeSSEEvent,
 } from "./sse.ts";
 import type { Job } from "../server/agent";
+import type {
+  ExecutionTimelineStep,
+  TerminalLogEntry,
+} from "./cloud-runtime/types.ts";
 export type Progress = {
   stage: string;
   content: string;
   site?: string;
   image?: string;
   steps?: string[];
+  timeline?: ExecutionTimelineStep[];
+  logs?: TerminalLogEntry[];
+  previewUrl?: string | null;
+  projectId?: string;
   sessionId?: string;
   persistenceMode?: "supabase" | "isolate-memory";
   seq?: number;

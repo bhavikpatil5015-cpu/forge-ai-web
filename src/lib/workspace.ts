@@ -1,3 +1,5 @@
+import type { ChatArtifact, ExecutionTimelineStep } from "./cloud-runtime/types";
+
 export type Role = "user" | "assistant";
 export type Message = {
   id: string;
@@ -7,6 +9,8 @@ export type Message = {
   attachments?: string[];
   fileIds?: string[];
   replyTo?: string;
+  artifacts?: ChatArtifact[];
+  executionTimeline?: ExecutionTimelineStep[];
 };
 export type Conversation = {
   id: string;

@@ -516,3 +516,172 @@ export function isExcludedFromPersistence(relativePath: string): boolean {
   const fileName = parts[parts.length - 1];
   return SENSITIVE_FILENAME_PATTERNS.some((re) => re.test(fileName));
 }
+
+/**
+ * Strictly validates that a preview URL is an HTTPS E2B sandbox origin
+ * (e.g., https://5173-sbx123.e2b.app or https://3000-sbx123.e2b.dev).
+ * Prevents javascript:, http:, and foreign-origin iframe embedding.
+ */
+export function isValidE2BPreviewUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    const isE2BHost =
+      /^[a-z0-9-]+(\.[a-z0-9-]+)*\.e2b\.(app|dev)$/.test(host);
+    return isE2BHost;
+  } catch {
+    return false;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Phase 6.1.1 — Chat Artifacts, Timeline & Phase 6.2 Remote IDE Interfaces  */
+/* -------------------------------------------------------------------------- */
+
+export const EXECUTION_STEP_STATUSES = [
+  "pending",
+  "running",
+  "done",
+  "failed",
+  "skipped",
+] as const;
+
+export type ExecutionStepStatus = (typeof EXECUTION_STEP_STATUSES)[number];
+
+export interface ExecutionTimelineStep {
+  id: string;
+  label: string;
+  status: ExecutionStepStatus;
+  detail?: string;
+  startedAt?: number;
+  durationMs?: number;
+}
+
+export interface TerminalLogEntry {
+  id: string;
+  command: string;
+  cwd: string;
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  durationMs: number;
+  timedOut?: boolean;
+  cancelled?: boolean;
+  timestamp: number;
+}
+
+export interface BuildReport {
+  command: string;
+  success: boolean;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  timestamp: number;
+}
+
+export interface TestReport {
+  command: string;
+  success: boolean;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  timestamp: number;
+}
+
+export interface ArtifactSourceFile {
+  path: string;
+  content: string;
+  size: number;
+}
+
+export type ChatArtifactStatus =
+  | "running"
+  | "ready"
+  | "stopped"
+  | "expired"
+  | "failed";
+
+export interface ChatArtifactBase {
+  id: string;
+  conversationId: string;
+  projectId: string;
+  sandboxId?: string | null;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PreviewArtifact extends ChatArtifactBase {
+  kind: "preview";
+  previewUrl: string | null;
+  port: number | null;
+  framework?: string;
+  status: ChatArtifactStatus;
+  checkpointId?: string | null;
+  error?: string;
+}
+
+export interface SourceFilesArtifact extends ChatArtifactBase {
+  kind: "files";
+  files: ArtifactSourceFile[];
+  totalFiles: number;
+}
+
+export interface TerminalArtifact extends ChatArtifactBase {
+  kind: "terminal";
+  entries: TerminalLogEntry[];
+}
+
+export interface BuildArtifact extends ChatArtifactBase {
+  kind: "build";
+  report: BuildReport;
+}
+
+export interface TestsArtifact extends ChatArtifactBase {
+  kind: "tests";
+  report: TestReport;
+}
+
+export type ChatArtifact =
+  | PreviewArtifact
+  | SourceFilesArtifact
+  | TerminalArtifact
+  | BuildArtifact
+  | TestsArtifact;
+
+/**
+ * Phase 6.2 preparation contract: remote filesystem & terminal interface
+ * designed for direct Code-OSS / code-server integration without coupling
+ * to the legacy local browser Code Studio.
+ */
+export interface RemoteWorkspaceFs {
+  list(path?: string, recursive?: boolean): Promise<CloudFileMetadata[]>;
+  read(path: string): Promise<{ path: string; content: string; size: number }>;
+  write(path: string, content: string): Promise<{ path: string; size: number }>;
+  mkdir(path: string): Promise<{ path: string }>;
+  move(from: string, to: string): Promise<{ from: string; to: string }>;
+  remove(path: string, recursive?: boolean): Promise<{ path: string }>;
+  search(query: string, path?: string): Promise<Array<{ path: string; line: number; text: string }>>;
+}
+
+export interface RemoteWorkspaceTerminal {
+  execute(command: string, cwd?: string, timeoutMs?: number): Promise<CloudExecutionOutput>;
+  logs(tailLines?: number): Promise<string>;
+  cancel(pid: number, signal?: "SIGINT" | "SIGTERM" | "SIGKILL"): Promise<boolean>;
+}
+
+export interface RemoteWorkspaceAdapter {
+  projectId: string;
+  sandboxId: string | null;
+  workspaceRoot: string;
+  fs: RemoteWorkspaceFs;
+  terminal: RemoteWorkspaceTerminal;
+  saveCheckpoint(label?: string): Promise<{ checkpointId: string }>;
+  restoreCheckpoint(checkpointId: string): Promise<{ restoredFiles: string[] }>;
+}
+

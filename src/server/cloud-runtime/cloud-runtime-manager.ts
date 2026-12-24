@@ -57,6 +57,8 @@ export interface RuntimeContext {
   userId: string;
   projectId: string;
   supabase: SupabaseClient | null;
+  /** Server-only service_role client for privileged atomic RPCs (acquire, transition, usage). */
+  adminSupabase?: SupabaseClient | null;
 }
 
 export class CloudRuntimeManager {
@@ -114,8 +116,9 @@ export class CloudRuntimeManager {
   }
 
   async getBudgetStatus(ctx: RuntimeContext): Promise<CloudBudgetStatus> {
-    const counts = await getActiveSandboxCounts(ctx.supabase, ctx.userId);
-    const usage = await checkAndRecordUsage(ctx.supabase, {
+    const rpcClient = ctx.adminSupabase ?? null;
+    const counts = await getActiveSandboxCounts(rpcClient ?? ctx.supabase, ctx.userId);
+    const usage = await checkAndRecordUsage(rpcClient, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       sandboxId: null,
@@ -151,7 +154,7 @@ export class CloudRuntimeManager {
       try {
         const handle = this.buildHandle(record);
         const caps = await this.adapter.verifyCapabilities(handle);
-        await transitionSandboxState(ctx.supabase, {
+        await transitionSandboxState(ctx.adminSupabase ?? null, {
           userId: ctx.userId,
           projectId: ctx.projectId,
           state: record.state,
@@ -184,7 +187,7 @@ export class CloudRuntimeManager {
         await this.terminateWorkspace(ctx, true);
       } else if (isApproachingExpiry(existing.expiresAt)) {
         await this.saveWorkspace(ctx, "Auto-checkpoint before session expiry");
-        await transitionSandboxState(ctx.supabase, {
+        await transitionSandboxState(ctx.adminSupabase ?? null, {
           userId: ctx.userId,
           projectId: ctx.projectId,
           state: "expired",
@@ -198,7 +201,7 @@ export class CloudRuntimeManager {
             }
             const nextState: CloudRuntimeState =
               existing.previewUrl ? "preview_running" : "ready";
-            await transitionSandboxState(ctx.supabase, {
+            await transitionSandboxState(ctx.adminSupabase ?? null, {
               userId: ctx.userId,
               projectId: ctx.projectId,
               state: nextState,
@@ -209,13 +212,13 @@ export class CloudRuntimeManager {
           }
         } catch (err) {
           if (err instanceof E2BError && err.details.category === "not_found") {
-            await transitionSandboxState(ctx.supabase, {
+            await transitionSandboxState(ctx.adminSupabase ?? null, {
               userId: ctx.userId,
               projectId: ctx.projectId,
               state: "expired",
             });
           } else {
-            await transitionSandboxState(ctx.supabase, {
+            await transitionSandboxState(ctx.adminSupabase ?? null, {
               userId: ctx.userId,
               projectId: ctx.projectId,
               state: "disconnected",
@@ -237,7 +240,7 @@ export class CloudRuntimeManager {
 
     // 3. Atomic slot acquisition (prevents duplicate provisioning & honors concurrency caps).
     const templateId = options.template || this.budgetConfig.defaultTemplate;
-    const slot = await acquireSandboxSlot(ctx.supabase, {
+    const slot = await acquireSandboxSlot(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       templateId,
@@ -282,7 +285,7 @@ export class CloudRuntimeManager {
         ? Date.parse(info.endAt)
         : startedAtMs + this.budgetConfig.maxSessionSeconds * 1000;
 
-      await transitionSandboxState(ctx.supabase, {
+      await transitionSandboxState(ctx.adminSupabase ?? null, {
         userId: ctx.userId,
         projectId: ctx.projectId,
         state: "initializing",
@@ -305,7 +308,7 @@ export class CloudRuntimeManager {
       // 5. Restore latest durable checkpoint when requested.
       let restoredFiles = 0;
       if (options.restoreLatest !== false) {
-        await transitionSandboxState(ctx.supabase, {
+        await transitionSandboxState(ctx.adminSupabase ?? null, {
           userId: ctx.userId,
           projectId: ctx.projectId,
           state: "restoring",
@@ -318,14 +321,14 @@ export class CloudRuntimeManager {
         }
       }
 
-      await transitionSandboxState(ctx.supabase, {
+      await transitionSandboxState(ctx.adminSupabase ?? null, {
         userId: ctx.userId,
         projectId: ctx.projectId,
         state: "ready",
         capabilities,
       });
 
-      await checkAndRecordUsage(ctx.supabase, {
+      await checkAndRecordUsage(ctx.adminSupabase ?? null, {
         userId: ctx.userId,
         projectId: ctx.projectId,
         sandboxId: info.sandboxId,
@@ -364,7 +367,7 @@ export class CloudRuntimeManager {
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to provision cloud sandbox.";
-      await transitionSandboxState(ctx.supabase, {
+      await transitionSandboxState(ctx.adminSupabase ?? null, {
         userId: ctx.userId,
         projectId: ctx.projectId,
         state: "failed",
@@ -398,7 +401,7 @@ export class CloudRuntimeManager {
     const { record } = await this.ensureWorkspace(ctx);
     const handle = this.buildHandle(record);
 
-    await transitionSandboxState(ctx.supabase, {
+    await transitionSandboxState(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       state: "executing",
@@ -424,7 +427,7 @@ export class CloudRuntimeManager {
       this.processLogs.set(key, `${output.stdout}\n${output.stderr}`.trim());
     }
 
-    await checkAndRecordUsage(ctx.supabase, {
+    await checkAndRecordUsage(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       sandboxId: record.sandboxId,
@@ -434,7 +437,7 @@ export class CloudRuntimeManager {
       monthlyLimitSeconds: this.budgetConfig.monthlyComputeLimitSeconds,
     });
 
-    await transitionSandboxState(ctx.supabase, {
+    await transitionSandboxState(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       state: record.previewUrl ? "preview_running" : "ready",
@@ -534,7 +537,7 @@ export class CloudRuntimeManager {
       await new Promise((r) => setTimeout(r, 1200));
     }
 
-    await transitionSandboxState(ctx.supabase, {
+    await transitionSandboxState(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       state: ready ? "preview_running" : "ready",
@@ -554,7 +557,7 @@ export class CloudRuntimeManager {
     if (record.previewPid) {
       await adapter.sendSignal(handle, record.previewPid, "SIGTERM").catch(() => {});
     }
-    await transitionSandboxState(ctx.supabase, {
+    await transitionSandboxState(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       state: "ready",
@@ -613,7 +616,7 @@ export class CloudRuntimeManager {
         retryable: false,
       });
     }
-    await transitionSandboxState(ctx.supabase, {
+    await transitionSandboxState(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       state: "saving",
@@ -627,7 +630,7 @@ export class CloudRuntimeManager {
       files,
       revision: record.revision,
     });
-    await transitionSandboxState(ctx.supabase, {
+    await transitionSandboxState(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       state: record.previewUrl ? "preview_running" : "ready",
@@ -656,13 +659,13 @@ export class CloudRuntimeManager {
     const { fs } = this.requireAdapter();
     const { record } = await this.ensureWorkspace(ctx, { restoreLatest: false });
     const handle = this.buildHandle(record);
-    await transitionSandboxState(ctx.supabase, {
+    await transitionSandboxState(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       state: "restoring",
     });
     const restoredFiles = await fs.restoreFromSnapshot(handle, checkpoint.files);
-    await transitionSandboxState(ctx.supabase, {
+    await transitionSandboxState(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       state: "ready",
@@ -692,7 +695,7 @@ export class CloudRuntimeManager {
       await this.adapter.killSandbox(record.sandboxId).catch(() => {});
     }
     this.envdTokens.delete(record.sandboxId);
-    await transitionSandboxState(ctx.supabase, {
+    await transitionSandboxState(ctx.adminSupabase ?? null, {
       userId: ctx.userId,
       projectId: ctx.projectId,
       state: "terminated",

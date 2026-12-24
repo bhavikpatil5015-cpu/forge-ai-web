@@ -23,6 +23,7 @@ import {
 } from "@/server/intelligence";
 import { isFreeOnlyMode } from "@/server/providers";
 import { parseStructuredActions } from "@/lib/sandbox/structured-actions";
+import { parseCloudStructuredActions } from "@/lib/cloud-runtime/structured-actions";
 
 const turnMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant", "tool"]),
@@ -54,6 +55,7 @@ const toolDefSchema = z.object({
 
 const actionSchema = z.object({
   action: z.enum(["cancel", "checkpoint", "resume", "tool_result", "sandbox_model_turn"]),
+  runtimeTarget: z.enum(["cloud", "browser"]).optional(),
   sessionId: z.uuid(),
   label: z.string().trim().min(1).max(200).optional(),
   reason: z.string().trim().min(1).max(300).optional(),
@@ -182,7 +184,10 @@ export const POST = route(async (req) => {
       toolCallAttempted: false,
       run: (model) => complete(messages, signal, () => {}, false, id, model.id),
     });
-    const parsed = parseStructuredActions(result.text ?? "", messages.length);
+    const isCloudTarget = input.runtimeTarget === "cloud";
+    const parsed = isCloudTarget
+      ? parseCloudStructuredActions(result.text ?? "", messages.length)
+      : parseStructuredActions(result.text ?? "", messages.length);
     const structuredToolCalls = parsed.actions.map((a) => ({
       id: a.id,
       type: "function" as const,
@@ -198,6 +203,7 @@ export const POST = route(async (req) => {
     console.info("[orivelo:runtime] sandbox_model_turn", {
       sessionId: input.sessionId,
       provider: "kado",
+      runtimeTarget: isCloudTarget ? "cloud" : "browser",
       modelUsed: modelUsed.id,
       catalogSource: activeCatalog.source,
       toolCount: tools.length,

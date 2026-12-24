@@ -13,6 +13,7 @@ import { copyResponse, type Message } from "@/lib/workspace";
 import { tokenizeCode } from "@/lib/code-highlight";
 import { OriveloLogo } from "@/components/orivelo-logo";
 import { BRAND } from "@/lib/brand";
+import { ChatArtifactsPanel, ExecutionTimeline } from "./chat-artifacts";
 import type { Chat } from "./use-conversations";
 
 function formatTime(ts: number) {
@@ -135,7 +136,8 @@ const MessageRenderer = memo(function MessageRenderer({
   regenerate,
   retry,
   flash,
-}: Actions & { m: Message }) {
+  userId,
+}: Actions & { m: Message; userId?: string }) {
   const isUser = m.role === "user";
 
   return (
@@ -164,9 +166,19 @@ const MessageRenderer = memo(function MessageRenderer({
             ))}
           </div>
         )}
+        {!isUser && !!m.executionTimeline?.length && (
+          <ExecutionTimeline
+            steps={m.executionTimeline}
+            defaultOpen={false}
+            label="Execution timeline"
+          />
+        )}
         <div className="markdown">
           <Markdown content={m.content} />
         </div>
+        {!isUser && !!m.artifacts?.length && (
+          <ChatArtifactsPanel artifacts={m.artifacts} userId={userId} />
+        )}
         <div className="message-actions">
           {isUser ? (
             <>
@@ -222,8 +234,9 @@ const MessageRenderer = memo(function MessageRenderer({
 
 export const MessageList = memo(function MessageList({
   messages,
+  userId,
   ...actions
-}: Actions & { messages: Message[] }) {
+}: Actions & { messages: Message[]; userId?: string }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const last = messages.at(-1)?.id;
 
@@ -245,7 +258,7 @@ export const MessageList = memo(function MessageList({
   return (
     <div className="message-stream">
       {messages.map((m) => (
-        <MessageRenderer key={m.id} m={m} {...actions} />
+        <MessageRenderer key={m.id} m={m} userId={userId} {...actions} />
       ))}
       <div ref={bottomRef} />
     </div>

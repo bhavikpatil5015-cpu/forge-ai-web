@@ -11,7 +11,8 @@ import {
 } from "@/lib/orivelo-service";
 import { UnifiedRuntimeController } from "@/lib/engine/unified-runtime";
 import { handleBrowserToolRequest } from "@/lib/sandbox/bridge-client";
-import { runClientSandboxAgent } from "@/lib/sandbox/client-agent";
+import { runCloudChatAgent } from "@/lib/cloud-runtime/chat-agent";
+import type { ChatArtifact, ExecutionTimelineStep } from "@/lib/cloud-runtime/types";
 import {
   Pending,
   addPrompt,
@@ -32,7 +33,6 @@ export function useConversations(
   update: (edit: (s: OriveloState) => OriveloState) => Promise<void>,
   userId: string,
   select: (id: string) => void,
-  onOpenStudio?: () => void,
 ) {
   const [streams, setStreams] = useState<Record<string, Progress>>({});
   const [structured, setStructured] = useState(false);
@@ -212,27 +212,37 @@ export function useConversations(
             "multi_step_dev",
             "code_generation",
           ].includes(promptCheck.category);
+        let cloudArtifacts: ChatArtifact[] | undefined;
+        let cloudTimeline: ExecutionTimelineStep[] | undefined;
         const generated = isActionableSandboxDev && !structured
-          ? (
-              await runClientSandboxAgent({
-                userId,
-                sessionId: requestId,
-                prompt: prompt.content,
-                signal,
-                model: selectedModel,
-                onOpenStudio,
-                onStatus: (stage, steps) => {
-                  report({
-                    stage,
-                    content: "",
-                    steps,
-                    sessionId: requestId,
-                  });
-                },
-              }).finally(() => {
+          ? await runCloudChatAgent({
+              userId,
+              conversationId: id,
+              sessionId: requestId,
+              prompt: prompt.content,
+              signal,
+              model: selectedModel,
+              onProgress: (p) => {
+                report({
+                  stage: p.stage,
+                  content: "",
+                  steps: p.steps,
+                  timeline: p.timeline,
+                  logs: p.logs,
+                  previewUrl: p.previewUrl,
+                  projectId: p.projectId,
+                  sessionId: requestId,
+                });
+              },
+            })
+              .then((res) => {
+                cloudArtifacts = res.artifacts;
+                cloudTimeline = res.timeline;
+                return res.text;
+              })
+              .finally(() => {
                 signal.removeEventListener("abort", onAbortRuntime);
               })
-            ).text
           : await generateText(
           userId,
           {
@@ -243,7 +253,7 @@ export function useConversations(
             files: fileIds,
             structured,
             automatic: autoMode,
-            sandboxCapable: true,
+            sandboxCapable: false,
             model: selectedModel,
           },
           signal,
@@ -255,7 +265,6 @@ export function useConversations(
                 userId,
                 rawRequest: toolRequest,
                 signal: reqSignal,
-                onOpenStudio,
                 onStatus: (stage) => {
                   if (!reqSignal.aborted) {
                     setStreams((old) => ({
@@ -306,6 +315,8 @@ export function useConversations(
           content,
           createdAt: Date.now(),
           replyTo: prompt.id,
+          ...(cloudArtifacts?.length ? { artifacts: cloudArtifacts } : {}),
+          ...(cloudTimeline?.length ? { executionTimeline: cloudTimeline } : {}),
         };
         finalStage = "Completed";
         update((state) => deliver(state, id, answer, original));
@@ -346,7 +357,7 @@ export function useConversations(
           });
       }
     },
-    [current?.mode, mode, update, flash, pending, userId, structured, autoMode, selectedModel, onOpenStudio],
+    [current?.mode, mode, update, flash, pending, userId, structured, autoMode, selectedModel],
   );
   const submitting = useRef(false);
   function handleSend(text = draft.text) {

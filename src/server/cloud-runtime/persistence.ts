@@ -11,6 +11,7 @@ import { redactRuntimeSecrets } from "../../lib/engine/unified-runtime.ts";
 import {
   EMPTY_SANDBOX_CAPABILITIES,
   isExcludedFromPersistence,
+  isValidE2BPreviewUrl,
   type CloudRuntimeState,
   type CloudSandboxRecord,
   type SandboxCapabilities,
@@ -67,10 +68,11 @@ export async function acquireSandboxSlot(
   if (client) {
     try {
       const { data, error } = await client.rpc("cloud_sandbox_acquire", {
+        p_user_id: params.userId,
         p_project_id: params.projectId,
         p_template_id: params.templateId,
-        p_max_global: params.maxGlobal,
-        p_max_per_user: params.maxPerUser,
+        p_max_global: Math.min(Math.max(1, params.maxGlobal), 10),
+        p_max_per_user: Math.min(Math.max(1, params.maxPerUser), 10),
       });
       if (error) throw error;
       const row = Array.isArray(data) ? data[0] : data;
@@ -90,7 +92,7 @@ export async function acquireSandboxSlot(
   }
 
   const key = scopeKey(params.userId, params.projectId);
-  const existing = memorySandboxes.get(key);
+  const now = Date.now();
   const activeStates = new Set<CloudRuntimeState>([
     "provisioning",
     "initializing",
@@ -100,6 +102,24 @@ export async function acquireSandboxSlot(
     "preview_running",
     "saving",
   ]);
+  // Expire stale reservations (> 5 minutes inactive) and past-TTL records.
+  for (const [k, s] of memorySandboxes.entries()) {
+    if (!activeStates.has(s.state)) continue;
+    const isPastTtl = Boolean(s.expiresAt && s.expiresAt <= now);
+    const isStaleProvision =
+      (s.state === "provisioning" || s.state === "initializing" || s.state === "restoring") &&
+      now - s.lastActivityAt > 5 * 60 * 1000;
+    if (isPastTtl || isStaleProvision) {
+      memorySandboxes.set(k, {
+        ...s,
+        state: "expired",
+        previewUrl: null,
+        previewPid: null,
+        revision: s.revision + 1,
+      });
+    }
+  }
+  const existing = memorySandboxes.get(key);
   if (existing && activeStates.has(existing.state)) {
     return {
       acquired: false,
@@ -111,7 +131,6 @@ export async function acquireSandboxSlot(
     };
   }
 
-  const now = Date.now();
   let globalActive = 0;
   let userActive = 0;
   for (const s of memorySandboxes.values()) {
@@ -204,6 +223,12 @@ export async function transitionSandboxState(
   },
 ): Promise<void> {
   const safeError = params.error ? redactRuntimeSecrets(params.error).slice(0, 1000) : null;
+  const safePreviewUrl =
+    params.previewUrl && isValidE2BPreviewUrl(params.previewUrl)
+      ? params.previewUrl
+      : params.previewUrl === null
+        ? null
+        : undefined;
   const key = scopeKey(params.userId, params.projectId);
   const existing = memorySandboxes.get(key);
   const now = Date.now();
@@ -220,7 +245,7 @@ export async function transitionSandboxState(
     domain: params.domain !== undefined ? params.domain : (existing?.domain ?? null),
     workspaceRoot: existing?.workspaceRoot ?? "/home/user/workspace",
     previewPort: params.previewPort !== undefined ? params.previewPort : (existing?.previewPort ?? null),
-    previewUrl: clearPreview ? null : (params.previewUrl !== undefined ? params.previewUrl : (existing?.previewUrl ?? null)),
+    previewUrl: clearPreview ? null : (safePreviewUrl !== undefined ? safePreviewUrl : (existing?.previewUrl ?? null)),
     previewPid: clearPreview ? null : (params.previewPid !== undefined ? params.previewPid : (existing?.previewPid ?? null)),
     startedAt: params.startedAt !== undefined ? params.startedAt : (existing?.startedAt ?? null),
     expiresAt: params.expiresAt !== undefined ? params.expiresAt : (existing?.expiresAt ?? null),
@@ -236,12 +261,13 @@ export async function transitionSandboxState(
   if (client) {
     try {
       await client.rpc("cloud_sandbox_transition", {
+        p_user_id: params.userId,
         p_project_id: params.projectId,
         p_state: params.state,
         p_sandbox_id: params.sandboxId ?? null,
         p_domain: params.domain ?? null,
         p_preview_port: params.previewPort ?? null,
-        p_preview_url: params.previewUrl ?? null,
+        p_preview_url: safePreviewUrl ?? null,
         p_preview_pid: params.previewPid ?? null,
         p_started_at: params.startedAt ? new Date(params.startedAt).toISOString() : null,
         p_expires_at: params.expiresAt ? new Date(params.expiresAt).toISOString() : null,
@@ -323,12 +349,13 @@ export async function checkAndRecordUsage(
   if (client) {
     try {
       const { data, error } = await client.rpc("cloud_usage_check_and_record", {
+        p_user_id: params.userId,
         p_project_id: params.projectId,
         p_sandbox_id: params.sandboxId,
         p_compute_seconds: Math.max(0, Math.floor(params.computeSeconds)),
         p_operation: params.operation,
-        p_daily_limit_seconds: params.dailyLimitSeconds,
-        p_monthly_limit_seconds: params.monthlyLimitSeconds,
+        p_daily_limit_seconds: Math.min(Math.max(1, params.dailyLimitSeconds), 86_400),
+        p_monthly_limit_seconds: Math.min(Math.max(1, params.monthlyLimitSeconds), 360_000),
         p_source: params.source ?? "estimated",
       });
       if (error) throw error;

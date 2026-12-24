@@ -36,15 +36,8 @@ export async function handleBrowserToolRequest(
 
   options.onStatus?.(`Sandbox · ${request.tool}`);
 
-  // Automatically open Code Studio as soon as the Agent starts building.
-  if (
-    request.tool === "create_project" ||
-    request.tool === "create_file" ||
-    request.tool === "write_file" ||
-    request.tool === "patch_file"
-  ) {
-    options.onOpenStudio?.();
-  }
+  // Phase 6.1.1: Never auto-redirect users to Code Studio.
+  // Chat remains the primary interface; Code Studio stays manual until Phase 6.2.
 
   const response = await engine.executeTool(request, options.signal);
 

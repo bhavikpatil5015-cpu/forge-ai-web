@@ -4,6 +4,7 @@ import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
 import { Composer } from "./composer";
 import { OriveloLogo } from "@/components/orivelo-logo";
+import { ExecutionTimeline, LiveTerminalPreview } from "./chat-artifacts";
 import type { Chat } from "./use-conversations";
 
 type Props = {
@@ -94,6 +95,7 @@ function ChatWorkspace({
             regenerate={regenerate}
             flash={flash}
             retry={chat.retry}
+            userId={userId}
           />
         )}
 
@@ -118,17 +120,28 @@ function ChatWorkspace({
                   </button>
                 )}
               </div>
-              {!!chat.progress?.steps?.length && (
-                <details className="run-log">
-                  <summary>
-                    Activity · {chat.progress.steps.length} stages
-                  </summary>
-                  <ol>
-                    {chat.progress.steps.map((stage, i) => (
-                      <li key={i}>{stage}</li>
-                    ))}
-                  </ol>
-                </details>
+              {chat.progress?.timeline?.length ? (
+                <ExecutionTimeline
+                  steps={chat.progress.timeline}
+                  defaultOpen
+                  label="Cloud execution"
+                />
+              ) : (
+                !!chat.progress?.steps?.length && (
+                  <details className="run-log">
+                    <summary>
+                      Activity · {chat.progress.steps.length} stages
+                    </summary>
+                    <ol>
+                      {chat.progress.steps.map((stage, i) => (
+                        <li key={i}>{stage}</li>
+                      ))}
+                    </ol>
+                  </details>
+                )
+              )}
+              {!!chat.progress?.logs?.length && (
+                <LiveTerminalPreview logs={chat.progress.logs} />
               )}
               {chat.progress?.site && (
                 <div className="run-log">
