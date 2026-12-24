@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Info, Search, X } from "lucide-react";
 import {
-  OPENROUTER_FREE_MODELS,
+  KADO_MODELS,
   formatContextWindow,
   type ModelOption,
   type ModelPreference,
@@ -30,7 +30,7 @@ export function ModelPickerButton({
   const [query, setQuery] = useState("");
   const [infoId, setInfoId] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<readonly ModelOption[]>(
-    OPENROUTER_FREE_MODELS,
+    KADO_MODELS,
   );
   const searchRef = useRef<HTMLInputElement>(null);
 

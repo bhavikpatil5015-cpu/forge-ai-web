@@ -16,10 +16,36 @@ import {
   parseToolArgumentsSafely,
   selectFreeFallbackModel,
 } from "../src/server/cline-bridge.ts";
-import {
-  isFreeModelId,
-  OPENROUTER_FREE_MODELS,
-} from "../src/lib/models.ts";
+import { isFreeModelId } from "../src/lib/models.ts";
+
+const TEST_FREE_CATALOG = [
+  {
+    id: "kado-general-1",
+    label: "Kado General 1",
+    shortLabel: "Kado 1",
+    provider: "kado",
+    free: true,
+    contextLimit: 32768,
+    category: "general",
+    description: "Fixture tool model 1",
+    capabilities: { coding: true, reasoning: true, vision: false, tools: true },
+    pricing: { promptPerMillion: 0, completionPerMillion: 0, isFree: true },
+    status: "available",
+  },
+  {
+    id: "kado-coder-2",
+    label: "Kado Coder 2",
+    shortLabel: "Kado 2",
+    provider: "kado",
+    free: true,
+    contextLimit: 32768,
+    category: "coding",
+    description: "Fixture tool model 2",
+    capabilities: { coding: true, reasoning: true, vision: false, tools: true },
+    pricing: { promptPerMillion: 0, completionPerMillion: 0, isFree: true },
+    status: "available",
+  },
+];
 import { runClineAgentTurn } from "../src/lib/engine/cline-runtime.ts";
 import {
   PYODIDE_CDN_BASE,
@@ -156,8 +182,8 @@ test("Phase 5.2.2: Cline bridge malformed tool JSON & free-only fallback", () =>
   assert.equal(parseToolArgumentsSafely("{broken").ok, false);
   assert.equal(parseToolArgumentsSafely("[]").ok, false);
 
-  const primary = OPENROUTER_FREE_MODELS[0].id;
-  const fallback = selectFreeFallbackModel(primary, true, OPENROUTER_FREE_MODELS);
+  const primary = TEST_FREE_CATALOG[0].id;
+  const fallback = selectFreeFallbackModel(primary, true, TEST_FREE_CATALOG);
   assert.ok(fallback);
   assert.notEqual(fallback, primary);
   assert.equal(isFreeModelId(fallback), true);

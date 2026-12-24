@@ -1,11 +1,10 @@
 /**
- * Orivelo AI — Server-Side OpenRouter ↔ `@cline/agents@0.2.3` Bridge
+ * Orivelo AI — Server-Side Kado ↔ `@cline/agents@0.2.3` Bridge
  *
- * Converts `@cline/agents` `AgentModelRequest` messages & tools directly into
- * Orivelo's existing `complete()` OpenRouter SSE pipeline (enforcing free-only
- * pricing, server-side keys, bounded context, AbortSignal, 429 backoff,
- * malformed tool-call safety, duplicate tool-call suppression, and bounded
- * free-model fallback).
+ * Converts `@cline/agents` `AgentModelRequest` messages & tools into
+ * Orivelo's authorized Kado `complete()` SSE pipeline (enforcing free-only
+ * policy, server-side keys, bounded context, AbortSignal, malformed tool-call
+ * safety, duplicate tool-call suppression, and structured-action fallback).
  */
 
 import type {
@@ -38,7 +37,7 @@ import {
   type ToolDefinition,
   type Turn,
 } from "./intelligence.ts";
-import { isOpenRouterFreeOnly } from "./providers.ts";
+import { isFreeOnlyMode } from "./providers.ts";
 import { classifyRouteError, globalRouteTelemetry } from "./route-engine.ts";
 
 function extractPartsText(message: AgentMessage): string {
@@ -56,7 +55,7 @@ function extractPartsText(message: AgentMessage): string {
     .join("\n");
 }
 
-function toOpenRouterTurns(request: AgentModelRequest): Turn[] {
+function toProviderTurns(request: AgentModelRequest): Turn[] {
   const turns: Turn[] = [];
   if (request.systemPrompt?.trim()) {
     turns.push({ role: "system", content: request.systemPrompt.trim() });
@@ -116,7 +115,7 @@ function toOpenRouterTurns(request: AgentModelRequest): Turn[] {
   return turns;
 }
 
-function toOpenRouterTools(request: AgentModelRequest): ToolDefinition[] {
+function toProviderTools(request: AgentModelRequest): ToolDefinition[] {
   return request.tools.map((t) => ({
     type: "function",
     function: {
@@ -186,15 +185,15 @@ export function parseToolArgumentsSafely(raw: string): {
 
 /**
  * Build a live server-side `AgentModel` backed by Orivelo's authorized
- * OpenRouter `complete()` pipeline (zero `@cline/llms` bloat).
+ * Kado `complete()` pipeline (zero OpenRouter or `@cline/llms` bloat).
  */
-export function buildOpenRouterClineModel(options: {
+export function buildKadoClineModel(options: {
   userId?: string;
   requestedModel?: string;
   allowFreeFallback?: boolean;
   catalog?: readonly ModelOption[];
 }): AgentModel {
-  const freeOnly = isOpenRouterFreeOnly();
+  const freeOnly = isFreeOnlyMode();
   const seenToolCallIds = new Set<string>();
   const catalog =
     options.catalog ?? getCachedModelsSnapshot(freeOnly)?.models ?? [];
@@ -202,8 +201,8 @@ export function buildOpenRouterClineModel(options: {
   return {
     async *stream(request: AgentModelRequest): AsyncIterable<AgentModelEvent> {
       const signal = request.signal ?? new AbortController().signal;
-      const turns = toOpenRouterTurns(request);
-      const tools = toOpenRouterTools(request);
+      const turns = toProviderTurns(request);
+      const tools = toProviderTools(request);
       const candidates: Array<string | undefined> = [options.requestedModel];
       if (options.allowFreeFallback !== false) {
         const tried = new Set<string>(

@@ -31,8 +31,8 @@ import {
   planServerRoute,
   sanitizeRouteEventPayload,
 } from "@/server/route-engine";
-import { isOpenRouterFreeOnly } from "@/server/providers";
-import { buildOpenRouterClineModel } from "@/server/cline-bridge";
+import { isFreeOnlyMode } from "@/server/providers";
+import { buildKadoClineModel } from "@/server/cline-bridge";
 import {
   runClineAgentTurn,
   type ClineToolExecutor,
@@ -87,7 +87,7 @@ export const POST = route(async (req) => {
     if (state.shareContext !== false)
       history = context(chat.messages.slice(0, index), 8000, input.prompt);
   }
-  const freeOnly = isOpenRouterFreeOnly();
+  const freeOnly = isFreeOnlyMode();
   const activeCatalog = await getActiveModelCatalog(freeOnly, req.signal);
   const routePlanInitial = await planServerRoute(
     {
@@ -120,13 +120,6 @@ export const POST = route(async (req) => {
   checkResearchAccess(pipeline.web);
   const provider =
     pipeline.web ? undefined : runtime();
-  if (!pipeline.web && provider?.openrouter && !routeDecision.selectedModel) {
-    throw new Problem(
-      503,
-      routeDecision.error ??
-        "No compatible free model is currently available for this request.",
-    );
-  }
   const requestId = input.request;
   console.info("[orivelo:run] request_validated", {
     requestId,
@@ -138,23 +131,18 @@ export const POST = route(async (req) => {
     complexity: routeDecision.classification.complexity,
     pipeline: routeDecision.executionPipeline,
     engine: routeDecision.executionEngine,
-    selectedModel: routeDecision.selectedModel?.id ?? null,
-    selectedModelSupportsTools: Boolean(
-      routeDecision.selectedModel?.capabilities.tools,
-    ),
+    selectedModel: routeDecision.selectedModel?.id ?? provider?.model ?? null,
     catalogSource: activeCatalog.source,
     catalogCount: activeCatalog.models.length,
-    openRouterKeyConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+    kadoKeyConfigured: Boolean(process.env.KADO_API_KEY?.trim()),
     sandboxCapable: Boolean(input.sandboxCapable),
     useClineSandbox,
     routingOverheadMs: routeDecision.routingOverheadMs,
     provider: pipeline.web
       ? "research"
-      : provider?.openrouter
-        ? "openrouter"
-        : provider?.kado
-          ? "kado"
-          : "legacy",
+      : provider?.kado
+        ? "kado"
+        : "legacy",
     hasConversation: Boolean(input.conversation),
     fileCount: input.files.length,
     structured: input.structured,
@@ -295,7 +283,7 @@ export const POST = route(async (req) => {
             ),
           );
           let result: string | void = undefined;
-          if (useClineSandbox && provider?.openrouter && !pipeline.web) {
+          if (useClineSandbox && provider && !provider.kado && !pipeline.web) {
             send({
               event: "sandbox_initialized",
               stage: "Initializing browser sandbox",
@@ -364,7 +352,7 @@ export const POST = route(async (req) => {
               )
                 ? input.model
                 : undefined;
-            const model = buildOpenRouterClineModel({
+            const model = buildKadoClineModel({
               userId: id,
               requestedModel: validRequestedModel ?? routeDecision.selectedModel?.id,
               allowFreeFallback: true,
@@ -438,7 +426,7 @@ export const POST = route(async (req) => {
                 const stageAssignment = routeDecision.workflowStages[step];
                 const stageModel =
                   stageAssignment?.model ?? routeDecision.selectedModel;
-                const useRouteFallback = Boolean(provider?.openrouter && stageModel);
+                const useRouteFallback = Boolean(provider?.kado && stageModel);
                 const answer = useRouteFallback
                   ? (
                       await executeWithRouteFallback({

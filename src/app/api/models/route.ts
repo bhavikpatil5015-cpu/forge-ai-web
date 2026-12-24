@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
-import { DEFAULT_OPENROUTER_MODEL } from "@/lib/models";
+import { DEFAULT_KADO_MODEL } from "@/lib/models";
 import { discoverModels } from "@/server/model-registry";
-import { providerCapabilities, isOpenRouterFreeOnly } from "@/server/providers";
+import { isFreeOnlyMode, providerCapabilities } from "@/server/providers";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const providers = providerCapabilities();
   const active = providers.find((p) => p.configured);
-  const freeOnly = isOpenRouterFreeOnly();
+  const freeOnly = isFreeOnlyMode();
   const discovery = await discoverModels(freeOnly, req.signal);
   return NextResponse.json(
     {
@@ -16,10 +16,7 @@ export async function GET(req: Request) {
       freeOnly,
       source: discovery.source,
       fetchedAt: discovery.fetchedAt,
-      defaultModel:
-        active?.id === "openrouter"
-          ? process.env.OPENROUTER_MODEL?.trim() || DEFAULT_OPENROUTER_MODEL
-          : null,
+      defaultModel: active?.id === "kado" ? DEFAULT_KADO_MODEL : null,
       models: discovery.models,
       providers: providers.map(({ id, label, configured, contextLimit }) => ({
         id,

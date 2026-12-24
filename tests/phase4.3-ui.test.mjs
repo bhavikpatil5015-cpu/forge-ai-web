@@ -10,14 +10,14 @@ test("globals.css contains zero undefined --color-surface references", () => {
   assert.ok(css.includes(".agent-tools-disclosure"));
 });
 
-test("layout.tsx configures validated metadataBase and landing page reflects OpenRouter free-only", () => {
+test("layout.tsx configures validated metadataBase and landing page reflects Kado Managed Free", () => {
   const layout = readFileSync("src/app/layout.tsx", "utf8");
   assert.ok(layout.includes("metadataBase: resolveMetadataBase()"));
   const page =
     readFileSync("src/app/page.tsx", "utf8") +
     readFileSync("src/components/landing/landing-experience.tsx", "utf8");
-  assert.ok(page.includes("OpenRouter"));
-  assert.ok(page.includes("free-only"));
+  assert.ok(page.includes("Kado"));
+  assert.ok(!page.includes("OpenRouter"));
 });
 
 test("empty Agent workspace puts welcome and composer before collapsible development panels", () => {

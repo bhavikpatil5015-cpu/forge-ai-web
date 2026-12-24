@@ -16,7 +16,7 @@
  */
 
 import {
-  OPENROUTER_FREE_MODELS,
+  KADO_MODELS,
   isFreeModelId,
   isVerifiedFreeModel,
   type ModelOption,
@@ -1132,7 +1132,7 @@ export function planWorkflowStages(
  */
 export function decideExecutionRoute(
   signals: RouteContextSignals,
-  catalog: readonly ModelOption[] = OPENROUTER_FREE_MODELS,
+  catalog: readonly ModelOption[] = KADO_MODELS,
   options?: {
     tracker?: RoutePerformanceTracker;
     excludeIds?: ReadonlySet<string>;

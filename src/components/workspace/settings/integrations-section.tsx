@@ -20,26 +20,21 @@ interface IntegrationStatus {
     reason: string;
     tools: { name: string; requiresApproval: boolean }[];
   };
-  openrouter: {
+  kado: {
     configured: boolean;
     keyStatus: "configured-server" | "missing";
     activeProvider: string;
     freeOnly: boolean;
     defaultModel: string | null;
-    reachable: boolean | null;
-    latencyMs: number | null;
     source: string | null;
-    freeModelCount: number | null;
-    toolCapableFreeCount?: number | null;
+    availableModelCount: number | null;
     checks?: {
-      network: string;
       apiKey: string;
       catalog: string;
-      freeModels: string;
-      toolCalling: string;
+      nativeToolCalling: string;
       authenticatedInference: string;
       streaming: string;
-      toolExecution: string;
+      sandboxExecution: string;
     };
   };
 }
@@ -48,18 +43,18 @@ export function IntegrationsSection({ userId }: { userId: string }) {
   const [clineEnabled, setClineEnabled] = useState(() => readClineEnabled(userId));
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   const [testingCline, setTestingCline] = useState(false);
-  const [testingOr, setTestingOr] = useState(false);
+  const [testingKado, setTestingKado] = useState(false);
   const [clineTestMsg, setClineTestMsg] = useState("");
-  const [orTestMsg, setOrTestMsg] = useState("");
+  const [kadoTestMsg, setKadoTestMsg] = useState("");
   const [clineAdvanced, setClineAdvanced] = useState(false);
-  const [orAdvanced, setOrAdvanced] = useState(false);
+  const [kadoAdvanced, setKadoAdvanced] = useState(false);
 
   useEffect(() => {
     let active = true;
     fetch("/api/integrations", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (active && data?.cline && data?.openrouter) setStatus(data);
+        if (active && data?.cline && data?.kado) setStatus(data);
       })
       .catch(() => {
         /* Leave honest unavailable state */
@@ -101,24 +96,24 @@ export function IntegrationsSection({ userId }: { userId: string }) {
     }
   }
 
-  async function testOpenRouter() {
-    setTestingOr(true);
-    setOrTestMsg("");
+  async function testKado() {
+    setTestingKado(true);
+    setKadoTestMsg("");
     try {
       const res = await fetch("/api/integrations?check=1", { cache: "no-store" });
       if (!res.ok) throw Error("Check failed");
       const data = (await res.json()) as IntegrationStatus;
       setStatus(data);
-      const count = data.openrouter.freeModelCount ?? 0;
-      setOrTestMsg(
-        data.openrouter.reachable
-          ? `Catalog reachable (${data.openrouter.latencyMs} ms, ${count} free models). ${data.openrouter.configured ? "Server key set." : "No server key set."}`
-          : `Live catalog unreachable — using verified allowlist fallback.`,
+      const count = data.kado.availableModelCount ?? 0;
+      setKadoTestMsg(
+        data.kado.configured
+          ? `Kado configured (${count} available model${count === 1 ? "" : "s"}).`
+          : "KADO_API_KEY is not configured on the server.",
       );
     } catch {
-      setOrTestMsg("Unable to reach OpenRouter status check.");
+      setKadoTestMsg("Unable to reach Kado status check.");
     } finally {
-      setTestingOr(false);
+      setTestingKado(false);
     }
   }
 
@@ -240,18 +235,18 @@ export function IntegrationsSection({ userId }: { userId: string }) {
         )}
       </div>
 
-      {/* Card B — OpenRouter Model Provider */}
+      {/* Card B — Kado Model Provider */}
       <div className="card task-panel" style={{ display: "grid", gap: 0 }}>
         <div className="settings-row" style={{ borderTop: 0, paddingTop: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <Globe size={17} aria-hidden="true" />
             <div className="settings-row-info">
-              <strong>OpenRouter</strong>
-              <span>AI models and inference provider.</span>
+              <strong>Kado</strong>
+              <span>Sole active AI inference provider.</span>
             </div>
           </div>
           <span className="pill">
-            {status?.openrouter.configured ? "Connected" : "No key"}
+            {status?.kado.configured ? "Connected" : "No key"}
           </span>
         </div>
 
@@ -259,37 +254,35 @@ export function IntegrationsSection({ userId }: { userId: string }) {
           <div className="settings-row-info">
             <strong>API key status</strong>
             <span>
-              {status?.openrouter.keyStatus === "configured-server"
-                ? "Server-managed OPENROUTER_API_KEY configured (never exposed to browser)."
-                : "Set OPENROUTER_API_KEY in server/Cloudflare environment secrets."}
+              {status?.kado.keyStatus === "configured-server"
+                ? "Server-managed KADO_API_KEY configured (never exposed to browser)."
+                : "Set KADO_API_KEY in server/Cloudflare environment secrets."}
             </span>
           </div>
           <Button
             variant="outline"
             size="sm"
-            disabled={testingOr}
-            onClick={() => void testOpenRouter()}
+            disabled={testingKado}
+            onClick={() => void testKado()}
           >
             <RefreshCw size={12} />
-            {testingOr ? "Checking…" : "Test"}
+            {testingKado ? "Checking…" : "Test"}
           </Button>
         </div>
 
         <div className="settings-row">
           <div className="settings-row-info">
-            <strong>Free-only policy</strong>
+            <strong>Execution mode</strong>
             <span>
-              Verified zero-cost (:free) pricing is enforced before every request.
+              Streaming Kado Managed Free with validated structured-action Sandbox tools.
             </span>
           </div>
-          <span className="pill">
-            {status?.openrouter.freeOnly !== false ? "Free-only" : "Standard"}
-          </span>
+          <span className="pill">Free-only</span>
         </div>
 
-        {orTestMsg && (
+        {kadoTestMsg && (
           <p className="muted" style={{ fontSize: 12, margin: "8px 0 4px" }}>
-            {orTestMsg}
+            {kadoTestMsg}
           </p>
         )}
 
@@ -305,8 +298,8 @@ export function IntegrationsSection({ userId }: { userId: string }) {
             width: "100%",
             textAlign: "left",
           }}
-          aria-expanded={orAdvanced}
-          onClick={() => setOrAdvanced((v) => !v)}
+          aria-expanded={kadoAdvanced}
+          onClick={() => setKadoAdvanced((v) => !v)}
         >
           <span style={{ fontSize: 12.5, fontWeight: 500, color: "var(--color-muted)" }}>
             Advanced configuration
@@ -315,31 +308,30 @@ export function IntegrationsSection({ userId }: { userId: string }) {
             size={14}
             style={{
               color: "var(--color-muted)",
-              transform: orAdvanced ? "rotate(180deg)" : "none",
+              transform: kadoAdvanced ? "rotate(180deg)" : "none",
             }}
           />
         </button>
 
-        {orAdvanced && (
+        {kadoAdvanced && (
           <div style={{ paddingTop: 8, fontSize: 12, color: "var(--color-muted)", display: "grid", gap: 6 }}>
             <p style={{ margin: 0 }}>
-              Active provider: {status?.openrouter.activeProvider ?? "none"}
+              Active provider: {status?.kado.activeProvider ?? "none"}
             </p>
             <p style={{ margin: 0 }}>
-              Default model: {status?.openrouter.defaultModel ?? "Not configured"}
+              Default model: {status?.kado.defaultModel ?? "Not configured"}
             </p>
-            {status?.openrouter.checks && (
+            {status?.kado.checks && (
               <p style={{ margin: 0 }}>
-                Checks · network: {status.openrouter.checks.network} · key:{" "}
-                {status.openrouter.checks.apiKey} · catalog:{" "}
-                {status.openrouter.checks.catalog} · inference:{" "}
-                {status.openrouter.checks.authenticatedInference} · streaming:{" "}
-                {status.openrouter.checks.streaming} · tools:{" "}
-                {status.openrouter.checks.toolExecution}
+                Checks · key: {status.kado.checks.apiKey} · catalog:{" "}
+                {status.kado.checks.catalog} · inference:{" "}
+                {status.kado.checks.authenticatedInference} · streaming:{" "}
+                {status.kado.checks.streaming} · actions:{" "}
+                {status.kado.checks.nativeToolCalling}
               </p>
             )}
             <p style={{ margin: 0 }}>
-              Cline shares the authorized server OpenRouter key — no duplicate key required.
+              Cline and Sandbox share the authorized server Kado key — no duplicate key required.
             </p>
           </div>
         )}

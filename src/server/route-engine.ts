@@ -22,14 +22,14 @@ import {
   invalidateModelInCache,
   isModelInvalidated,
 } from "./model-registry.ts";
-import { isOpenRouterFreeOnly } from "./providers.ts";
+import { isFreeOnlyMode } from "./providers.ts";
 import { Problem } from "./security.ts";
 
 export const globalRouteTelemetry = new RoutePerformanceTracker();
 
 export interface ServerRoutePlan {
   decision: RouteDecisionResult;
-  modelSource: "live-openrouter" | "fallback-allowlist" | "cached-openrouter";
+  modelSource: "kado-provider" | "unconfigured" | "cached-kado";
   freeOnly: boolean;
 }
 
@@ -85,12 +85,12 @@ export function classifyRouteError(err: unknown): {
  * requests incur zero discovery latency.
  */
 export async function getActiveModelCatalog(
-  freeOnly = isOpenRouterFreeOnly(),
+  freeOnly = isFreeOnlyMode(),
   signal?: AbortSignal,
   options?: { forceRefresh?: boolean },
 ): Promise<{
   models: ModelOption[];
-  source: "live-openrouter" | "fallback-allowlist" | "cached-openrouter";
+  source: "kado-provider" | "unconfigured" | "cached-kado";
 }> {
   if (!options?.forceRefresh) {
     const cached = getCachedModelsSnapshot(freeOnly);
@@ -99,7 +99,7 @@ export async function getActiveModelCatalog(
         models: cached.models.filter(
           (m) => m.status === "available" && !isModelInvalidated(m.id),
         ),
-        source: "cached-openrouter",
+        source: "cached-kado",
       };
     }
   }
@@ -125,13 +125,13 @@ export async function planServerRoute(
     excludeIds?: ReadonlySet<string>;
   },
 ): Promise<ServerRoutePlan> {
-  const freeOnly = signals.freeOnly ?? isOpenRouterFreeOnly();
+  const freeOnly = signals.freeOnly ?? isFreeOnlyMode();
   let catalog: readonly ModelOption[];
   let modelSource: ServerRoutePlan["modelSource"];
 
   if (options?.catalog) {
     catalog = options.catalog;
-    modelSource = "cached-openrouter";
+    modelSource = "cached-kado";
   } else {
     const active = await getActiveModelCatalog(freeOnly, options?.signal);
     catalog = active.models;
@@ -158,7 +158,7 @@ export function selectNextCompatibleModel(
   catalog: readonly ModelOption[],
   classification: PromptClassification,
   excludeIds: ReadonlySet<string>,
-  freeOnly = isOpenRouterFreeOnly(),
+  freeOnly = isFreeOnlyMode(),
 ): ModelOption | null {
   const { ranked } = rankEligibleModels(catalog, classification, {
     freeOnly,
@@ -192,7 +192,7 @@ export async function executeWithRouteFallback<T>(options: {
   }) => void;
   run: (model: ModelOption, attempt: number) => Promise<T>;
 }): Promise<{ result: T; modelUsed: ModelOption; fallbacksUsed: number }> {
-  const freeOnly = options.freeOnly ?? isOpenRouterFreeOnly();
+  const freeOnly = options.freeOnly ?? isFreeOnlyMode();
   const maxFallbacks = Math.max(0, Math.min(3, options.maxFallbacks ?? 2));
   const tried = new Set<string>();
   let activeCatalog: readonly ModelOption[] = options.catalog;
@@ -307,7 +307,7 @@ export async function executeWithRouteFallback<T>(options: {
  * Returns sanitized Route diagnostics (zero prompts, zero source code, zero secrets).
  */
 export function getRouteDiagnostics() {
-  const freeOnly = isOpenRouterFreeOnly();
+  const freeOnly = isFreeOnlyMode();
   const cached = getCachedModelsSnapshot(freeOnly);
   return {
     engine: "orivelo-route",

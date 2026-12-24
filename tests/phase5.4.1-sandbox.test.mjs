@@ -11,11 +11,11 @@ import {
   clearModelCache,
   invalidateModelInCache,
   isModelInvalidated,
-  normalizeOpenRouterModels,
 } from "../src/server/model-registry.ts";
 import { executeWithRouteFallback } from "../src/server/route-engine.ts";
-import { validateModelSelection } from "../src/lib/models.ts";
+import { KADO_MODELS, validateModelSelection } from "../src/lib/models.ts";
 import { Problem } from "../src/server/security.ts";
+import { parseStructuredActions } from "../src/lib/sandbox/structured-actions.ts";
 
 test("Phase 5.4.1 — SandboxFilesystem CRUD, transactions, revisions, security & checkpoints", async () => {
   const fs = new SandboxFilesystem("user-sandbox-a");
@@ -453,95 +453,57 @@ test("P0 Hotfix — Route classifies calculator and app prompts as Agent while k
   }
 });
 
-test("P0 Hotfix — Live OpenRouter free tool-capable models are marked coding-eligible", () => {
-  const normalized = normalizeOpenRouterModels(
-    [
-      {
-        id: "nvidia/nemotron-3.5-lightning:free",
-        name: "Nemotron 3.5 Lightning (free)",
-        context_length: 1000000,
-        pricing: { prompt: "0", completion: "0" },
-        supported_parameters: ["tools", "tool_choice", "reasoning"],
-      },
-      {
-        id: "google/gemma-4-31b-it:free",
-        name: "Gemma 4 31B IT (free)",
-        context_length: 131072,
-        pricing: { prompt: "0", completion: "0" },
-        supported_parameters: ["tools", "tool_choice"],
-      },
-    ],
-    true,
-  );
-  const avail = normalized.filter((m) => m.status === "available");
-  assert.equal(avail.length, 2);
-  for (const m of avail) {
-    assert.equal(m.free, true);
-    assert.equal(m.capabilities.tools, true);
-    assert.equal(m.capabilities.coding, true);
-  }
+test("Kado structured-action protocol validates schemas, rejects unsafe paths, and strips action blocks", () => {
+  const raw = [
+    "Creating your calculator project now.",
+    '<orivelo_action>{"tool":"create_project","input":{"name":"Kado Calc","template":"web"}}</orivelo_action>',
+    '<orivelo_action>{"tool":"write_file","input":{"path":"../evil.js","content":"x"}}</orivelo_action>',
+    '<orivelo_action>{"tool":"unknown_tool","input":{}}</orivelo_action>',
+    '<orivelo_action>{broken json</orivelo_action>',
+  ].join("\n");
+
+  const parsed = parseStructuredActions(raw, 1);
+  assert.equal(parsed.actions.length, 1);
+  assert.equal(parsed.actions[0].tool, "create_project");
+  assert.equal(parsed.actions[0].input.name, "Kado Calc");
+  assert.equal(parsed.errors.length, 3);
+  assert.match(parsed.cleanText, /Creating your calculator project/);
+  assert.ok(!parsed.cleanText.includes("<orivelo_action>"));
 });
 
-test("P0 Hotfix — Live catalog approves live free models, rejects stale Mistral, and auto-recovers on 404", async () => {
+test("Kado catalog approves verified Kado model, rejects unknown models, and auto-recovers on 404", async () => {
   clearModelCache();
-  const liveCatalog = normalizeOpenRouterModels(
-    [
-      {
-        id: "nvidia/nemotron-3.5-lightning:free",
-        name: "Nemotron 3.5 Lightning (free)",
-        context_length: 1000000,
-        pricing: { prompt: "0", completion: "0" },
-        supported_parameters: ["tools", "tool_choice"],
-      },
-      {
-        id: "google/gemma-4-31b-it:free",
-        name: "Gemma 4 31B IT (free)",
-        context_length: 131072,
-        pricing: { prompt: "0", completion: "0" },
-        supported_parameters: ["tools", "tool_choice"],
-      },
-    ],
-    true,
-  );
+  const liveCatalog = [
+    { ...KADO_MODELS[0], id: "kado", status: "available" },
+    { ...KADO_MODELS[0], id: "kado-backup", status: "available" },
+  ];
 
-  // Live model is approved when validating against live catalog
-  const okLive = validateModelSelection(
-    "nvidia/nemotron-3.5-lightning:free",
-    true,
-    liveCatalog,
-  );
-  assert.equal(okLive.ok, true);
+  // Kado model approved
+  const okKado = validateModelSelection("kado", true, liveCatalog);
+  assert.equal(okKado.ok, true);
 
-  // Stale Mistral model is rejected when absent from live catalog
-  const staleCheck = validateModelSelection(
-    "mistralai/mistral-small-3.1-24b-instruct:free",
-    true,
-    liveCatalog,
-  );
+  // Removed/unlisted model rejected
+  const staleCheck = validateModelSelection("removed-model", true, liveCatalog);
   assert.equal(staleCheck.ok, false);
 
   // Fallback recovers cleanly from 404 and invalidates the dead model
   const classification = classifyPrompt({ prompt: "Build a working calculator" });
-  const staleModel = {
-    ...liveCatalog[0],
-    id: "mistralai/mistral-small-3.1-24b-instruct:free",
-    status: "available",
-  };
+  const staleModel = { ...liveCatalog[0], id: "stale-kado", status: "available" };
   let calls = 0;
   const recovered = await executeWithRouteFallback({
     initialModel: staleModel,
-    classification,
+    classification: { ...classification, requiresTools: false },
     catalog: liveCatalog,
     signal: new AbortController().signal,
     freeOnly: true,
     maxFallbacks: 2,
-    toolCallAttempted: true,
+    toolCallAttempted: false,
     run: async (model) => {
       calls += 1;
-      if (model.id.includes("mistral-small")) {
+      if (model.id === "stale-kado") {
         throw new Problem(
           502,
-          `Selected free model (${model.id}) is no longer available on the provider.`,
+          `Selected model (${model.id}) is no longer available on the provider.`,
         );
       }
       return { ok: true, id: model.id };
@@ -549,14 +511,8 @@ test("P0 Hotfix — Live catalog approves live free models, rejects stale Mistra
   });
   assert.equal(calls, 2);
   assert.equal(recovered.fallbacksUsed, 1);
-  assert.notEqual(
-    recovered.modelUsed.id,
-    "mistralai/mistral-small-3.1-24b-instruct:free",
-  );
-  assert.equal(
-    isModelInvalidated("mistralai/mistral-small-3.1-24b-instruct:free"),
-    true,
-  );
+  assert.equal(recovered.modelUsed.id, "kado");
+  assert.equal(isModelInvalidated("stale-kado"), true);
   invalidateModelInCache("clear-check", 0);
   clearModelCache();
 });

@@ -57,7 +57,7 @@ const FAQS = [
   },
   {
     q: "How are AI models selected and routed?",
-    a: "Inference runs on the server using OpenRouter in free-only mode by default (with verified :free model discovery and a searchable selector inside the workspace). Deterministic Auto routing classifies prompts before sending and never silently falls back to paid models.",
+    a: "Inference runs on the server using Kado Managed Free. Deterministic Route classification analyzes prompts before sending, selects the right pipeline (Assistant, Agent, or Sandbox), and never silently falls back to paid providers.",
   },
   {
     q: "Where is my data stored?",

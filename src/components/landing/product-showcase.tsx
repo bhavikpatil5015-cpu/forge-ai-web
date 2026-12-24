@@ -203,7 +203,7 @@ function AssistantDemo() {
         <h3>Reason clearly. Stream without noise.</h3>
         <p>
           An uncluttered conversation workspace built for deep research, structured synthesis, and
-          automatic model selection across OpenRouter&apos;s verified free-only catalog.
+          automatic model selection across Orivelo&apos;s Kado Managed Free runtime.
         </p>
         <ul className="orv-detail-list">
           <li>Real-time SSE streaming with instant cancellation</li>

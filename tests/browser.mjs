@@ -152,7 +152,7 @@ try {
     await nav(p, BRAND.products.agent);
     const firstPlanSync = waitForSync(p);
     await send(p, "First plan");
-    await p.getByText(/authorized AI runtime/).waitFor();
+    await p.getByText(/authorized (?:AI|Kado) runtime/).waitFor();
     const layout = await p.locator(".message-stream").evaluate((stream) => ({
       gap: getComputedStyle(stream).rowGap,
       margins: [...stream.querySelectorAll(":scope > .message")].map(
@@ -197,7 +197,7 @@ try {
       await q.getByTitle(BRAND.products.chat, { exact: true }).waitFor();
       await nav(q, BRAND.products.chat);
       await send(q, "From tab B");
-      await q.getByText(/authorized AI runtime/).waitFor();
+      await q.getByText(/authorized (?:AI|Kado) runtime/).waitFor();
       await p.evaluate(() => window.dispatchEvent(new Event("focus")));
       await p.getByTitle("From tab B", { exact: true }).waitFor();
       await p.locator(".rail-avatar-btn").click();

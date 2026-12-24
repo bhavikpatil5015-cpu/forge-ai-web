@@ -46,8 +46,8 @@ export function IntelligenceSection({
   }, []);
 
   const providerDetail = status
-    ? status.activeProvider === "openrouter"
-      ? `OpenRouter active (${status.source === "live-openrouter" ? "live catalog" : "verified allowlist"}, ${status.freeCount} free models)`
+    ? status.activeProvider === "kado"
+      ? `Kado Managed Free active (${status.freeCount} available model${status.freeCount === 1 ? "" : "s"})`
       : status.activeProvider === "none"
         ? "No inference key configured in this environment."
         : `${status.activeProvider} active`

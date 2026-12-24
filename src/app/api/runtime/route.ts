@@ -21,8 +21,8 @@ import {
   type ToolDefinition,
   type Turn,
 } from "@/server/intelligence";
-import { isOpenRouterFreeOnly } from "@/server/providers";
-import { isFreeModelId } from "@/lib/models";
+import { isFreeOnlyMode } from "@/server/providers";
+import { parseStructuredActions } from "@/lib/sandbox/structured-actions";
 
 const turnMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant", "tool"]),
@@ -143,7 +143,7 @@ export const POST = route(async (req) => {
     if (!input.messages?.length) {
       throw new Problem(400, "messages are required for sandbox_model_turn.");
     }
-    const freeOnly = isOpenRouterFreeOnly();
+    const freeOnly = isFreeOnlyMode();
     const activeCatalog = await getActiveModelCatalog(freeOnly, req.signal);
     const routePlan = await planServerRoute(
       {
@@ -153,22 +153,17 @@ export const POST = route(async (req) => {
       },
       { catalog: activeCatalog.models, signal: req.signal },
     );
-    const requested =
-      input.model && (!freeOnly || isFreeModelId(input.model))
-        ? activeCatalog.models.find(
-            (m) =>
-              m.id === input.model &&
-              m.status === "available" &&
-              (!freeOnly || m.free) &&
-              (input.tools?.length ? m.capabilities.tools : true),
-          )
-        : undefined;
-    const initialModel = requested ?? routePlan.decision.selectedModel;
+    const requested = input.model
+      ? activeCatalog.models.find(
+          (m) => m.id === input.model && m.status === "available",
+        )
+      : undefined;
+    const initialModel =
+      requested ?? routePlan.decision.selectedModel ?? activeCatalog.models[0];
     if (!initialModel) {
       throw new Problem(
         503,
-        routePlan.decision.error ??
-          "No compatible free tool-calling model is currently available.",
+        "No authorized Kado model is currently available. Verify KADO_API_KEY is configured.",
       );
     }
     const tools = (input.tools ?? []) as ToolDefinition[];
@@ -178,27 +173,38 @@ export const POST = route(async (req) => {
       initialModel,
       classification: {
         ...routePlan.decision.classification,
-        requiresTools: tools.length > 0,
+        requiresTools: false,
       },
       catalog: activeCatalog.models,
       signal,
       freeOnly,
-      maxFallbacks: 3,
-      toolCallAttempted: tools.length > 0,
-      run: (model) =>
-        complete(messages, signal, () => {}, false, id, model.id, {
-          tools,
-          toolChoice: tools.length > 0 ? "auto" : "none",
-        }),
+      maxFallbacks: 2,
+      toolCallAttempted: false,
+      run: (model) => complete(messages, signal, () => {}, false, id, model.id),
     });
+    const parsed = parseStructuredActions(result.text ?? "", messages.length);
+    const structuredToolCalls = parsed.actions.map((a) => ({
+      id: a.id,
+      type: "function" as const,
+      function: {
+        name: a.tool,
+        arguments: JSON.stringify(a.input),
+      },
+    }));
+    const finalToolCalls =
+      result.toolCalls && result.toolCalls.length > 0
+        ? result.toolCalls
+        : structuredToolCalls;
     console.info("[orivelo:runtime] sandbox_model_turn", {
       sessionId: input.sessionId,
+      provider: "kado",
       modelUsed: modelUsed.id,
       catalogSource: activeCatalog.source,
       toolCount: tools.length,
-      toolCallsReturned: result.toolCalls?.length ?? 0,
+      toolCallsReturned: finalToolCalls.length,
+      actionParseErrors: parsed.errors.length,
       fallbacksUsed,
-      openRouterKeyConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+      kadoKeyConfigured: Boolean(process.env.KADO_API_KEY?.trim()),
     });
     return {
       ok: true,
@@ -206,8 +212,9 @@ export const POST = route(async (req) => {
       modelUsed: modelUsed.id,
       catalogSource: activeCatalog.source,
       fallbacksUsed,
-      text: result.text ?? "",
-      toolCalls: result.toolCalls ?? [],
+      text: parsed.cleanText || result.text || "",
+      toolCalls: finalToolCalls,
+      actionErrors: parsed.errors,
       usage: { input: result.input, output: result.output },
     };
   }

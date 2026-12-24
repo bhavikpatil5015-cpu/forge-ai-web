@@ -137,7 +137,7 @@ test("no AI fallback without approved configuration", (t) => {
   t.after(() => {
     if (old) process.env.FORGE_AI_URL = old;
   });
-  assert.throws(() => runtime(), /authorized AI/);
+  assert.throws(() => runtime(), /authorized (?:AI|Kado)/);
 });
 test("mock provider SSE handles split UTF-8, metering, missing completion and rate limits", async (t) => {
   const old = { ...process.env };

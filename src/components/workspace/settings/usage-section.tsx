@@ -20,8 +20,8 @@ export function UsageSection({ usage }: { usage: string }) {
         <div className="settings-row-info">
           <strong>Billing policy</strong>
           <span>
-            OpenRouter free-only mode is enabled by default. Zero-cost pricing is
-            verified before inference.
+            Kado Managed Free mode is active. Inference runs strictly through the
+            server-configured Kado provider.
           </span>
         </div>
         <span className="pill">Free-only</span>

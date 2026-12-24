@@ -20,7 +20,7 @@ export type Turn = {
   tool_call_id?: string;
   tool_calls?: ToolCallRecord[];
 };
-import { runtime, providerCapabilities, resolveModel, isOpenRouterFreeOnly } from "./providers.ts";
+import { runtime, providerCapabilities, resolveModel, isFreeOnlyMode } from "./providers.ts";
 import { getCachedModelsSnapshot } from "./model-registry.ts";
 export { runtime };
 // Stable, pseudonymous and scoped to Orivelo AI Web. Never send raw email,
@@ -118,12 +118,12 @@ export async function complete(
     toolChoice?: "auto" | "none";
   },
 ) {
-  const { url, token, kado, openrouter } = runtime();
-  const cachedCatalog = openrouter
-    ? getCachedModelsSnapshot(isOpenRouterFreeOnly())?.models
+  const { url, token, kado } = runtime();
+  const cachedCatalog = kado
+    ? getCachedModelsSnapshot(isFreeOnlyMode())?.models
     : undefined;
   const model = resolveModel(requestedModel, cachedCatalog);
-  const provider = openrouter ? "openrouter" : kado ? "kado" : "legacy";
+  const provider = kado ? "kado" : "legacy";
   signal = AbortSignal.any([signal, AbortSignal.timeout(60000)]);
   signal.throwIfAborted();
   const selected = providerCapabilities().find(
@@ -173,16 +173,7 @@ export async function complete(
           Authorization: "Bearer " + token,
           "Content-Type": "application/json",
           Accept: "text/event-stream",
-          ...(openrouter
-            ? {
-                "HTTP-Referer":
-                  process.env.APP_ORIGIN?.trim() ||
-                  "https://orivelo-ai-web.forgeai08.workers.dev",
-                "X-Title": "Orivelo AI",
-              }
-            : {}),
-          // Tool-enabled research is a separate upgrade. Keep built-in search off
-          // while the workspace advertises text-only execution.
+          // Web search remains disabled for Kado Managed Free.
           ...(kado ? { "x-kado-web-search": "off" } : {}),
         },
         signal,
@@ -285,7 +276,7 @@ export async function complete(
       status: response.status,
       errorCode,
       detail: detail || null,
-      openRouterKeyConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+      kadoKeyConfigured: Boolean(process.env.KADO_API_KEY?.trim()),
       toolCount: enableTools ? options!.tools!.length : 0,
       requestId: response.headers.get("x-request-id"),
       cfRay: response.headers.get("cf-ray"),
