@@ -66,7 +66,14 @@ try {
       .waitFor();
     assert.equal(await p.locator("iframe").getAttribute("sandbox"), "");
     await p.getByText(/QuickJS exit 0/).waitFor();
+    if (width <= 768) {
+      await p.getByRole("button", { name: "Show explorer" }).click();
+    }
     await p.getByTitle("app.js", { exact: true }).click();
+    if (width <= 768) {
+      const hideBtn = p.getByRole("button", { name: "Hide explorer" });
+      if (await hideBtn.count()) await hideBtn.click();
+    }
     const editor = p.getByLabel("Edit app.js");
     await editor.click();
     await p.keyboard.press("Control+a");
@@ -96,12 +103,14 @@ try {
       );
     await state("completed");
     await nav(p, BRAND.products.agent);
+    await p.locator(".agent-tools-disclosure > summary").click();
     await p
       .locator(".task-console")
       .getByText(/app.js · exit 0/)
       .first()
       .waitFor();
     await p.reload();
+    await p.locator(".agent-tools-disclosure > summary").click();
     await p
       .locator(".task-console")
       .getByText(/browser check/)
@@ -129,7 +138,14 @@ try {
       await tool("/git_commit browser", /[a-f0-9]{40}/);
       await tool("/git_log", "browser");
       await nav(p, BRAND.products.studio);
-      await p.getByTitle("app.js", { exact: true }).click();
+      if (width <= 768) {
+      await p.getByRole("button", { name: "Show explorer" }).click();
+    }
+    await p.getByTitle("app.js", { exact: true }).click();
+    if (width <= 768) {
+      const hideBtn = p.getByRole("button", { name: "Hide explorer" });
+      if (await hideBtn.count()) await hideBtn.click();
+    }
       await editor.click();
       await p.keyboard.press("Control+a");
       await p.keyboard.insertText("while(true){}");

@@ -24,7 +24,23 @@ const redHatMono = Red_Hat_Mono({
   display: "swap",
 });
 
+function resolveMetadataBase(): URL {
+  const raw = process.env.APP_ORIGIN?.trim();
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === "https:" || parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") {
+        return parsed;
+      }
+    } catch {
+      /* Fallback to localhost */
+    }
+  }
+  return new URL("http://localhost:3000");
+}
+
 export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase(),
   title: {
     default: BRAND.title,
     template: `%s · ${BRAND.name}`,

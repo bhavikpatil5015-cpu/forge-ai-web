@@ -10,6 +10,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { copyResponse, type Message } from "@/lib/workspace";
+import { tokenizeCode } from "@/lib/code-highlight";
 import { OriveloLogo } from "@/components/orivelo-logo";
 import { BRAND } from "@/lib/brand";
 import type { Chat } from "./use-conversations";
@@ -30,18 +31,30 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
   const preRef = useRef<HTMLPreElement>(null);
 
   let language = "code";
+  let rawCode = "";
   if (
     children &&
     typeof children === "object" &&
     "props" in children &&
     children.props &&
-    typeof children.props === "object" &&
-    "className" in children.props &&
-    typeof children.props.className === "string"
+    typeof children.props === "object"
   ) {
-    const match = /language-([\w+-]+)/.exec(children.props.className);
-    if (match) language = match[1];
+    if (
+      "className" in children.props &&
+      typeof children.props.className === "string"
+    ) {
+      const match = /language-([\w+-]+)/.exec(children.props.className);
+      if (match) language = match[1];
+    }
+    if (
+      "children" in children.props &&
+      typeof children.props.children === "string"
+    ) {
+      rawCode = children.props.children;
+    }
   }
+  const highlighted =
+    rawCode && rawCode.length <= 24000 ? tokenizeCode(rawCode) : null;
 
   async function handleCopy() {
     const text = preRef.current?.textContent ?? "";
@@ -70,7 +83,21 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
         </button>
       </div>
       <pre ref={preRef} className="code-block">
-        {children}
+        {highlighted ? (
+          <code>
+            {highlighted.map((tok, i) =>
+              tok.kind === "plain" ? (
+                tok.text
+              ) : (
+                <span key={i} className={`tok-${tok.kind}`}>
+                  {tok.text}
+                </span>
+              ),
+            )}
+          </code>
+        ) : (
+          children
+        )}
       </pre>
     </div>
   );

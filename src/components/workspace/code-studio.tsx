@@ -212,7 +212,9 @@ export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnT
   const [compareId, setCompareId] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [events, setEvents] = useState<DevActivityEvent[]>([]);
-  const [explorerOpen, setExplorerOpen] = useState(true);
+  const [explorerOpen, setExplorerOpen] = useState(() =>
+    typeof window === "undefined" ? true : window.innerWidth > 768,
+  );
   const [fullscreen, setFullscreen] = useState(false);
 
   const [opened, setOpened] = useState<string[]>([]);
@@ -926,6 +928,13 @@ export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnT
           </div>
         ) : (
           <div className={`studio-body ${explorerOpen ? "" : "explorer-hidden"}`}>
+            {explorerOpen && (
+              <div
+                className="studio-explorer-backdrop"
+                aria-hidden="true"
+                onClick={() => setExplorerOpen(false)}
+              />
+            )}
             {explorerOpen && (
               <aside
                 inert={dirty}

@@ -75,7 +75,7 @@ const faqs = [
   },
   {
     q: "How are AI responses generated and routed?",
-    a: "Inference runs exclusively on the server using the configured provider runtime (such as Kado Managed Free). A deterministic Auto router classifies prompts before sending, and never routes autonomous coding loops through Kado.",
+    a: "Inference runs exclusively on the server using OpenRouter in free-only mode by default (with verified :free model discovery and a searchable model selector in the workspace). A deterministic Auto router classifies prompts before sending, and never silently falls back to paid models or routes autonomous coding loops through restricted providers.",
   },
   {
     q: "Where is my data stored and can I remove it?",

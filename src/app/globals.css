@@ -3230,7 +3230,7 @@ details[open] .chev-closed { display: none; }
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 .model-picker-trigger:hover {
-  background: var(--color-surface);
+  background: var(--color-paper-3);
   border-color: var(--color-muted);
 }
 
@@ -3319,7 +3319,7 @@ details[open] .chev-closed { display: none; }
   min-height: 40px;
   border: 1px solid var(--color-rule);
   border-radius: 8px;
-  background: var(--color-surface);
+  background: var(--color-paper-2);
   color: var(--color-muted);
 }
 .model-picker-search input {
@@ -3383,11 +3383,11 @@ details[open] .chev-closed { display: none; }
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 .model-picker-item:hover:not(:disabled) {
-  background: var(--color-surface);
+  background: var(--color-paper-3);
 }
 .model-picker-item.selected {
   border-color: var(--color-ink);
-  background: var(--color-surface);
+  background: var(--color-paper-3);
 }
 .model-picker-item:disabled {
   opacity: 0.45;
@@ -3492,7 +3492,7 @@ details[open] .chev-closed { display: none; }
 
 .composer-box {
   border: 1px solid var(--color-rule);
-  background: var(--color-surface);
+  background: var(--color-paper-2);
   transition: border-color 140ms ease;
 }
 .composer-box:focus-within {
@@ -3516,7 +3516,7 @@ details[open] .chev-closed { display: none; }
 }
 
 .thread-row.is-active {
-  background: var(--color-surface);
+  background: var(--color-paper-3);
 }
 .thread-dot {
   width: 5px;
@@ -3546,6 +3546,80 @@ details[open] .chev-closed { display: none; }
   .composer-box,
   .mode-tab {
     transition: none;
+  }
+}
+
+/* ==========================================================================
+   Phase 4.3 — Monochrome Syntax Highlighting, Agent Disclosure & Studio Mobile Drawer
+   ========================================================================== */
+.code-block {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+.tok-cmt { color: var(--color-muted); font-style: italic; }
+.tok-str { color: var(--color-success); }
+.tok-num { color: var(--color-warning); }
+.tok-kw  { color: var(--color-ink); font-weight: 600; }
+.tok-type { color: var(--color-ink-2); font-weight: 500; }
+
+.agent-tools-disclosure {
+  width: 100%;
+  max-width: 720px;
+  margin-top: 12px;
+  border-top: 1px solid var(--color-rule);
+  padding-top: 8px;
+}
+.agent-tools-disclosure > summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-muted);
+  padding: 6px 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.agent-tools-disclosure > summary::-webkit-details-marker { display: none; }
+.agent-tools-disclosure > summary:hover { color: var(--color-ink); }
+.agent-tools-disclosure-body {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.studio-explorer-backdrop {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .studio-body {
+    position: relative;
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .studio-explorer-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .studio-explorer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    width: min(280px, 82vw);
+    max-height: none;
+    height: 100%;
+    background: var(--color-sidebar);
+    border-right: 1px solid var(--color-rule);
+    border-bottom: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
 }
 

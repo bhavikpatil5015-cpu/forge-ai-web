@@ -210,6 +210,19 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
+## Phase 4.3 — UI/UX Audit Fixes & Refinement (Local)
+
+**Status — verified locally (`117/117` tests, `pnpm build` 0 warnings, Chromium `390/768/1440px`); Linux CI triggered.** See [PHASE4.3.md](PHASE4.3.md) for per-item status matrix.
+
+- Fixed all 6 undefined `var(--color-surface)` references in `src/app/globals.css` (`--color-paper-2` / `--color-paper-3`).
+- Moved welcome + composer first in empty Agent view with collapsible development panels below (`chat-workspace.tsx`).
+- Added validated `metadataBase` in `src/app/layout.tsx` (eliminating OpenGraph/Twitter build warning) and updated landing FAQ for OpenRouter free-only (`src/app/page.tsx`).
+- Added zero-dependency safe React syntax highlighting (`src/lib/code-highlight.ts`) in chat code blocks (`messages.tsx`).
+- Converted mobile Code Studio explorer into a collapsible overlay drawer with backdrop (`code-studio.tsx`, `globals.css`).
+- Added regression tests (`tests/phase4.3-ui.test.mjs`). Component splits for `code-studio.tsx` / `account.tsx` and desktop drag-resizing remain explicitly marked pending.
+
+---
+
 ## Phase 4 — Secure Execution Infrastructure
 
 | Module | Status | Notes |
