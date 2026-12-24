@@ -1,8 +1,7 @@
-import { useMemo, useRef, useEffect } from "react";
-import { Plus, X, ArrowUp, Square, Paperclip, Sparkles, Code2 } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { ArrowUp, ChevronDown, Paperclip, Plus, Square, X } from "lucide-react";
 import type { Chat } from "./use-conversations";
 import type { Mode } from "@/lib/workspace";
-import { routeIntent } from "@/lib/router";
 import { ModelPickerButton } from "./model-picker";
 
 function Attachments({
@@ -17,7 +16,7 @@ function Attachments({
     <div className="composer-attachments">
       {files.map((f, i) => (
         <span className="attachment" key={`${f.name}-${i}`}>
-          <Paperclip size={12} aria-hidden="true" />
+          <Paperclip size={11} aria-hidden="true" />
           <span className="attachment-name">{f.name}</span>
           <button
             type="button"
@@ -37,7 +36,6 @@ export function Composer({
   chat,
   view,
   onModeChange,
-  onOpenStudio,
 }: {
   chat: Chat;
   view: Mode;
@@ -57,24 +55,18 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const previewRoute = useMemo(
-    () =>
-      autoMode
-        ? routeIntent(draft, { hasFiles: files.length > 0 })
-        : null,
-    [autoMode, draft, files.length],
-  );
-
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 180) + "px";
+    el.style.height = Math.min(el.scrollHeight, 160) + "px";
   }, [draft]);
+
+  const modeValue = autoMode ? "auto" : view;
 
   return (
     <div className="composer">
-      <div className="composer-box">
+      <div className="composer-box cmp-unified">
         <Attachments files={files} setFiles={setFiles} />
         <textarea
           ref={textareaRef}
@@ -83,9 +75,9 @@ export function Composer({
           maxLength={12000}
           placeholder={
             autoMode
-              ? "Ask, plan, or describe what to build…"
+              ? "Ask anything…"
               : view === "agent"
-                ? "Describe a goal to break into steps and plan…"
+                ? "Describe a goal…"
                 : "Ask anything…"
           }
           value={draft}
@@ -102,8 +94,8 @@ export function Composer({
             }
           }}
         />
-        <div className="composer-tools">
-          <div className="composer-tools-left">
+        <div className="cmp-toolbar">
+          <div className="cmp-left">
             <input
               ref={fileRef}
               type="file"
@@ -117,104 +109,69 @@ export function Composer({
             />
             <button
               type="button"
-              className="composer-add-btn"
+              className="cmp-icon-btn"
               aria-label="Attach files"
               title="Attach TXT, MD, or CSV (max 64 KiB)"
               onClick={() => fileRef.current?.click()}
             >
-              <Plus size={16} />
+              <Plus size={16} strokeWidth={1.9} />
             </button>
-            {previewRoute && draft.trim().length > 0 && (
-              <span
-                className="composer-model-pill"
-                title={previewRoute.reason}
+
+            <label className="cmp-mode-wrap" title="Switch mode">
+              <select
+                aria-label="Workspace mode"
+                className="cmp-mode-select"
+                value={modeValue}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (next === "auto") {
+                    setAutoMode(true);
+                  } else if (next === "assistant" || next === "agent") {
+                    setAutoMode(false);
+                    onModeChange(next);
+                  }
+                }}
               >
-                <Sparkles size={11} style={{ color: "var(--accent)" }} aria-hidden="true" />
-                <span>{previewRoute.label}</span>
-              </span>
-            )}
-            {previewRoute?.suggestStudio && onOpenStudio && (
+                <option value="auto">Auto</option>
+                <option value="assistant">Assistant</option>
+                <option value="agent">Agent</option>
+              </select>
+              <ChevronDown size={11} className="cmp-mode-chev" aria-hidden="true" />
+            </label>
+          </div>
+
+          <div className="cmp-right">
+            <ModelPickerButton
+              activeMode={view}
+              assistantPref={chat.assistantModelPref}
+              agentPref={chat.agentModelPref}
+              onChangePref={chat.setModelPref}
+            />
+
+            {busy ? (
               <button
                 type="button"
-                className="studio-tool-btn"
-                onClick={onOpenStudio}
-                title="Open Code Studio for local file editing, diffs & QuickJS"
+                className="composer-send-btn active"
+                onClick={chat.stop}
+                aria-label="Stop generation"
+                title="Stop"
               >
-                <Code2 size={11} />
-                <span>Code Studio</span>
+                <Square size={10} fill="currentColor" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={`composer-send-btn ${draft.trim() ? "active" : ""}`}
+                disabled={!draft.trim()}
+                onClick={() => handleSend()}
+                aria-label="Send message"
+                title="Send"
+              >
+                <ArrowUp size={14} strokeWidth={2.3} />
               </button>
             )}
           </div>
-
-          {busy ? (
-            <button
-              type="button"
-              className="composer-send-btn active"
-              onClick={chat.stop}
-              aria-label="Stop generation"
-              title="Stop"
-            >
-              <Square size={11} fill="currentColor" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={`composer-send-btn ${draft.trim() ? "active" : ""}`}
-              disabled={!draft.trim()}
-              onClick={() => handleSend()}
-              aria-label="Send message"
-              title="Send"
-            >
-              <ArrowUp size={15} strokeWidth={2.3} />
-            </button>
-          )}
         </div>
-      </div>
-
-      <div className="composer-mode-bar" role="tablist" aria-label="Workspace mode">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={autoMode}
-          className={`mode-tab ${autoMode ? "active" : ""}`}
-          onClick={() => setAutoMode(true)}
-          title="Automatically route between Assistant, Agent, and Dev Plan"
-        >
-          Auto
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!autoMode && view === "assistant"}
-          className={`mode-tab ${!autoMode && view === "assistant" ? "active" : ""}`}
-          onClick={() => {
-            setAutoMode(false);
-            onModeChange("assistant");
-          }}
-        >
-          Assistant
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!autoMode && view === "agent"}
-          className={`mode-tab ${!autoMode && view === "agent" ? "active" : ""}`}
-          onClick={() => {
-            setAutoMode(false);
-            onModeChange("agent");
-          }}
-        >
-          Agent
-        </button>
-        <ModelPickerButton
-          activeMode={view}
-          assistantPref={chat.assistantModelPref}
-          agentPref={chat.agentModelPref}
-          onChangePref={chat.setModelPref}
-        />
-        <span className="composer-hint">
-          TXT, MD, CSV · 64 KiB max
-        </span>
       </div>
     </div>
   );

@@ -1,31 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Search, X, SlidersHorizontal } from "lucide-react";
+import { Check, ChevronDown, Info, Search, X } from "lucide-react";
 import {
   OPENROUTER_FREE_MODELS,
   formatContextWindow,
-  type ModelCategory,
   type ModelOption,
   type ModelPreference,
-  type ModelSelectionMode,
 } from "@/lib/models";
 import type { Mode } from "@/lib/workspace";
 
-const CATEGORIES: { id: "all" | ModelCategory; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "coding", label: "Coding" },
-  { id: "reasoning", label: "Reasoning" },
-  { id: "general", label: "General" },
-  { id: "multimodal", label: "Vision" },
-  { id: "tools", label: "Tools" },
-];
-
-const MODES: { id: ModelSelectionMode; label: string; hint: string }[] = [
-  { id: "auto", label: "Auto", hint: "Best eligible model for the task" },
-  { id: "free", label: "Free", hint: "Strictly zero-cost :free models" },
-  { id: "manual", label: "Manual", hint: "Pin a specific model" },
-];
+function providerGlyph(provider: string): string {
+  const clean = provider.replace(/[^a-z0-9]/gi, "");
+  return (clean[0] ?? "M").toUpperCase();
+}
 
 export function ModelPickerButton({
   activeMode,
@@ -39,19 +27,14 @@ export function ModelPickerButton({
   onChangePref: (target: Mode, pref: ModelPreference) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [target, setTarget] = useState<Mode>(activeMode);
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<"all" | ModelCategory>("all");
+  const [infoId, setInfoId] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<readonly ModelOption[]>(
     OPENROUTER_FREE_MODELS,
   );
-  const [source, setSource] = useState<string>("fallback-allowlist");
-  const [freeOnly, setFreeOnly] = useState(true);
-  const [loading, setLoading] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const currentPref = activeMode === "agent" ? agentPref : assistantPref;
-  const editPref = target === "agent" ? agentPref : assistantPref;
 
   useEffect(() => {
     if (!open) return;
@@ -63,14 +46,9 @@ export function ModelPickerButton({
         if (Array.isArray(data.models) && data.models.length > 0) {
           setCatalog(data.models);
         }
-        if (typeof data.source === "string") setSource(data.source);
-        if (typeof data.freeOnly === "boolean") setFreeOnly(data.freeOnly);
       })
       .catch(() => {
-        /* Keep curated fallback allowlist */
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        /* Keep verified fallback allowlist */
       });
     const focusTimer = setTimeout(() => searchRef.current?.focus(), 40);
     const onKey = (e: KeyboardEvent) => {
@@ -87,173 +65,164 @@ export function ModelPickerButton({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return catalog.filter((m) => {
-      if (editPref.mode === "free" && !m.pricing.isFree) return false;
-      if (category !== "all") {
-        if (category === "coding" && !m.capabilities.coding) return false;
-        if (category === "reasoning" && !m.capabilities.reasoning) return false;
-        if (category === "multimodal" && !m.capabilities.vision) return false;
-        if (category === "tools" && !m.capabilities.tools) return false;
-        if (category === "general" && m.category !== "general") return false;
-      }
       if (!q) return true;
       return (
         m.label.toLowerCase().includes(q) ||
-        m.id.toLowerCase().includes(q) ||
-        m.provider.toLowerCase().includes(q)
+        m.shortLabel.toLowerCase().includes(q) ||
+        m.provider.toLowerCase().includes(q) ||
+        m.id.toLowerCase().includes(q)
       );
     });
-  }, [catalog, query, category, editPref.mode]);
+  }, [catalog, query]);
 
-  const activeModel = catalog.find((m) => m.id === currentPref.modelId);
-  const triggerLabel =
-    currentPref.mode === "auto"
-      ? "Auto · Free"
-      : currentPref.mode === "free"
-        ? "Free"
-        : activeModel?.shortLabel ?? "Select model";
+  const selectedModel = catalog.find((m) => m.id === currentPref.modelId);
+  const isAuto = currentPref.mode !== "manual";
+  const triggerLabel = isAuto
+    ? "Auto"
+    : selectedModel?.shortLabel ?? "Model";
+
+  function close() {
+    setOpen(false);
+    setInfoId(null);
+  }
 
   return (
     <>
       <button
         type="button"
-        className="model-picker-trigger"
+        className="cmp-model-btn"
         onClick={() => {
-          setTarget(activeMode);
-          setLoading(true);
+          setQuery("");
+          setInfoId(null);
           setOpen(true);
         }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Open model selector (independent Assistant & Agent preferences)"
+        aria-label={`Select model (current: ${triggerLabel})`}
       >
-        <SlidersHorizontal size={12} aria-hidden="true" />
-        <span>{triggerLabel}</span>
+        <span className="cmp-model-label">{triggerLabel}</span>
+        <ChevronDown size={12} strokeWidth={2} aria-hidden="true" />
       </button>
 
       {open && (
         <div
-          className="model-picker-backdrop"
+          className="ms-backdrop"
           role="presentation"
-          onClick={() => setOpen(false)}
+          onClick={close}
         >
           <div
-            className="model-picker-dialog"
+            className="ms-sheet"
             role="dialog"
             aria-modal="true"
-            aria-label="Model selection"
+            aria-label="Select model"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="model-picker-header">
-              <div>
-                <strong>Models</strong>
-                <span className="model-picker-sub">
-                  {freeOnly ? "Free-only policy active" : "OpenRouter"} ·{" "}
-                  {loading
-                    ? "Refreshing…"
-                    : source === "live-openrouter"
-                      ? "Live catalog"
-                      : "Verified allowlist"}
-                </span>
-              </div>
+            <div className="ms-header">
+              <span className="ms-title">Select model</span>
               <button
                 type="button"
-                className="iconbtn model-picker-close"
-                aria-label="Close model selector"
-                onClick={() => setOpen(false)}
+                className="ms-close"
+                aria-label="Close model menu"
+                onClick={close}
               >
-                <X size={16} />
+                <X size={15} />
               </button>
             </div>
 
-            <div className="model-picker-targets" role="tablist" aria-label="Preference target">
-              {(["assistant", "agent"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  role="tab"
-                  aria-selected={target === t}
-                  className={`model-picker-tab ${target === t ? "active" : ""}`}
-                  onClick={() => setTarget(t)}
-                >
-                  {t === "assistant" ? "Assistant" : "Agent"}
-                </button>
-              ))}
-            </div>
-
-            <div className="model-picker-modes" role="radiogroup" aria-label="Selection mode">
-              {MODES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={editPref.mode === m.id}
-                  className={`model-picker-mode ${editPref.mode === m.id ? "active" : ""}`}
-                  title={m.hint}
-                  onClick={() =>
-                    onChangePref(target, { ...editPref, mode: m.id })
-                  }
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="model-picker-search">
-              <Search size={14} aria-hidden="true" />
+            <div className="ms-search">
+              <Search size={13} aria-hidden="true" />
               <input
                 ref={searchRef}
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search by model, provider, or ID…"
+                placeholder="Search models"
                 aria-label="Search models"
               />
             </div>
 
-            <div className="model-picker-cats" role="tablist" aria-label="Capabilities">
-              {CATEGORIES.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={category === c.id}
-                  className={`model-picker-cat ${category === c.id ? "active" : ""}`}
-                  onClick={() => setCategory(c.id)}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
+            <div className="ms-list" role="listbox" aria-label="Models">
+              {!query.trim() && (
+                <>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={isAuto}
+                    className={`ms-row ${isAuto ? "selected" : ""}`}
+                    onClick={() => {
+                      onChangePref(activeMode, {
+                        ...currentPref,
+                        mode: "auto",
+                      });
+                      close();
+                    }}
+                  >
+                    <span className="ms-glyph" aria-hidden="true">
+                      A
+                    </span>
+                    <span className="ms-name">Auto</span>
+                    <span className="ms-meta">Free</span>
+                    {isAuto && (
+                      <Check size={14} className="ms-check" aria-hidden="true" />
+                    )}
+                  </button>
+                  <div className="ms-sep" role="separator" />
+                </>
+              )}
 
-            <div className="model-picker-list" role="listbox" aria-label="Available models">
               {filtered.length === 0 ? (
-                <p className="model-picker-empty">
-                  No matching models for this filter.
-                </p>
+                <p className="ms-empty">No matching models</p>
               ) : (
                 filtered.map((m) => {
-                  const selected =
-                    editPref.modelId === m.id && editPref.mode === "manual";
-                  const disabled = m.status !== "available";
+                  const selected = !isAuto && currentPref.modelId === m.id;
+                  const unavailable = m.status !== "available";
+                  const showInfo = infoId === m.id;
                   return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      disabled={disabled}
-                      className={`model-picker-item ${selected ? "selected" : ""}`}
-                      onClick={() => {
-                        onChangePref(target, { mode: "manual", modelId: m.id });
-                        setOpen(false);
-                      }}
-                    >
-                      <div className="model-picker-item-main">
-                        <div className="model-picker-item-title">
-                          <span>{m.label}</span>
-                          {selected && <Check size={14} aria-hidden="true" />}
-                        </div>
-                        <div className="model-picker-item-meta">
+                    <div key={m.id} className="ms-item">
+                      <div className={`ms-row-wrap ${selected ? "selected" : ""}`}>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          disabled={unavailable}
+                          className="ms-row-btn"
+                          onClick={() => {
+                            onChangePref(activeMode, {
+                              mode: "manual",
+                              modelId: m.id,
+                            });
+                            close();
+                          }}
+                        >
+                          <span className="ms-glyph" aria-hidden="true">
+                            {providerGlyph(m.provider)}
+                          </span>
+                          <span className="ms-name">{m.shortLabel}</span>
+                          {m.pricing.isFree && (
+                            <span className="ms-meta">Free</span>
+                          )}
+                          {selected && (
+                            <Check
+                              size={14}
+                              className="ms-check"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="ms-info-btn"
+                          aria-label={`Details for ${m.label}`}
+                          aria-expanded={showInfo}
+                          onClick={() =>
+                            setInfoId(showInfo ? null : m.id)
+                          }
+                        >
+                          <Info size={13} />
+                        </button>
+                      </div>
+                      {showInfo && (
+                        <div className="ms-detail">
                           <span>{m.provider}</span>
                           <span>{formatContextWindow(m.contextLimit)} ctx</span>
                           <span>
@@ -263,18 +232,10 @@ export function ModelPickerButton({
                                 ? `$${m.pricing.promptPerMillion}/1M`
                                 : "Pricing n/a"}
                           </span>
-                          {m.status !== "available" && (
-                            <span className="model-status-flag">{m.status}</span>
-                          )}
+                          {unavailable && <span>{m.status}</span>}
                         </div>
-                        <div className="model-picker-caps">
-                          {m.capabilities.coding && <span>Code</span>}
-                          {m.capabilities.reasoning && <span>Reason</span>}
-                          {m.capabilities.vision && <span>Vision</span>}
-                          {m.capabilities.tools && <span>Tools</span>}
-                        </div>
-                      </div>
-                    </button>
+                      )}
+                    </div>
                   );
                 })
               )}

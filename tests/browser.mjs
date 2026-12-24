@@ -121,7 +121,7 @@ try {
       await button(p, "Send message").evaluate(
         (e) => getComputedStyle(e).width,
       ),
-      width <= 640 ? "44px" : "30px",
+      "30px",
     );
     // Removed UI elements must stay absent from the main chat interface.
     assert.equal(await p.locator(".app-top .sync-pill").count(), 0);
@@ -167,7 +167,7 @@ try {
     await input(p).waitFor();
     assert.match(
       await input(p).getAttribute("placeholder"),
-      /Ask, plan, or describe what to build/,
+      /Ask anything/,
     );
     await p.locator(dark ? "html:not(.dark)" : "html.dark").waitFor();
     await input(p).fill("draft A");

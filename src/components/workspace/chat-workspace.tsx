@@ -1,6 +1,5 @@
 import { TaskPanel } from "./studio-task";
 import { DevAgentPanel } from "./dev-agent-panel";
-import { Bot, Sparkles } from "lucide-react";
 import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
 import { Composer } from "./composer";
@@ -37,10 +36,7 @@ function ChatWorkspace({
 
   const welcome = (
     <div className="empty-chat">
-      <span className="empty-mark" aria-hidden="true">
-        {isAgent ? <Bot size={21} /> : <Sparkles size={21} />}
-      </span>
-      <h1>{isAgent ? "Agent planning mode" : "How can I help today?"}</h1>
+      <h1>{isAgent ? "Agent mode" : "How can I help today?"}</h1>
     </div>
   );
 
