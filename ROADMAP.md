@@ -257,6 +257,17 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
+## Phase 5 — Cline SDK Audit, Runtime Adapter & Settings Integrations (Local)
+
+**Status — verified locally (`127/127` tests, `0` warnings, `pnpm build`, Chromium `390/768/1440px`); Linux CI triggered.** See [PHASE5-CLINE.md](PHASE5-CLINE.md) for exact npm version/size audit and remaining Node 22+ runtime blocker.
+
+- Audited official `@cline/*@0.2.3` (`Apache-2.0`, `node >= 22`) packages: `@cline/agents` directly depends on `@cline/llms` (`14.56 MB` unpacked with AWS/Vertex/SAP providers), which exceeds Cloudflare Workers Free bundle budgets.
+- Built zero-bloat Cline-compatible runtime adapter (`src/lib/engine/cline-adapter.ts`) with single-engine invariant, honest Worker fallback, `ToolLoopGuard`, and typed safe tool registry.
+- Added `GET /api/integrations` (zero secrets, live `?check=1` reachability test) and Settings → **Integrations** (`src/components/workspace/settings/integrations-section.tsx`) with dedicated **Cline** and **OpenRouter** cards.
+- Added unit tests (`tests/phase5-cline.test.mjs`). No standalone Cline sidebar page, no hosted DB mutations, no production deployment.
+
+---
+
 ## Phase 4 — Secure Execution Infrastructure
 
 | Module | Status | Notes |

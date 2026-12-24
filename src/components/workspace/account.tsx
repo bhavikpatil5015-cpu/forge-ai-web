@@ -16,6 +16,7 @@ import {
   LogOut,
   Moon,
   Palette,
+  Plug,
   RefreshCw,
   Search,
   Shield,
@@ -32,6 +33,7 @@ import { IntelligenceSection } from "./settings/intelligence-section";
 import { AboutSection } from "./settings/about-section";
 import { ProfileSection } from "./settings/profile-section";
 import { UsageSection } from "./settings/usage-section";
+import { IntegrationsSection } from "./settings/integrations-section";
 import type { OriveloState, Update } from "@/lib/workspace";
 
 export function Account({
@@ -112,6 +114,7 @@ type Category =
   | "general"
   | "appearance"
   | "intelligence"
+  | "integrations"
   | "usage"
   | "development"
   | "privacy"
@@ -123,6 +126,7 @@ const categories: { id: Category; label: string; icon: typeof User }[] = [
   { id: "general", label: "General", icon: Sliders },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "intelligence", label: "Intelligence", icon: BrainCircuit },
+  { id: "integrations", label: "Integrations", icon: Plug },
   { id: "usage", label: "Usage", icon: Activity },
   { id: "development", label: "Development", icon: Code2 },
   { id: "privacy", label: "Data & Privacy", icon: Shield },
@@ -440,6 +444,8 @@ export function Settings({
             </div>
           </div>
         )}
+
+        {category === "integrations" && <IntegrationsSection userId={user} />}
 
         {category === "usage" && <UsageSection usage={usage} />}
 
