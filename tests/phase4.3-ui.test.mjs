@@ -10,10 +10,12 @@ test("globals.css contains zero undefined --color-surface references", () => {
   assert.ok(css.includes(".agent-tools-disclosure"));
 });
 
-test("layout.tsx configures validated metadataBase and page.tsx reflects OpenRouter free-only", () => {
+test("layout.tsx configures validated metadataBase and landing page reflects OpenRouter free-only", () => {
   const layout = readFileSync("src/app/layout.tsx", "utf8");
   assert.ok(layout.includes("metadataBase: resolveMetadataBase()"));
-  const page = readFileSync("src/app/page.tsx", "utf8");
+  const page =
+    readFileSync("src/app/page.tsx", "utf8") +
+    readFileSync("src/components/landing/landing-experience.tsx", "utf8");
   assert.ok(page.includes("OpenRouter"));
   assert.ok(page.includes("free-only"));
 });

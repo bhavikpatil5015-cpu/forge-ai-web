@@ -268,6 +268,28 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
+## Landing Experience Redesign — Cinematic Monochrome (Local)
+
+**Status — implemented & visually verified locally; deployment awaiting approval.** See [LANDING-EXPERIENCE.md](LANDING-EXPERIENCE.md) for the design system, motion architecture, measured Web Vitals, and limitations.
+
+- Transformed `/` into a monochrome editorial landing experience (`src/app/landing.css`, `src/components/landing/`) using existing `framer-motion` v15 (`<MotionConfig reducedMotion="user">`) plus a zero-dependency 3D-projected HTML5 Canvas intelligence core (`intelligence-core.tsx`, lazy-loaded via `next/dynamic` with static SVG fallback).
+- Added skippable first-visit opening sequence (`opening-sequence.tsx`), minimal sticky header with scroll progress (`landing-header.tsx`), interactive Assistant / Agent / Code Studio product demos (`product-showcase.tsx`, clearly labeled simulated/interactive), seamless Black → White Intelligence Architecture band (`architecture-section.tsx`), principles, FAQ accordion, final cinematic CTA, and minimal footer.
+- Verified with `pnpm typecheck`, `pnpm lint`, `pnpm build` (`/` static), `tests/phase4.3-ui.test.mjs` (`4/4`), and Playwright Chromium at `360`, `390`, `768`, `1440`, and `1920px` (`0px` overflow, `0` console errors, local loopback `LCP 744 ms`, `CLS 0`, `210 KB` JS across `7` requests).
+- Playwright video capture (`ffmpeg-linux`) and Lighthouse CLI remain unavailable on Termux Android; preserved all auth, workspace, OpenRouter, Cline, Supabase, and Cloudflare code without deploying.
+
+---
+
+## Phase 5.1 — Guarded Tool Execution, Honest Checks & CI Fix (Local)
+
+**Status — implemented locally; verification & CI pending completion.** See [PHASE5.1.md](PHASE5.1.md) for full matrix and blockers.
+
+- Fixed `9d7fb38` Linux CI failure in `tests/phase4.3-ui.test.mjs` (landing FAQ moved to `landing-experience.tsx`).
+- Added `executeGuardedToolCall()` and `truncateToolOutput()` to `src/lib/engine/cline-adapter.ts`.
+- Separated OpenRouter public catalog reachability from `authenticatedInference` and added `toolCalling` free-model check in `src/app/api/integrations/route.ts`.
+- Added unit tests (`tests/phase5.1-runtime.test.mjs`).
+
+---
+
 ## Phase 4 — Secure Execution Infrastructure
 
 | Module | Status | Notes |

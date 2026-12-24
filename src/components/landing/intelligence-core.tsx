@@ -140,22 +140,22 @@ export default function IntelligenceCore({ className = "" }: IntelligenceCorePro
       const ry = timeSec * 0.16 + pointer.x * 0.42 + scrollFactor * 0.6;
 
       // Subtle core luminescence (monochrome radial sheen, no neon/color)
-      const halo = ctx.createRadialGradient(cx, cy, baseR * 0.04, cx, cy, baseR * 1.38);
-      halo.addColorStop(0, "rgba(255, 255, 255, 0.12)");
-      halo.addColorStop(0.28, "rgba(255, 255, 255, 0.045)");
-      halo.addColorStop(0.68, "rgba(255, 255, 255, 0.012)");
+      const halo = ctx.createRadialGradient(cx, cy, baseR * 0.04, cx, cy, baseR * 1.42);
+      halo.addColorStop(0, "rgba(255, 255, 255, 0.16)");
+      halo.addColorStop(0.28, "rgba(255, 255, 255, 0.065)");
+      halo.addColorStop(0.68, "rgba(255, 255, 255, 0.018)");
       halo.addColorStop(1, "rgba(255, 255, 255, 0)");
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(cx, cy, baseR * 1.38, 0, Math.PI * 2);
+      ctx.arc(cx, cy, baseR * 1.42, 0, Math.PI * 2);
       ctx.fill();
 
       // Precision orbital rings (sculptural architectural geometry)
       const rings = [
-        { r: baseR * 1.18, tiltX: 0.48, tiltZ: -0.35, alpha: 0.16, lw: 0.9, segs: isSmall ? 64 : 96 },
-        { r: baseR * 0.98, tiltX: -0.62, tiltZ: 0.52, alpha: 0.26, lw: 1.0, segs: isSmall ? 64 : 96 },
-        { r: baseR * 0.78, tiltX: 1.08, tiltZ: 0.14, alpha: 0.18, lw: 0.85, segs: isSmall ? 56 : 84 },
-        { r: baseR * 0.56, tiltX: -0.22, tiltZ: -0.92, alpha: 0.22, lw: 0.8, segs: isSmall ? 48 : 72 },
+        { r: baseR * 1.18, tiltX: 0.48, tiltZ: -0.35, alpha: 0.24, lw: 0.95, segs: isSmall ? 64 : 96 },
+        { r: baseR * 0.98, tiltX: -0.62, tiltZ: 0.52, alpha: 0.36, lw: 1.05, segs: isSmall ? 64 : 96 },
+        { r: baseR * 0.78, tiltX: 1.08, tiltZ: 0.14, alpha: 0.26, lw: 0.9, segs: isSmall ? 56 : 84 },
+        { r: baseR * 0.56, tiltX: -0.22, tiltZ: -0.92, alpha: 0.3, lw: 0.85, segs: isSmall ? 48 : 72 },
       ];
 
       for (let i = 0; i < rings.length; i++) {

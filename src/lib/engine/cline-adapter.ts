@@ -256,3 +256,87 @@ export function writeClineEnabled(userId: string, enabled: boolean) {
     /* Ignore storage quota errors */
   }
 }
+
+export function truncateToolOutput(text: string, maxBytes: number): {
+  output: string;
+  truncated: boolean;
+} {
+  const enc = new TextEncoder();
+  const buf = enc.encode(text);
+  if (buf.length <= maxBytes) return { output: text, truncated: false };
+  const slice = new TextDecoder("utf-8", { fatal: false }).decode(
+    buf.slice(0, Math.max(0, maxBytes - 24)),
+  );
+  return { output: `${slice}\n…[output truncated]`, truncated: true };
+}
+
+/**
+ * Validate, guard against loops/duplicates, and dispatch a single tool call
+ * through an injected executor (e.g., Orivelo's registry invoke()).
+ */
+export async function executeGuardedToolCall(
+  toolName: string,
+  args: Record<string, unknown>,
+  options: {
+    guard: ToolLoopGuard;
+    registry?: readonly ClineToolDefinition[];
+    approved?: boolean;
+    emit?: (event: ClineAgentEvent) => void;
+    run: (tool: string, args: Record<string, unknown>) => Promise<unknown>;
+  },
+): Promise<{ ok: true; result: unknown; truncated: boolean } | { ok: false; error: string }> {
+  const registry = options.registry ?? createOriveloToolRegistry();
+  const def = registry.find((t) => t.name === toolName);
+  if (!def) {
+    return { ok: false, error: `Unknown or disallowed tool: ${toolName}` };
+  }
+  const guardCheck = options.guard.check(toolName, args);
+  if (!guardCheck.allow) {
+    return { ok: false, error: guardCheck.reason ?? "Tool call blocked by loop guard." };
+  }
+  const valid = def.validateArgs(args);
+  if (!valid.ok) {
+    return { ok: false, error: valid.error };
+  }
+  if (def.requiresApproval && !options.approved) {
+    options.emit?.({
+      type: "approval-required",
+      timestamp: Date.now(),
+      toolName,
+      args,
+    });
+    return { ok: false, error: `Explicit approval required for ${toolName}.` };
+  }
+
+  options.emit?.({
+    type: "tool-call",
+    timestamp: Date.now(),
+    toolName,
+    args,
+  });
+
+  try {
+    const rawResult = await options.run(toolName, args);
+    const serialized =
+      typeof rawResult === "string" ? rawResult : JSON.stringify(rawResult);
+    const { output, truncated } = truncateToolOutput(serialized, def.maxOutputBytes);
+    const finalResult =
+      truncated || typeof rawResult === "string" ? output : rawResult;
+    options.emit?.({
+      type: "tool-result",
+      timestamp: Date.now(),
+      toolName,
+      result: finalResult,
+    });
+    return { ok: true, result: finalResult, truncated };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    options.emit?.({
+      type: "error",
+      timestamp: Date.now(),
+      toolName,
+      error: msg,
+    });
+    return { ok: false, error: msg };
+  }
+}

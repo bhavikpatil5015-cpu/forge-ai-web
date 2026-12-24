@@ -21,6 +21,7 @@ export async function GET(req: Request) {
   let openRouterLatencyMs: number | null = null;
   let discoverySource: string | null = null;
   let freeModelCount = 0;
+  let toolCapableFreeCount = 0;
 
   if (check) {
     const start = performance.now();
@@ -29,6 +30,9 @@ export async function GET(req: Request) {
     discoverySource = result.source;
     openRouterReachable = result.source === "live-openrouter";
     freeModelCount = result.models.filter((m) => m.free).length;
+    toolCapableFreeCount = result.models.filter(
+      (m) => m.free && m.capabilities.tools && m.status === "available",
+    ).length;
   }
 
   return NextResponse.json(
@@ -58,6 +62,21 @@ export async function GET(req: Request) {
         latencyMs: openRouterLatencyMs,
         source: discoverySource,
         freeModelCount: check ? freeModelCount : null,
+        toolCapableFreeCount: check ? toolCapableFreeCount : null,
+        // Never conflate public catalog reachability with authenticated inference.
+        checks: {
+          network: check ? (openRouterReachable ? "ok" : "fallback") : "not-run",
+          apiKey: openRouterConfigured ? "configured" : "missing",
+          freeModels: check ? (freeModelCount > 0 ? "available" : "none") : "not-run",
+          toolCalling: check
+            ? toolCapableFreeCount > 0
+              ? "available"
+              : "none"
+            : "not-run",
+          authenticatedInference: openRouterConfigured
+            ? "ready-not-run"
+            : "unverified-no-key",
+        },
       },
     },
     {
