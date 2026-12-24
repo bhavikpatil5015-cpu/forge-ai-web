@@ -143,7 +143,7 @@ export function ActivityPanel({
                   </div>
                 ) : (
                   <p className="activity-note">
-                    No tasks added yet. Add tasks in Dev Team.
+                    No active tasks yet. Start a request in Agent mode.
                   </p>
                 )
               ) : (

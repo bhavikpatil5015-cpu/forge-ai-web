@@ -14,7 +14,6 @@ import { useConversations } from "./use-conversations";
 import { AgentWorkspace, AssistantWorkspace } from "./chat-workspace";
 import { projectMemory } from "@/lib/project-memory";
 import { CodeStudio } from "./code-studio";
-import { DevTeam } from "./dev-team";
 import { Modules } from "./modules";
 
 export function Workspace({
@@ -226,8 +225,22 @@ export function Workspace({
               />
             ) : view === "studio" ? (
               <CodeStudio memory={memory} key={userId} userId={userId} />
-            ) : view === "team" ? (
-              <DevTeam user={userId} state={state} update={update} />
+            ) : view === "team" || view === "operations" ? (
+              <AgentWorkspace
+                userId={userId}
+                current={current}
+                chat={chat}
+                onModeChange={handleModeChange}
+                onOpenStudio={() => navigate("studio")}
+              />
+            ) : view === "lab" || view === "skills" ? (
+              <AssistantWorkspace
+                userId={userId}
+                current={current}
+                chat={chat}
+                onModeChange={handleModeChange}
+                onOpenStudio={() => navigate("studio")}
+              />
             ) : (
               <Modules
                 user={userId}

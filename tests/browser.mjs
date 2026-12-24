@@ -186,30 +186,20 @@ try {
     assert.equal(await input(p).inputValue(), "draft A");
     assert.equal(await p.locator(".attachment").textContent(), "note.txt");
     await check(p);
-    await nav(p, "Dev Team");
-    await check(p);
-    await nav(p, BRAND.products.labs);
-    await check(p);
-    await nav(p, "Automations");
-    await check(p);
+    // Standalone tool pages must no longer appear in primary navigation.
+    assert.equal(await p.getByTitle("Dev Team", { exact: true }).count(), 0);
+    assert.equal(await p.getByTitle(BRAND.products.labs, { exact: true }).count(), 0);
+    assert.equal(await p.getByTitle("Automations", { exact: true }).count(), 0);
+    assert.equal(await p.getByTitle("Skills", { exact: true }).count(), 0);
     if (width === 1440) {
       const q = await context.newPage();
       await q.goto("/workspace");
       await q.getByTitle(BRAND.products.chat, { exact: true }).waitFor();
-      await nav(p, "Dev Team");
-      const teamSync = waitForSync(p);
-      await p.locator('input[type="checkbox"]').first().click();
-      await teamSync;
       await nav(q, BRAND.products.chat);
       await send(q, "From tab B");
       await q.getByText(/authorized AI runtime/).waitFor();
       await p.evaluate(() => window.dispatchEvent(new Event("focus")));
       await p.getByTitle("From tab B", { exact: true }).waitFor();
-      await nav(q, "Dev Team");
-      assert.equal(
-        await q.locator('input[type="checkbox"]').first().isChecked(),
-        false,
-      );
       await p.locator(".rail-avatar-btn").click();
       await button(p, "Sign out").click();
       await p.waitForURL("**/auth");

@@ -763,7 +763,7 @@ export function Settings({
                 <div className="settings-row">
                   <div className="settings-row-info">
                     <strong>Clear conversations &amp; tasks</strong>
-                    <span>Reset cloud conversations and Dev Team assignments.</span>
+                    <span>Reset cloud conversations and saved tasks.</span>
                   </div>
                   <Button
                     variant="danger"

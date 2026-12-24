@@ -246,6 +246,17 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
+## Internal Tools & Workspace Architecture Cleanup (Local)
+
+**Status — verified locally (`124/124` tests, `0` warnings, `pnpm build`, Chromium `390/768/1440px`); Linux CI triggered.**
+
+- Removed standalone **Intelligence Lab**, **Dev Team**, **Skills**, and **Automations** pages from primary user-facing navigation (`src/components/workspace/nav-rail.tsx`). Navigation now contains only **Assistant**, **Agent**, **Code Studio**, **Settings**, and **Profile** (plus sidebar search/history/new chat).
+- Legacy `?view=team|operations` routes cleanly into the unified **Agent** workspace; `?view=lab|skills` routes into **Assistant** (`src/components/workspace/layout.tsx`) without destructive database changes or deleting backend capabilities.
+- Created centralized **Internal Tool & Capability Router** (`src/lib/internal-router.ts`) connecting `research_engine`, `dev_team` (7 roles activated selectively), `skills_engine` (compact task-scoped instructions), `workflow_automation`, `codegraph`, `self_healing`, `code_studio`, `execution_engine`, and `context_engine`.
+- Added unit tests (`tests/internal-router.test.mjs`) verifying zero unnecessary tool activation on simple chats, selective role activation, and approval gating for sensitive workflows.
+
+---
+
 ## Phase 4 — Secure Execution Infrastructure
 
 | Module | Status | Notes |
