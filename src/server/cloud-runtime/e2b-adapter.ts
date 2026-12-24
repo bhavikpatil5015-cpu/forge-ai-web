@@ -47,6 +47,63 @@ export interface E2BSandboxInfo {
   metadata?: Record<string, string>;
 }
 
+function normalizeSandboxInfo(
+  raw: Record<string, unknown>,
+  fallbackDomain: string,
+): E2BSandboxInfo {
+  const sandboxId = String(raw.sandboxID ?? raw.sandboxId ?? "").trim();
+  const templateId = String(raw.templateID ?? raw.templateId ?? "base").trim();
+  const clientId = raw.clientID ?? raw.clientId;
+  const envdAccessToken =
+    typeof raw.envdAccessToken === "string" && raw.envdAccessToken
+      ? raw.envdAccessToken
+      : typeof raw.accessToken === "string" && raw.accessToken
+        ? raw.accessToken
+        : undefined;
+  return {
+    sandboxId,
+    templateId,
+    clientId: typeof clientId === "string" ? clientId : undefined,
+    alias: typeof raw.alias === "string" ? raw.alias : undefined,
+    state: typeof raw.state === "string" ? raw.state : "running",
+    domain: typeof raw.domain === "string" && raw.domain.trim()
+      ? raw.domain.trim()
+      : fallbackDomain,
+    envdVersion: typeof raw.envdVersion === "string" ? raw.envdVersion : undefined,
+    envdAccessToken,
+    startedAt: typeof raw.startedAt === "string" ? raw.startedAt : new Date().toISOString(),
+    endAt: typeof raw.endAt === "string" ? raw.endAt : "",
+    cpuCount: typeof raw.cpuCount === "number" ? raw.cpuCount : undefined,
+    memoryMB: typeof raw.memoryMB === "number" ? raw.memoryMB : undefined,
+    metadata:
+      raw.metadata && typeof raw.metadata === "object" && !Array.isArray(raw.metadata)
+        ? (raw.metadata as Record<string, string>)
+        : undefined,
+  };
+}
+
+function logE2BDiagnostic(
+  operation: string,
+  info: {
+    sandboxId?: string;
+    statusCode?: number;
+    category?: string;
+    endpoint?: string;
+    errorName?: string;
+    detail?: string;
+  },
+): void {
+  console.error("[orivelo:e2b]", {
+    operation,
+    ...(info.sandboxId ? { sandboxId: info.sandboxId } : {}),
+    ...(info.endpoint ? { endpoint: info.endpoint } : {}),
+    ...(info.statusCode !== undefined ? { statusCode: info.statusCode } : {}),
+    ...(info.category ? { category: info.category } : {}),
+    ...(info.errorName ? { errorName: info.errorName } : {}),
+    ...(info.detail ? { detail: redactRuntimeSecrets(info.detail).slice(0, 240) } : {}),
+  });
+}
+
 export class E2BError extends Error {
   readonly details: CloudRuntimeError;
 
@@ -79,7 +136,14 @@ export function buildE2BPreviewUrl(sandboxId: string, port: number, domain = DEF
 }
 
 function envdBaseUrl(sandboxId: string, domain: string): string {
-  const cleanId = sandboxId.replace(/[^a-zA-Z0-9-]/g, "");
+  const cleanId = String(sandboxId ?? "").replace(/[^a-zA-Z0-9-]/g, "");
+  if (!cleanId) {
+    throw new E2BError({
+      category: "internal",
+      message: "Missing E2B sandboxID when constructing daemon URL.",
+      retryable: false,
+    });
+  }
   return `https://${ENVD_PORT}-${cleanId}.${domain}`;
 }
 
@@ -352,15 +416,25 @@ export class E2BAdapter {
       metadata: options.metadata ?? {},
       ...(options.envVars ? { envVars: sanitizeSandboxEnv(options.envVars) } : {}),
     };
-    const res = await this.controlRequest<E2BSandboxInfo>("/sandboxes", {
+    const res = await this.controlRequest<Record<string, unknown>>("/sandboxes", {
       method: "POST",
       body: JSON.stringify(body),
     }, 30_000, 1);
 
-    return {
-      ...res,
-      domain: res.domain || this.config.domain,
-    };
+    const normalized = normalizeSandboxInfo(res ?? {}, this.config.domain);
+    if (!normalized.sandboxId) {
+      logE2BDiagnostic("createSandbox", {
+        category: "internal",
+        endpoint: "POST /sandboxes",
+        detail: `E2B response missing sandboxID field. Keys: ${Object.keys(res ?? {}).join(",")}`,
+      });
+      throw new E2BError({
+        category: "internal",
+        message: "E2B API returned a sandbox response without a valid sandboxID.",
+        retryable: false,
+      });
+    }
+    return normalized;
   }
 
   /**
@@ -374,24 +448,86 @@ export class E2BAdapter {
         .join("&");
       query = `?metadata=${encodeURIComponent(pairs)}`;
     }
-    const list = await this.controlRequest<E2BSandboxInfo[]>(`/sandboxes${query}`, {
+    const list = await this.controlRequest<Array<Record<string, unknown>>>(`/sandboxes${query}`, {
       method: "GET",
     });
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list)
+      ? list.map((item) => normalizeSandboxInfo(item, this.config.domain))
+      : [];
   }
 
   /**
    * Retrieve current metadata and status for a specific sandbox.
    */
   async getSandbox(sandboxId: string): Promise<E2BSandboxInfo> {
-    const res = await this.controlRequest<E2BSandboxInfo>(
+    const res = await this.controlRequest<Record<string, unknown>>(
       `/sandboxes/${encodeURIComponent(sandboxId)}`,
       { method: "GET" },
     );
-    return {
-      ...res,
-      domain: res.domain || this.config.domain,
+    return normalizeSandboxInfo(res ?? {}, this.config.domain);
+  }
+
+  /**
+   * Bounded readiness check against the sandbox `envd` daemon `/health` endpoint
+   * before executing commands or uploading files.
+   */
+  async waitForReady(
+    sandbox: { sandboxId: string; domain?: string | null; envdAccessToken?: string },
+    timeoutMs = 15_000,
+  ): Promise<boolean> {
+    const domain = sandbox.domain || this.config.domain;
+    const base = envdBaseUrl(sandbox.sandboxId, domain);
+    const deadline = Date.now() + Math.max(2_000, Math.min(timeoutMs, 30_000));
+    const headers: Record<string, string> = {
+      "E2b-Sandbox-Id": sandbox.sandboxId,
+      "E2b-Sandbox-Port": String(ENVD_PORT),
     };
+    if (sandbox.envdAccessToken) {
+      headers["X-Access-Token"] = sandbox.envdAccessToken;
+    }
+
+    let lastDetail = "";
+    while (Date.now() < deadline) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3_500);
+      try {
+        const res = await this.fetchImpl(`${base}/health`, {
+          method: "GET",
+          headers,
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (res.status === 204 || res.ok) {
+          return true;
+        }
+        // 401/403 means daemon is reachable but auth token is wrong — fail fast!
+        if (res.status === 401 || res.status === 403) {
+          const text = await res.text().catch(() => "");
+          logE2BDiagnostic("waitForReady", {
+            sandboxId: sandbox.sandboxId,
+            endpoint: "/health",
+            statusCode: res.status,
+            category: res.status === 401 ? "auth_failed" : "forbidden",
+            detail: text,
+          });
+          throw new E2BError(classifyHttpError(res.status, text));
+        }
+        lastDetail = `HTTP ${res.status}`;
+      } catch (err) {
+        clearTimeout(timer);
+        if (err instanceof E2BError) throw err;
+        lastDetail = err instanceof Error ? `${err.name}: ${err.message}` : "connection error";
+      }
+      await new Promise((r) => setTimeout(r, 700));
+    }
+
+    logE2BDiagnostic("waitForReady", {
+      sandboxId: sandbox.sandboxId,
+      endpoint: "/health",
+      category: "timeout",
+      detail: lastDetail || "timed out waiting for envd health check",
+    });
+    return false;
   }
 
   /**
@@ -583,9 +719,18 @@ export class E2BAdapter {
           cwd,
         };
       }
+      const errName = err instanceof Error ? err.name : "Error";
+      const errMsg = err instanceof Error ? err.message : String(err);
+      logE2BDiagnostic("runCommand", {
+        sandboxId: sandbox.sandboxId,
+        endpoint: "/process.Process/Start",
+        category: "network",
+        errorName: errName,
+        detail: errMsg,
+      });
       throw new E2BError({
         category: "network",
-        message: "Failed to communicate with sandbox execution daemon.",
+        message: `Failed to communicate with sandbox execution daemon (${errName}: ${redactRuntimeSecrets(errMsg).slice(0, 140)}).`,
         retryable: true,
       });
     } finally {

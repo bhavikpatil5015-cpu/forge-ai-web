@@ -267,6 +267,7 @@ export class CloudRuntimeManager {
 
     // 4. Provision real E2B sandbox.
     const provisionStartedAt = Date.now();
+    let createdSandboxId: string | null = null;
     try {
       const info = await adapter.createSandbox({
         templateId,
@@ -276,6 +277,7 @@ export class CloudRuntimeManager {
           orivelo_project: ctx.projectId.slice(0, 64),
         },
       });
+      createdSandboxId = info.sandboxId;
       if (info.envdAccessToken) {
         this.envdTokens.set(info.sandboxId, info.envdAccessToken);
       }
@@ -301,6 +303,15 @@ export class CloudRuntimeManager {
         envdAccessToken: info.envdAccessToken,
         workspaceRoot: "/home/user/workspace",
       };
+
+      const ready = await adapter.waitForReady(handle, 20_000);
+      if (!ready) {
+        throw new E2BError({
+          category: "timeout",
+          message: `Cloud sandbox ${info.sandboxId} started, but execution daemon (envd) did not become ready within 20s.`,
+          retryable: true,
+        });
+      }
 
       await fs.ensureWorkspace(handle);
       const capabilities = await adapter.verifyCapabilities(handle);
@@ -366,11 +377,18 @@ export class CloudRuntimeManager {
         restoredFiles,
       };
     } catch (err) {
+      // Clean up partially initialized sandboxes immediately to avoid leaking compute.
+      if (createdSandboxId) {
+        await adapter.killSandbox(createdSandboxId).catch(() => {});
+        this.envdTokens.delete(createdSandboxId);
+      }
       const msg = err instanceof Error ? err.message : "Failed to provision cloud sandbox.";
       await transitionSandboxState(ctx.adminSupabase ?? null, {
         userId: ctx.userId,
         projectId: ctx.projectId,
         state: "failed",
+        previewUrl: null,
+        previewPid: null,
         error: msg,
       });
       throw err;

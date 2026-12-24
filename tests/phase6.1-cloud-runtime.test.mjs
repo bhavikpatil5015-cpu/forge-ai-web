@@ -285,7 +285,6 @@ test("CloudRuntimeManager orchestrates mocked adapter lifecycle & preserves Kado
       return new Response(
         JSON.stringify({
           sandboxID: "sbx-mock-1",
-          sandboxId: "sbx-mock-1",
           templateID: "base",
           state: "running",
           domain: "e2b.app",
@@ -295,6 +294,9 @@ test("CloudRuntimeManager orchestrates mocked adapter lifecycle & preserves Kado
         }),
         { status: 201 },
       );
+    }
+    if (u.endsWith("/health") && init.method === "GET") {
+      return new Response(null, { status: 204 });
     }
     if (u.includes("/sandboxes/sbx-mock-1") && init.method === "GET") {
       return new Response(
@@ -404,4 +406,63 @@ test("migration SQL exists and includes RLS + atomic RPCs", () => {
   assert.match(sql, /public\.cloud_sandbox_acquire/);
   assert.match(sql, /public\.cloud_sandbox_transition/);
   assert.match(sql, /public\.cloud_usage_check_and_record/);
+});
+
+test("Phase 6.1.3: normalizes real sandboxID, waits for envd health, cleans up failed sandboxes", async () => {
+  _resetMemoryCloudPersistenceForTests();
+  let healthCalls = 0;
+  let killedId = null;
+
+  const adapter = new E2BAdapter({
+    config: { apiKey: "e2b_test_key", apiUrl: "https://api.e2b.app", domain: "e2b.app" },
+    fetchImpl: async (url, init = {}) => {
+      const u = String(url);
+      if (u.endsWith("/sandboxes") && init.method === "POST") {
+        // Real E2B REST API returns sandboxID (capital ID), NOT sandboxId.
+        return new Response(
+          JSON.stringify({
+            sandboxID: "sbx-real-format-99",
+            templateID: "base",
+            domain: "e2b.app",
+            envdAccessToken: "tok-secret-99",
+            startedAt: new Date().toISOString(),
+            endAt: new Date(Date.now() + 1800_000).toISOString(),
+          }),
+          { status: 201 },
+        );
+      }
+      if (u.includes("49983-sbx-real-format-99.e2b.app/health")) {
+        healthCalls += 1;
+        return new Response(null, { status: healthCalls === 1 ? 502 : 204 });
+      }
+      if (u.includes("/sandboxes/sbx-real-format-99") && init.method === "DELETE") {
+        killedId = "sbx-real-format-99";
+        return new Response(null, { status: 204 });
+      }
+      if (u.includes("/process.Process/Start")) {
+        throw new TypeError("simulated network reset");
+      }
+      return new Response("unexpected", { status: 500 });
+    },
+  });
+
+  const info = await adapter.createSandbox();
+  assert.equal(info.sandboxId, "sbx-real-format-99");
+  assert.equal(info.templateId, "base");
+
+  const ready = await adapter.waitForReady(info, 5000);
+  assert.equal(ready, true);
+  assert.equal(healthCalls, 2);
+
+  await assert.rejects(
+    () => adapter.runCommand(info, { command: "echo ORIVELO_RUNTIME_OK" }),
+    /TypeError: simulated network reset/,
+  );
+
+  // CloudRuntimeManager cleans up sandbox if post-create step fails
+  const manager = new CloudRuntimeManager({ adapter });
+  await assert.rejects(
+    () => manager.ensureWorkspace({ userId: "u-clean", projectId: "p-clean", supabase: null }),
+  );
+  assert.equal(killedId, "sbx-real-format-99");
 });

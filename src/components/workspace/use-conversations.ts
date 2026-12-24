@@ -321,11 +321,20 @@ export function useConversations(
         finalStage = "Completed";
         update((state) => deliver(state, id, answer, original));
       } catch (error) {
-        if (!signal.aborted)
-          flash(
-            (original ? "Original response preserved. " : "") +
-              (error instanceof Error ? error.message : "Response failed."),
-          );
+        if (!signal.aborted) {
+          const msg = error instanceof Error ? error.message : "Response failed.";
+          flash((original ? "Original response preserved. " : "") + msg);
+          if (!original) {
+            const failureAnswer: Message = {
+              id: makeId(),
+              role: "assistant",
+              content: `**Execution failed**\n\n${msg}\n\nCheck the error above and retry once resolved.`,
+              createdAt: Date.now(),
+              replyTo: prompt.id,
+            };
+            update((state) => deliver(state, id, failureAnswer));
+          }
+        }
       } finally {
         pending.finish(id, signal);
         if (mounted.current)
