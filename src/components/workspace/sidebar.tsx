@@ -13,6 +13,8 @@ import {
   Code2,
   Check,
   X,
+  Settings,
+  User,
 } from "lucide-react";
 import { BRAND } from "@/lib/brand";
 import {
@@ -441,6 +443,25 @@ export const Sidebar = memo(function Sidebar({
                 )}
               </div>
             </div>
+          </div>
+
+          <div className="side-bottom-nav">
+            <button
+              type="button"
+              className={`side-link ${view === "settings" ? "active-soft" : ""}`}
+              onClick={() => navigate("settings")}
+            >
+              <Settings size={14} />
+              <span>Settings</span>
+            </button>
+            <button
+              type="button"
+              className={`side-link ${view === "profile" ? "active-soft" : ""}`}
+              onClick={() => navigate("profile")}
+            >
+              <User size={14} />
+              <span className="thread-title">{state.name || "Profile"}</span>
+            </button>
           </div>
         </>
       )}

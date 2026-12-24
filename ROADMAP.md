@@ -223,6 +223,17 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
+## Phase 4.4 — Final UI/UX Cleanup (Local)
+
+**Status — verified locally (`117/117` tests, `0` warnings, `pnpm build`, Chromium `390/768/1440px`); Linux CI triggered.** See [PHASE4.4.md](PHASE4.4.md) for details.
+
+- Unified single-container Composer with compact mode dropdown, integrated model trigger, and `30px` visual icon controls (`44px` mobile hit area).
+- Minimal `Select model` menu / adaptive `65dvh` mobile bottom sheet replacing the bulky picker; opt-in `i` details toggle.
+- Removed square sparkle/bot icon above Chat welcome heading; anchored Settings & Profile at the bottom of `sidebar.tsx`.
+- Extracted `IntelligenceSection` and `AboutSection` into `src/components/workspace/settings/` (cutting ~172 lines from `account.tsx`) and removed outdated Kado-only copy.
+
+---
+
 ## Phase 4 — Secure Execution Infrastructure
 
 | Module | Status | Notes |

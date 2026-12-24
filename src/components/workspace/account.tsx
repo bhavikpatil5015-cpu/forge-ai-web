@@ -26,6 +26,8 @@ import { api } from "@/lib/cloud";
 import { Button } from "@/components/ui/button";
 import { loadProjects } from "@/lib/dev-workspace";
 import { History, Pages } from "./projects";
+import { IntelligenceSection } from "./settings/intelligence-section";
+import { AboutSection } from "./settings/about-section";
 import type { OriveloState, Update } from "@/lib/workspace";
 
 export function Account({
@@ -160,60 +162,6 @@ export function Settings({
   onRetrySync?: () => void;
 }) {
   const [category, setCategory] = useState<Category>("general");
-  const [deployInfo, setDeployInfo] = useState<{
-    version: string;
-    shortCommit: string;
-    branch: string;
-    environment: string;
-    builtAt: string;
-    dirty?: boolean;
-  } | null>(null);
-  const [modelStatus, setModelStatus] = useState<{
-    activeProvider: string;
-    freeOnly: boolean;
-    source: string;
-    defaultModel: string | null;
-    freeCount: number;
-  } | null>(null);
-  useEffect(() => {
-    if (category !== "intelligence" || modelStatus) return;
-    let active = true;
-    fetch("/api/models", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!active || !data) return;
-        setModelStatus({
-          activeProvider: String(data.activeProvider ?? "none"),
-          freeOnly: Boolean(data.freeOnly),
-          source: String(data.source ?? "fallback-allowlist"),
-          defaultModel: data.defaultModel ?? null,
-          freeCount: Array.isArray(data.models)
-            ? data.models.filter((m: { free?: boolean }) => m.free).length
-            : 0,
-        });
-      })
-      .catch(() => {
-        /* Keep unavailable state honest */
-      });
-    return () => {
-      active = false;
-    };
-  }, [category, modelStatus]);
-  useEffect(() => {
-    if (category !== "about" || deployInfo) return;
-    let active = true;
-    fetch("/api/version", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (active && data?.version) setDeployInfo(data);
-      })
-      .catch(() => {
-        /* Leave unavailable state honest */
-      });
-    return () => {
-      active = false;
-    };
-  }, [category, deployInfo]);
   const [page, setPage] = useState(0);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [fileQuery, setFileQuery] = useState("");
@@ -472,86 +420,13 @@ export function Settings({
         )}
 
         {category === "intelligence" && (
-          <div className="card task-panel">
-            <h3>Intelligence</h3>
-            <p className="muted">
-              Server-side inference configuration and context controls.
-            </p>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Models &amp; providers</strong>
-                <span>
-                  Managed strictly on the server (e.g. Kado Managed Free). API
-                  keys are never exposed to the browser.
-                </span>
-              </div>
-              <span className="pill pill-accent">Server-managed</span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Provider &amp; sponsored disclosures</strong>
-                <span>
-                  When Kado is connected, prompts and selected document excerpts
-                  are sent to Kado using a pseudonymous identifier; responses
-                  may include disclosed sponsored offers.
-                </span>
-              </div>
-              <span className="pill">Disclosed</span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Recent usage</strong>
-                <span>{usage}</span>
-              </div>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Memory &amp; context sharing</strong>
-                <span>Include recent messages in the same thread on AI calls.</span>
-              </div>
-              <input
-                type="checkbox"
-                aria-label="Include recent chat history in AI requests"
-                checked={state.shareContext !== false}
-                onChange={(e) => {
-                  const shareContext = e.target.checked;
-                  update((s) => ({ ...s, shareContext }));
-                }}
-                style={{ width: 18, height: 18, accentColor: "var(--accent)" }}
-              />
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Agent behavior</strong>
-                <span>Structured planning and optional read-only web research.</span>
-              </div>
-              <span className="pill">Read-only</span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Inference provider</strong>
-                <span>
-                  {modelStatus
-                    ? modelStatus.activeProvider === "openrouter"
-                      ? `OpenRouter active (${modelStatus.source === "live-openrouter" ? "live catalog" : "verified allowlist"}, ${modelStatus.freeCount} free models)`
-                      : modelStatus.activeProvider === "none"
-                        ? "No inference key configured in this environment."
-                        : `${modelStatus.activeProvider} active`
-                    : "Checking provider status…"}
-                </span>
-              </div>
-              <span className="pill">
-                {modelStatus?.freeOnly ? "Free-only" : modelStatus ? "Standard" : "…"}
-              </span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Orivelo Cortex</strong>
-                <span>Static local project checks work inside Code Studio. Cross-project memory graphs are not enabled yet.</span>
-              </div>
-              <span className="pill pill-accent">Static only</span>
-            </div>
-          </div>
+          <IntelligenceSection
+            usage={usage}
+            shareContext={state.shareContext !== false}
+            onToggleContext={(shareContext) =>
+              update((s) => ({ ...s, shareContext }))
+            }
+          />
         )}
 
         {category === "development" && (
@@ -943,44 +818,7 @@ export function Settings({
           </>
         )}
 
-        {category === "about" && (
-          <div className="card task-panel">
-            <h3>About Orivelo AI Web</h3>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Version</strong>
-                <span>
-                  {deployInfo
-                    ? `v${deployInfo.version} · ${deployInfo.shortCommit}${deployInfo.dirty ? " (local edits)" : ""} · ${deployInfo.environment} · ${deployInfo.branch}`
-                    : "Checking live build metadata…"}
-                </span>
-                {deployInfo?.builtAt && (
-                  <span style={{ fontSize: 11, color: "var(--muted)" }}>
-                    Built {deployInfo.builtAt}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Privacy &amp; Terms</strong>
-                <span>Review data handling and usage summary on the home page.</span>
-              </div>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/#legal">View summary</Link>
-              </Button>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Help &amp; feedback</strong>
-                <span>Check FAQ for runtime limits and account recovery details.</span>
-              </div>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/#faq">Open FAQ</Link>
-              </Button>
-            </div>
-          </div>
-        )}
+        {category === "about" && <AboutSection />}
       </div>
     </div>
   );
