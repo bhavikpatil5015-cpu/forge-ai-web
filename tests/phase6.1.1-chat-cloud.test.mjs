@@ -584,3 +584,135 @@ test("Phase 6.1.2: runCloudChatAgent refuses completion when package.json exists
     /npm run build|Refusing to report success/i,
   );
 });
+
+test("invokeCloudRuntimeTool handles non-JSON HTML and Problem error payloads safely", async () => {
+  const { invokeCloudRuntimeTool } = await import("../src/lib/cloud-runtime/client.ts");
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () =>
+      new Response("<html>502 Bad Gateway</html>", { status: 502 });
+    const htmlRes = await invokeCloudRuntimeTool("u1", "proj_1", "list_files", {});
+    assert.equal(htmlRes.ok, false);
+    assert.match(htmlRes.error?.message ?? "", /HTTP 502/);
+
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ error: "Sign in with a verified email." }), { status: 401 });
+    const authRes = await invokeCloudRuntimeTool("u1", "proj_1", "list_files", {});
+    assert.equal(authRes.ok, false);
+    assert.equal(authRes.error?.category, "auth_failed");
+    assert.match(authRes.error?.message ?? "", /verified email/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("runCloudChatAgent counts non-build test failures toward maxErrorRetries and reads uncached patched files", async () => {
+  let turns = 0;
+  const fetchImpl = async () => {
+    turns++;
+    if (turns === 1) {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          toolCalls: [
+            {
+              id: "p1",
+              type: "function",
+              function: {
+                name: "patch_file",
+                arguments: JSON.stringify({
+                  path: "existing.js",
+                  before: "a=1",
+                  after: "a=2",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        toolCalls: [
+          {
+            id: `t_${turns}`,
+            type: "function",
+            function: {
+              name: "execute_command",
+              arguments: JSON.stringify({ command: "npm test" }),
+            },
+          },
+        ],
+      }),
+      { status: 200 },
+    );
+  };
+
+  let readCalledForExisting = false;
+  const invokeTool = async (_u, _p, tool, input) => {
+    if (tool === "create_workspace") {
+      return {
+        ok: true,
+        state: "ready",
+        durationMs: 5,
+        operationId: "1",
+        tool,
+        statusLabel: "Cloud Runtime Ready",
+        data: { record: { sandboxId: "sbx_retry_1" } },
+      };
+    }
+    if (tool === "read_file" && input.path === "existing.js") {
+      readCalledForExisting = true;
+      return {
+        ok: true,
+        state: "ready",
+        durationMs: 5,
+        operationId: "2",
+        tool,
+        statusLabel: "Cloud Runtime Ready",
+        data: { path: "existing.js", content: "const a=2;\n" },
+      };
+    }
+    if (tool === "execute_command") {
+      return {
+        ok: false,
+        state: "ready",
+        durationMs: 10,
+        operationId: "3",
+        tool,
+        statusLabel: "Runtime Error",
+        data: { exitCode: 1, stdout: "", stderr: "test failed", durationMs: 10, command: "npm test", cwd: "/home/user/workspace" },
+        error: { category: "internal", message: "test failed", retryable: false },
+      };
+    }
+    return {
+      ok: true,
+      state: "ready",
+      durationMs: 5,
+      operationId: "4",
+      tool,
+      statusLabel: "Cloud Runtime Ready",
+      data: { path: input.path },
+    };
+  };
+
+  await assert.rejects(
+    () =>
+      runCloudChatAgent({
+        userId: "user-1",
+        conversationId: "conv-retry-nb",
+        sessionId: "sess-retry-nb",
+        prompt: "Fix tests",
+        signal: new AbortController().signal,
+        maxErrorRetries: 2,
+        maxIterations: 10,
+        fetchImpl,
+        invokeTool,
+        onProgress: () => {},
+      }),
+    /stopped after 2 recovery attempts/i,
+  );
+  assert.equal(readCalledForExisting, true);
+});

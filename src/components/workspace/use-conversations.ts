@@ -305,9 +305,11 @@ export function useConversations(
           requestId,
         );
         if (signal.aborted) return;
-        const content = structured
-          ? generated
-          : generated + (await syntaxWarning(generated));
+        const ranCloudAgent = isActionableSandboxDev && !structured;
+        const content =
+          structured || ranCloudAgent
+            ? generated
+            : generated + (await syntaxWarning(generated));
         if (signal.aborted) return;
         const answer: Message = {
           id: makeId(),

@@ -77,5 +77,47 @@ export async function invokeCloudRuntimeTool<T = unknown>(
       ...(idempotencyKey ? { idempotencyKey } : {}),
     }),
   });
-  return (await res.json()) as CloudToolResult<T>;
+  const rawText = await res.text();
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    const obj = JSON.parse(rawText);
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      parsed = obj as Record<string, unknown>;
+    }
+  } catch {
+    parsed = null;
+  }
+
+  if (parsed && typeof parsed.ok === "boolean") {
+    return parsed as unknown as CloudToolResult<T>;
+  }
+
+  const fallbackMsg =
+    parsed && typeof parsed.error === "string"
+      ? parsed.error
+      : `Cloud runtime request failed (HTTP ${res.status}).`;
+
+  return {
+    ok: false,
+    operationId: `client_${Date.now()}`,
+    tool,
+    state: "failed",
+    durationMs: 0,
+    statusLabel: "Runtime Error",
+    error: {
+      category:
+        res.status === 401
+          ? "auth_failed"
+          : res.status === 403
+            ? "forbidden"
+            : res.status === 503
+              ? "unconfigured"
+              : res.status === 429
+                ? "rate_limited"
+                : "network",
+      message: fallbackMsg,
+      retryable: res.status >= 500 || res.status === 429,
+      statusCode: res.status,
+    },
+  };
 }

@@ -235,7 +235,22 @@ export async function executeCloudRuntimeTool(
         });
         currentState = "ready";
         const ok = res.skipped || res.output?.exitCode === 0;
-        return finalize({ ok, state: currentState, data: res });
+        return finalize({
+          ok,
+          state: currentState,
+          data: res,
+          ...(!ok
+            ? {
+                error: {
+                  category: "command_failed",
+                  message:
+                    res.output?.stderr ||
+                    `Dependency installation failed (exit ${res.output?.exitCode ?? "?"}).`,
+                  retryable: false,
+                },
+              }
+            : {}),
+        });
       }
       case "start_dev_server": {
         const input = cloudRuntimeToolSchemas.start_dev_server.parse(rawInput);
@@ -245,7 +260,20 @@ export async function executeCloudRuntimeTool(
           waitForReadyMs: input.waitForReadyMs,
         });
         currentState = res.ready ? "preview_running" : "ready";
-        return finalize({ ok: res.ready, state: currentState, data: res });
+        return finalize({
+          ok: res.ready,
+          state: currentState,
+          data: res,
+          ...(!res.ready
+            ? {
+                error: {
+                  category: "timeout",
+                  message: `Dev server started on port ${res.config.port}, but preview URL did not respond (${res.statusCode ?? "timeout"}).`,
+                  retryable: true,
+                },
+              }
+            : {}),
+        });
       }
       case "stop_dev_server": {
         cloudRuntimeToolSchemas.stop_dev_server.parse(rawInput);

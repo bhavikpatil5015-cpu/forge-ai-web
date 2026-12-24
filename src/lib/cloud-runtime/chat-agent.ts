@@ -158,6 +158,7 @@ export async function runCloudChatAgent(
   let commandsExecuted = 0;
   let errorRetriesUsed = 0;
   let continuationNudges = 0;
+  let lastActionErrors: string[] = [];
 
   const setStep = (
     id: string,
@@ -289,6 +290,7 @@ export async function runCloudChatAgent(
 
     const toolCalls = Array.isArray(turn.toolCalls) ? turn.toolCalls : [];
     const actionErrors = Array.isArray(turn.actionErrors) ? turn.actionErrors : [];
+    if (actionErrors.length > 0) lastActionErrors = actionErrors;
 
     if (!toolCalls.length && actionErrors.length > 0 && iter < maxIter - 1) {
       messages.push({ role: "assistant", content: turn.text ?? "" });
@@ -401,6 +403,16 @@ export async function runCloudChatAgent(
           const prev = fileContents.get(filePath);
           if (prev !== undefined && typeof parsedInput.before === "string" && typeof parsedInput.after === "string") {
             fileContents.set(filePath, prev.replace(parsedInput.before, parsedInput.after));
+          } else {
+            const readRes = await invokeTool<{ content?: string }>(
+              options.userId,
+              projectId,
+              "read_file",
+              { path: filePath, encoding: "utf8" },
+            );
+            if (readRes.ok && typeof readRes.data?.content === "string") {
+              fileContents.set(filePath, readRes.data.content);
+            }
           }
           if (errorRetriesUsed > 0) {
             setStep("fix", "running", `Patched ${filePath}`);
@@ -487,6 +499,13 @@ export async function runCloudChatAgent(
             timestamp: entry.timestamp,
           };
           setStep("tests", exitCode === 0 ? "done" : "failed", `Exit ${exitCode}`);
+          if (exitCode !== 0) {
+            errorRetriesUsed += 1;
+            setStep("fix", "running", "Analyzing test error");
+          }
+        } else if (exitCode !== 0) {
+          errorRetriesUsed += 1;
+          setStep("fix", "running", `Command failed (exit ${exitCode})`);
         }
       }
 
@@ -549,10 +568,13 @@ export async function runCloudChatAgent(
 
   // Honest verification checks — never report success without real execution!
   if (changedFiles.size === 0) {
+    const actionErrDetail = lastActionErrors.length
+      ? ` Action validation error(s): ${lastActionErrors.join("; ")}`
+      : "";
     throw new Error(
       lastText
-        ? `The Agent did not create any project files: ${lastText.slice(0, 240)}`
-        : "No project files were created inside the cloud workspace.",
+        ? `The Agent did not create any project files: ${lastText.slice(0, 240)}${actionErrDetail}`
+        : `No project files were created inside the cloud workspace.${actionErrDetail}`,
     );
   }
   if (commandsExecuted === 0) {

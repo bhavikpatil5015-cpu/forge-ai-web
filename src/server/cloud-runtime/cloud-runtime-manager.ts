@@ -152,6 +152,12 @@ export class CloudRuntimeManager {
 
     if (record && record.sandboxId && verifyCapabilities && this.adapter) {
       try {
+        if (!this.envdTokens.has(record.sandboxId)) {
+          const live = await this.adapter.getSandbox(record.sandboxId);
+          if (live.envdAccessToken) {
+            this.envdTokens.set(live.sandboxId, live.envdAccessToken);
+          }
+        }
         const handle = this.buildHandle(record);
         const caps = await this.adapter.verifyCapabilities(handle);
         await transitionSandboxState(ctx.adminSupabase ?? null, {
@@ -464,6 +470,42 @@ export class CloudRuntimeManager {
     return output;
   }
 
+  private async readManifestsForDetection(
+    fs: CloudFilesystemEngine,
+    handle: SandboxHandle,
+  ): Promise<Array<{ path: string; content: string }>> {
+    const manifestSet = new Set([
+      "package.json",
+      "pnpm-lock.yaml",
+      "package-lock.json",
+      "yarn.lock",
+      "requirements.txt",
+      "pyproject.toml",
+      "index.html",
+      "vite.config.js",
+      "vite.config.ts",
+      "next.config.js",
+      "next.config.ts",
+      "next.config.mjs",
+      "app.py",
+      "main.py",
+      "server.js",
+      "index.js",
+    ]);
+    const entries = await fs.listFiles(handle, "", false, 60);
+    const out: Array<{ path: string; content: string }> = [];
+    for (const entry of entries) {
+      if (entry.type !== "file" || !manifestSet.has(entry.name)) continue;
+      try {
+        const file = await fs.readFile(handle, entry.name, "utf8", 256 * 1024);
+        out.push({ path: entry.name, content: file.content });
+      } catch {
+        // Skip unreadable manifest.
+      }
+    }
+    return out;
+  }
+
   async installDependencies(
     ctx: RuntimeContext,
     options: { force?: boolean; packageManager?: "npm" | "pnpm" | "yarn" | "pip"; authorized?: boolean } = {},
@@ -475,7 +517,7 @@ export class CloudRuntimeManager {
     const { fs } = this.requireAdapter();
     const { record } = await this.ensureWorkspace(ctx);
     const handle = this.buildHandle(record);
-    const files = await fs.snapshotForPersistence(handle, 120);
+    const files = await this.readManifestsForDetection(fs, handle);
     const detected = await detectDependencies(files, options.packageManager);
 
     if (!detected.installCommand || !detected.lockfileHash) {
@@ -513,7 +555,7 @@ export class CloudRuntimeManager {
     const { fs, adapter } = this.requireAdapter();
     const { record } = await this.ensureWorkspace(ctx);
     const handle = this.buildHandle(record);
-    const files = await fs.snapshotForPersistence(handle, 120);
+    const files = await this.readManifestsForDetection(fs, handle);
     const config = detectPreviewConfig(files, {
       command: options.command,
       port: options.port,
@@ -540,19 +582,21 @@ export class CloudRuntimeManager {
       handle.domain ?? adapter.domain,
     );
 
-    const maxWait = Math.min(options.waitForReadyMs ?? 20_000, 60_000);
+    const maxWait = Math.min(options.waitForReadyMs ?? 12_000, 20_000);
     const deadline = Date.now() + maxWait;
     let ready = false;
     let statusCode: number | null = null;
+    let probeAttempts = 0;
 
-    while (Date.now() < deadline) {
+    while (Date.now() < deadline && probeAttempts < 8) {
+      probeAttempts++;
       const probe = await probePreviewReady(previewUrl, 2500);
       if (probe.ready) {
         ready = true;
         statusCode = probe.statusCode;
         break;
       }
-      await new Promise((r) => setTimeout(r, 1200));
+      await new Promise((r) => setTimeout(r, 1500));
     }
 
     await transitionSandboxState(ctx.adminSupabase ?? null, {

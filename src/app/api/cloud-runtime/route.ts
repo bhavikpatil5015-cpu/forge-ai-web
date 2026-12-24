@@ -100,9 +100,12 @@ export const POST = route(async (req) => {
     { idempotencyKey: input.idempotencyKey },
   );
 
-  const status = result.ok
-    ? 200
-    : result.error?.category === "unconfigured"
+  const status =
+    result.ok ||
+    result.error?.category === "command_failed" ||
+    (input.tool === "start_dev_server" && result.error?.category === "timeout")
+      ? 200
+      : result.error?.category === "unconfigured"
       ? 503
       : result.error?.category === "auth_failed"
         ? 502
