@@ -4,7 +4,7 @@ import {
   type ModelPreference,
 } from "@/lib/models";
 import { makeId } from "@/lib/workspace";
-import { routeIntent } from "@/lib/router";
+import { classifyPrompt } from "@/lib/route-engine";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelRuntimeSession,
@@ -89,9 +89,9 @@ export function useConversations(
   );
   const activeModelPref = mode === "agent" ? agentModelPref : assistantModelPref;
   const selectedModel =
-    activeModelPref.mode === "manual"
+    !autoMode && activeModelPref.mode === "manual"
       ? activeModelPref.modelId
-      : DEFAULT_OPENROUTER_MODEL;
+      : undefined;
   const [pending] = useState(() => new Pending());
   const runtimeRef = useRef<UnifiedRuntimeController | null>(null);
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
@@ -325,12 +325,16 @@ export function useConversations(
       void generate(current.id, lastMessage, signal, undefined, draft.files);
       return;
     }
-    const decision =
+    const classification =
       !current && autoMode
-        ? routeIntent(content, { hasFiles: draft.files.length > 0 })
+        ? classifyPrompt({
+            prompt: content,
+            hasFiles: draft.files.length > 0,
+            conversationTurns: 0,
+          })
         : null;
     const effectiveMode: Mode =
-      current?.mode ?? decision?.executionMode ?? mode;
+      current?.mode ?? classification?.pipeline ?? mode;
     const id = current?.id ?? makeId();
     const signal = pending.begin(id);
     if (!signal) return;
@@ -350,9 +354,6 @@ export function useConversations(
     );
     select(id);
     discard(key);
-    if (decision) {
-      flash(`Routed via ${decision.label}`);
-    }
     void generate(
       id,
       prompt,

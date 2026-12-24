@@ -24,13 +24,22 @@ import {
   classifyProviderError,
   isRetryableProviderError,
 } from "../lib/engine/cline-llms-shim.ts";
-import { OPENROUTER_FREE_MODELS, isFreeModelId } from "../lib/models.ts";
+import {
+  OPENROUTER_FREE_MODELS,
+  isFreeModelId,
+  type ModelOption,
+} from "../lib/models.ts";
+import {
+  classifyPrompt,
+  rankEligibleModels,
+} from "../lib/route-engine.ts";
 import {
   complete,
   type ToolDefinition,
   type Turn,
 } from "./intelligence.ts";
 import { isOpenRouterFreeOnly } from "./providers.ts";
+import { classifyRouteError, globalRouteTelemetry } from "./route-engine.ts";
 
 function extractPartsText(message: AgentMessage): string {
   if (typeof message.content === "string") return message.content;
@@ -119,22 +128,28 @@ function toOpenRouterTools(request: AgentModelRequest): ToolDefinition[] {
 }
 
 /**
- * Picks at most one verified free fallback model with tool-calling support
- * when the primary free model fails transiently or is rate-limited.
+ * Picks the highest-ranked verified free fallback model with tool-calling
+ * support when the primary free model fails transiently or is rate-limited.
  * Never returns a paid model.
  */
 export function selectFreeFallbackModel(
   failedModel?: string,
   requireTools = true,
+  catalog: readonly ModelOption[] = OPENROUTER_FREE_MODELS,
 ): string | null {
-  const candidates = OPENROUTER_FREE_MODELS.filter((m) => {
-    if (!m.free || !isFreeModelId(m.id)) return false;
-    if (m.status !== "available") return false;
-    if (m.id === failedModel) return false;
-    if (requireTools && !m.capabilities.tools) return false;
-    return true;
+  const classification = {
+    ...classifyPrompt({ prompt: "fix bug and update project code" }),
+    requiresTools: requireTools,
+  };
+  const excludeIds = new Set<string>(failedModel ? [failedModel] : []);
+  const { ranked } = rankEligibleModels(catalog, classification, {
+    freeOnly: true,
+    excludeIds,
+    tracker: globalRouteTelemetry,
   });
-  return candidates[0]?.id ?? null;
+  const top = ranked[0]?.model;
+  if (top && isFreeModelId(top.id)) return top.id;
+  return null;
 }
 
 /**
@@ -206,6 +221,7 @@ export function buildOpenRouterClineModel(options: {
           return;
         }
         const chunks: string[] = [];
+        const attemptStart = Date.now();
         try {
           const res = await complete(
             turns,
@@ -216,6 +232,16 @@ export function buildOpenRouterClineModel(options: {
             modelId,
             { tools, toolChoice: tools.length ? "auto" : "none" },
           );
+          if (modelId) {
+            globalRouteTelemetry.record({
+              modelId,
+              category: "software_development",
+              success: true,
+              latencyMs: Date.now() - attemptStart,
+              toolCallAttempted: tools.length > 0,
+              toolCallSucceeded: tools.length > 0 ? true : undefined,
+            });
+          }
           for (const chunk of chunks) {
             yield { type: "text-delta", text: chunk };
           }
@@ -270,6 +296,20 @@ export function buildOpenRouterClineModel(options: {
           if (signal.aborted) {
             yield { type: "finish", reason: "aborted" };
             return;
+          }
+          if (modelId) {
+            const info = classifyRouteError(err);
+            globalRouteTelemetry.record({
+              modelId,
+              category: "software_development",
+              success: false,
+              latencyMs: Date.now() - attemptStart,
+              toolCallAttempted: tools.length > 0,
+              toolCallSucceeded: tools.length > 0 ? false : undefined,
+              errorCategory: info.category,
+              retryAfterSeconds: info.retryAfterSeconds,
+              fallbackTriggered: attempt < candidates.length - 1,
+            });
           }
           lastErr = err;
           if (!isRetryableProviderError(err) || attempt === candidates.length - 1) {

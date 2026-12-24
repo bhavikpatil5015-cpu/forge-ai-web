@@ -319,6 +319,14 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 - Verified Linux CI packaging for `100763b` (run `51578615002`: **success**, `Total Upload: 9862.20 KiB / gzip: 2135.06 KiB`), passed `155/155` tests (including `tests/phase5.2.3-live-runtime.test.mjs`), `pnpm build`, `pnpm benchmark:engine` (`cold: 314.79 ms`, `incremental: 26.35 ms`), and browser verification at `390px`, `768px`, and `1440px`.
 - Live OpenRouter inference and hosted Supabase migration activation remain blocked on external credentials/approval (`PHASE5.2.3.md`).
 
+### Phase 5.3 — Intelligent Route Engine
+
+- Replaced both composer **Auto** dropdowns with a single compact **Route** control featuring a monochrome 16px split-arrow SVG icon (`src/components/workspace/route-icon.tsx`, `src/components/workspace/composer.tsx`).
+- Implemented the centralized deterministic Route Engine (`src/lib/route-engine.ts`, `src/server/route-engine.ts`) covering all 13 task categories, strict zero-cost model eligibility filtering, task-aware scoring weights, Cline vs native Agent selection, sequential multi-model stage planning, automatic bounded fallback/recovery with cooldowns and circuit breakers, and privacy-preserving Laplace-smoothed telemetry.
+- Integrated Route into `src/app/api/run/route.ts`, `src/app/api/runtime/route.ts`, `src/server/agent.ts`, `src/server/cline-bridge.ts`, `src/server/model-registry.ts`, and `src/lib/engine/session-manager.ts`, emitting genuine runtime SSE events (`routing_started`, `intent_classified`, `model_selected`, `pipeline_selected`, `model_fallback`, `runtime_initialized`).
+- Added additive prepare-only migration `supabase/migrations/20261224010000_route_metrics.sql` (not applied to hosted Supabase) and regression tests in `tests/phase5.3-route.test.mjs` (`11/11` passing; Route overhead `0.0682 ms/request`).
+- Verified `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm benchmark:engine`, `node tests/studio-browser.mjs`, and `pnpm test:browser` at `390px`, `768px`, and `1440px` (`PHASE5.3.md`).
+
 ### Deferred Infrastructure (Consolidated from Earlier Phase 4/5 Placeholders)
 
 - **Execution Infrastructure**: In-browser QuickJS WASM JS/TS runner and sandboxed preview remain verified locally; remote container/Node.js/Python/shell execution remains deferred pending an approved zero-budget host.

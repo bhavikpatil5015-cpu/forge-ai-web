@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { ArrowUp, ChevronDown, Paperclip, Plus, Square, X } from "lucide-react";
+import { ArrowUp, Paperclip, Plus, Square, X } from "lucide-react";
 import type { Chat } from "./use-conversations";
 import type { Mode } from "@/lib/workspace";
-import { ModelPickerButton } from "./model-picker";
+import { RouteIcon } from "./route-icon";
 
 function Attachments({
   files,
@@ -34,12 +34,10 @@ function Attachments({
 
 export function Composer({
   chat,
-  view,
-  onModeChange,
 }: {
   chat: Chat;
   view: Mode;
-  onModeChange: (mode: Mode) => void;
+  onModeChange?: (mode: Mode) => void;
   onOpenStudio?: () => void;
 }) {
   const {
@@ -47,8 +45,6 @@ export function Composer({
     busy,
     edit,
     handleSend,
-    autoMode,
-    setAutoMode,
   } = chat;
   const setDraft = (text: string) => edit({ text });
   const setFiles = (files: File[]) => edit({ files });
@@ -62,8 +58,6 @@ export function Composer({
     el.style.height = Math.min(el.scrollHeight, 160) + "px";
   }, [draft]);
 
-  const modeValue = autoMode ? "auto" : view;
-
   return (
     <div className="composer">
       <div className="composer-box cmp-unified">
@@ -73,13 +67,7 @@ export function Composer({
           rows={1}
           aria-label="Message"
           maxLength={12000}
-          placeholder={
-            autoMode
-              ? "Ask anything…"
-              : view === "agent"
-                ? "Describe a goal…"
-                : "Ask anything…"
-          }
+          placeholder="Ask anything…"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -117,37 +105,17 @@ export function Composer({
               <Plus size={16} strokeWidth={1.9} />
             </button>
 
-            <label className="cmp-mode-wrap" title="Switch mode">
-              <select
-                aria-label="Workspace mode"
-                className="cmp-mode-select"
-                value={modeValue}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  if (next === "auto") {
-                    setAutoMode(true);
-                  } else if (next === "assistant" || next === "agent") {
-                    setAutoMode(false);
-                    onModeChange(next);
-                  }
-                }}
-              >
-                <option value="auto">Auto</option>
-                <option value="assistant">Assistant</option>
-                <option value="agent">Agent</option>
-              </select>
-              <ChevronDown size={11} className="cmp-mode-chev" aria-hidden="true" />
-            </label>
+            <span
+              className="cmp-route-pill"
+              aria-label="Route automatic model and mode selection enabled"
+              title="Route automatically selects the best free model and execution mode"
+            >
+              <RouteIcon size={16} className="cmp-route-icon" />
+              <span className="cmp-route-label">Route</span>
+            </span>
           </div>
 
           <div className="cmp-right">
-            <ModelPickerButton
-              activeMode={view}
-              assistantPref={chat.assistantModelPref}
-              agentPref={chat.agentModelPref}
-              onChangePref={chat.setModelPref}
-            />
-
             {busy ? (
               <button
                 type="button"

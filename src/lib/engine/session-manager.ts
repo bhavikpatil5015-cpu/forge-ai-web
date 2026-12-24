@@ -24,6 +24,12 @@ export interface RuntimeSessionEvent {
   timestamp: number;
   type:
     | "task_started"
+    | "routing_started"
+    | "intent_classified"
+    | "model_selected"
+    | "pipeline_selected"
+    | "model_fallback"
+    | "runtime_initialized"
     | "context_retrieved"
     | "planning_completed"
     | "text_delta"

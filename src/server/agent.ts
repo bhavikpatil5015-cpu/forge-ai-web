@@ -2,6 +2,7 @@ import { researchPlan, research } from "./research.ts";
 import type { Activity } from "./browser.ts";
 import { understand, preparePlan } from "../lib/planning.ts";
 import { routeInternalCapabilities } from "../lib/internal-router.ts";
+import { classifyPrompt, type PromptClassification } from "../lib/route-engine.ts";
 import { Problem } from "./security.ts";
 
 import { team } from "./team.ts";
@@ -31,27 +32,46 @@ export type AgentTaskStatus =
   | "cancelled"
   | "failed";
 // Only a validated user request can select a tool. No model-driven dispatch.
-export function orchestrate(input: Job, history: Turn[]) {
+export function orchestrate(
+  input: Job,
+  history: Turn[],
+  options?: { classification?: PromptClassification },
+) {
   const decision = understand(
     input.prompt,
     history.findLast((t) => t.role === "user")?.content,
     input.files.length > 0,
   );
+  const classification =
+    options?.classification ??
+    classifyPrompt({
+      prompt: input.prompt,
+      hasFiles: input.files.length > 0,
+      hasActiveProject: Boolean(input.project),
+      conversationTurns: history.length,
+      structuredOutput: input.structured,
+    });
   const web = researchPlan(input);
   if (
     input.automatic &&
     input.conversation &&
     (input.kind === "assistant" || input.kind === "agent")
   )
-    input.kind = decision.route.executionMode;
+    input.kind = classification.pipeline;
   const development =
-    input.kind === "agent" && decision.route.intent === "development";
+    input.kind === "agent" &&
+    (decision.route.intent === "development" ||
+      classification.category === "software_development" ||
+      classification.category === "debugging" ||
+      classification.category === "project_modification" ||
+      classification.category === "multi_step_dev");
   const internalPlan = routeInternalCapabilities(input.prompt, {
     hasProject: Boolean(input.project),
     hasAttachments: input.files.length > 0,
   });
   return {
     web,
+    classification,
     internalPlan,
     async run(
       scope: string,

@@ -26,6 +26,8 @@ const rawModelSchema = z.object({
   architecture: z
     .object({
       modality: z.string().optional(),
+      input_modalities: z.array(z.string()).optional(),
+      output_modalities: z.array(z.string()).optional(),
     })
     .optional(),
   pricing: z
@@ -57,6 +59,12 @@ const cacheByMode = new Map<boolean, { until: number; result: DiscoveryResult }>
 
 export function clearModelCache() {
   cacheByMode.clear();
+}
+
+export function getCachedModelsSnapshot(freeOnly = true): DiscoveryResult | null {
+  const cached = cacheByMode.get(freeOnly);
+  if (cached && cached.until > Date.now()) return cached.result;
+  return null;
 }
 
 function parsePerMillion(raw: string | number | undefined): number {
@@ -103,10 +111,22 @@ export function normalizeOpenRouterModels(
     const params = new Set(raw.supported_parameters ?? []);
     const contextLength = raw.context_length ?? 0;
 
+    const inputModalities = raw.architecture?.input_modalities?.map((m) => m.toLowerCase());
+    const outputModalities = raw.architecture?.output_modalities?.map((m) => m.toLowerCase());
     const coding = /coder|code|llama-3\.3|deepseek|qwen|mistral/.test(lowerId);
-    const reasoning = /r1|reason|think|llama-3\.3|deepseek|gemma-3/.test(lowerId);
-    const vision = modality.includes("image") || /gemma-3|vision|vl|pixtral/.test(lowerId);
+    const isReasoningDocumented =
+      params.has("reasoning") ||
+      params.has("include_reasoning") ||
+      /r1|reason|think/.test(lowerId);
+    const reasoning =
+      isReasoningDocumented || /llama-3\.3|deepseek|gemma-3/.test(lowerId);
+    const vision =
+      modality.includes("image") ||
+      Boolean(inputModalities?.includes("image")) ||
+      /gemma-3|vision|vl|pixtral/.test(lowerId);
     const tools = params.has("tools") || params.has("tool_choice");
+    const structuredOutputs =
+      params.has("structured_outputs") || params.has("response_format");
 
     const category: ModelCategory = vision
       ? "multimodal"
@@ -140,7 +160,16 @@ export function normalizeOpenRouterModels(
       description:
         (raw.description ?? "").slice(0, 160) ||
         `${provider} model discovered from OpenRouter.`,
-      capabilities: { coding, reasoning, vision, tools },
+      capabilities: {
+        coding,
+        reasoning,
+        vision,
+        tools,
+        structuredOutputs,
+        isReasoningDocumented,
+        ...(inputModalities ? { inputModalities } : {}),
+        ...(outputModalities ? { outputModalities } : {}),
+      },
       pricing: {
         promptPerMillion: Number.isFinite(promptPerMillion) ? promptPerMillion : -1,
         completionPerMillion: Number.isFinite(completionPerMillion)

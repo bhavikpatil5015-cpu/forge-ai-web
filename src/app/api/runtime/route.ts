@@ -9,6 +9,7 @@ import {
   replayDurableEvents,
   saveDurableCheckpoint,
 } from "@/server/runtime-store";
+import { getRouteDiagnostics } from "@/server/route-engine";
 
 const actionSchema = z.object({
   action: z.enum(["cancel", "checkpoint", "resume"]),
@@ -33,6 +34,7 @@ export const GET = route(async (req) => {
     return {
       ok: true,
       health: globalRuntimeSessions.health(),
+      route: getRouteDiagnostics(),
       timestamp: Date.now(),
     };
   }

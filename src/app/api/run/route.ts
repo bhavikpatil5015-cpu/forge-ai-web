@@ -25,6 +25,13 @@ import {
   saveDurableCheckpoint,
 } from "@/server/runtime-store";
 import { globalRuntimeSessions } from "@/lib/engine/session-manager";
+import {
+  executeWithRouteFallback,
+  getActiveModelCatalog,
+  planServerRoute,
+  sanitizeRouteEventPayload,
+} from "@/server/route-engine";
+import { isOpenRouterFreeOnly } from "@/server/providers";
 export const POST = route(async (req) => {
   const { id, client } = await identity(req);
   const input = await body(req, job);
@@ -74,14 +81,44 @@ export const POST = route(async (req) => {
     if (state.shareContext !== false)
       history = context(chat.messages.slice(0, index), 8000, input.prompt);
   }
-  const pipeline = orchestrate(input, history);
+  const freeOnly = isOpenRouterFreeOnly();
+  const activeCatalog = await getActiveModelCatalog(freeOnly, req.signal);
+  const routePlan = await planServerRoute(
+    {
+      prompt: input.prompt,
+      hasFiles: input.files.length > 0,
+      hasActiveProject: Boolean(input.project),
+      conversationTurns: history.length,
+      estimatedHistoryTokens: Math.ceil(JSON.stringify(history).length / 3.5),
+      structuredOutput: input.structured,
+      freeOnly,
+      clineAvailable: false,
+    },
+    { catalog: activeCatalog.models, signal: req.signal },
+  );
+  const routeDecision = routePlan.decision;
+  const pipeline = orchestrate(input, history, {
+    classification: routeDecision.classification,
+  });
   checkResearchAccess(pipeline.web);
   const provider =
     pipeline.web ? undefined : runtime();
+  if (!pipeline.web && provider?.openrouter && !routeDecision.selectedModel) {
+    throw new Problem(
+      503,
+      routeDecision.error ??
+        "No compatible free model is currently available for this request.",
+    );
+  }
   const requestId = input.request;
   console.info("[orivelo:run] request_validated", {
     requestId,
     kind: input.kind,
+    category: routeDecision.classification.category,
+    complexity: routeDecision.classification.complexity,
+    pipeline: routeDecision.executionPipeline,
+    selectedModel: routeDecision.selectedModel?.id ?? null,
+    routingOverheadMs: routeDecision.routingOverheadMs,
     provider: pipeline.web
       ? "research"
       : provider?.openrouter
@@ -170,9 +207,45 @@ export const POST = route(async (req) => {
             capabilities: pipeline.internalPlan.capabilities,
             roles: pipeline.internalPlan.roles,
           });
+          const routeDiag = sanitizeRouteEventPayload(routeDecision);
+          send({ event: "routing_started", route: { routeId: routeDiag.routeId } });
+          send({
+            event: "intent_classified",
+            route: {
+              category: routeDiag.category,
+              complexity: routeDiag.complexity,
+              requiresTools: routeDiag.requiresTools,
+              requiresVision: routeDiag.requiresVision,
+            },
+          });
+          send({
+            event: "model_selected",
+            route: {
+              selectedModel: routeDiag.selectedModel,
+              selectedLabel: routeDiag.selectedLabel,
+              excludedCount: routeDiag.excludedCount,
+              routingOverheadMs: routeDiag.routingOverheadMs,
+            },
+          });
+          send({
+            event: "pipeline_selected",
+            route: {
+              pipeline: routeDiag.pipeline,
+              engine: routeDiag.engine,
+              workflowStages: routeDiag.workflowStages,
+            },
+          });
+          send({
+            event: "runtime_initialized",
+            engine: routeDiag.engine === "cline" ? "cline" : "orivelo",
+          });
           void appendDurableEvent(client, key, "task_started", {
             message: "Task started",
-            data: { kind: input.kind, capabilities: pipeline.internalPlan.capabilities },
+            data: {
+              kind: input.kind,
+              capabilities: pipeline.internalPlan.capabilities,
+              route: routeDiag,
+            },
             idempotencyKey: `start:${key}`,
           }).catch(() => {});
           if (history.length > 0) {
@@ -208,14 +281,44 @@ export const POST = route(async (req) => {
               });
               send({ stage: label, step });
               const base = { user_id: id, task_id: key, step };
-              const answer = await complete(
-                messages,
-                combinedSignal,
-                () => {},
-                input.structured && last,
-                id,
-                input.model,
-              );
+              const stageAssignment = routeDecision.workflowStages[step];
+              const stageModel =
+                stageAssignment?.model ?? routeDecision.selectedModel;
+              const useRouteFallback =
+                Boolean(provider?.openrouter && stageModel && !input.model);
+              const answer = useRouteFallback
+                ? (
+                    await executeWithRouteFallback({
+                      initialModel: stageModel!,
+                      classification: routeDecision.classification,
+                      catalog: activeCatalog.models,
+                      signal: combinedSignal,
+                      freeOnly,
+                      onFallback: (fb) => {
+                        send({
+                          event: "model_fallback",
+                          route: fb,
+                        });
+                      },
+                      run: (model) =>
+                        complete(
+                          messages,
+                          combinedSignal,
+                          () => {},
+                          input.structured && last,
+                          id,
+                          model.id,
+                        ),
+                    })
+                  ).result
+                : await complete(
+                    messages,
+                    combinedSignal,
+                    () => {},
+                    input.structured && last,
+                    id,
+                    input.model ?? routeDecision.selectedModel?.id,
+                  );
               checked(
                 await db.from("usage_records").insert({
                   ...base,

@@ -15,6 +15,10 @@ export interface ModelCapabilities {
   reasoning: boolean;
   vision: boolean;
   tools: boolean;
+  structuredOutputs?: boolean;
+  isReasoningDocumented?: boolean;
+  inputModalities?: string[];
+  outputModalities?: string[];
 }
 
 export interface ModelPricing {
@@ -118,9 +122,11 @@ export function isFreeModelId(modelId: string): boolean {
 
 export function isVerifiedFreeModel(model: ModelOption): boolean {
   return (
-    model.free &&
-    model.pricing.isFree &&
+    model.free === true &&
+    model.pricing.isFree === true &&
+    Number.isFinite(model.pricing.promptPerMillion) &&
     model.pricing.promptPerMillion === 0 &&
+    Number.isFinite(model.pricing.completionPerMillion) &&
     model.pricing.completionPerMillion === 0 &&
     isFreeModelId(model.id)
   );
