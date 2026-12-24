@@ -19,6 +19,12 @@ import {
   checkSearchQuota,
   recordSearchUsage,
 } from "@/server/usage";
+import {
+  appendDurableEvent,
+  ensureDurableSession,
+  saveDurableCheckpoint,
+} from "@/server/runtime-store";
+import { globalRuntimeSessions } from "@/lib/engine/session-manager";
 export const POST = route(async (req) => {
   const { id, client } = await identity(req);
   const input = await body(req, job);
@@ -109,14 +115,27 @@ export const POST = route(async (req) => {
     cancel.signal,
     AbortSignal.timeout(150000),
   ]);
+  const sessionSummary = await ensureDurableSession(
+    client,
+    id,
+    key,
+    "orivelo",
+    input.project,
+    key,
+  );
+  const localSession = globalRuntimeSessions.getSession(key);
+  const combinedSignal = localSession
+    ? AbortSignal.any([signal, localSession.controller.signal])
+    : signal;
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     cancel() {
       cancel.abort();
+      globalRuntimeSessions.cancelSession(key, "Client disconnected");
     },
     start(controller) {
       let closed = false;
-      let seq = 0;
+      let seq = sessionSummary.lastSeq;
       void processJob();
       async function processJob() {
         function send(event: object) {
@@ -125,7 +144,16 @@ export const POST = route(async (req) => {
             seq += 1;
             controller.enqueue(
               encoder.encode(
-                "data: " + JSON.stringify({ seq, ...event }) + "\n\n",
+                "data: " +
+                  JSON.stringify({
+                    seq,
+                    sessionId: key,
+                    engine: "orivelo",
+                    persistenceMode: sessionSummary.persistenceMode,
+                    timestamp: Date.now(),
+                    ...event,
+                  }) +
+                  "\n\n",
               ),
             );
           } catch {
@@ -133,7 +161,7 @@ export const POST = route(async (req) => {
           }
         }
         const heartbeat = setInterval(() => {
-          if (!signal.aborted) send({ heartbeat: true });
+          if (!combinedSignal.aborted) send({ heartbeat: true });
         }, 15000);
         try {
           send({
@@ -142,6 +170,11 @@ export const POST = route(async (req) => {
             capabilities: pipeline.internalPlan.capabilities,
             roles: pipeline.internalPlan.roles,
           });
+          void appendDurableEvent(client, key, "task_started", {
+            message: "Task started",
+            data: { kind: input.kind, capabilities: pipeline.internalPlan.capabilities },
+            idempotencyKey: `start:${key}`,
+          }).catch(() => {});
           if (history.length > 0) {
             send({
               event: "context_retrieved",
@@ -164,7 +197,7 @@ export const POST = route(async (req) => {
             [state.language, state.instructions, projectLabel]
               .filter(Boolean)
               .join(". "),
-            signal,
+            combinedSignal,
             send,
             provider?.kado ?? false,
             async (label, messages, last, step, proposal) => {
@@ -177,7 +210,7 @@ export const POST = route(async (req) => {
               const base = { user_id: id, task_id: key, step };
               const answer = await complete(
                 messages,
-                signal,
+                combinedSignal,
                 () => {},
                 input.structured && last,
                 id,
@@ -190,7 +223,7 @@ export const POST = route(async (req) => {
                   output_tokens: answer.output,
                 }),
               );
-              signal.throwIfAborted();
+              combinedSignal.throwIfAborted();
               send({ event: "validation_started", stage: "Validating response" });
               const validated = verify(
                 answer.text,
@@ -218,21 +251,32 @@ export const POST = route(async (req) => {
                 }
               : undefined,
           );
-          signal.throwIfAborted();
+          combinedSignal.throwIfAborted();
           if (result) send({ delta: result });
           await finish(id, key, "done");
+          void saveDurableCheckpoint(client, key, "Run completed", {
+            kind: input.kind,
+            seq,
+          }).catch(() => {});
+          void appendDurableEvent(client, key, "task_completed", {
+            message: "Completed",
+            idempotencyKey: `done:${key}`,
+          }).catch(() => {});
           console.info("[orivelo:run] completed", {
             requestId: key,
             kind: input.kind,
           });
           send({ event: "task_completed", done: true });
         } catch (err) {
-          const stopped = cancel.signal.aborted || req.signal.aborted;
+          const stopped =
+            cancel.signal.aborted ||
+            req.signal.aborted ||
+            Boolean(localSession?.controller.signal.aborted);
           console.error("[orivelo:run] failed", {
             requestId: key,
             kind: input.kind,
             stopped,
-            aborted: signal.aborted,
+            aborted: combinedSignal.aborted,
             isProblem: err instanceof Problem,
             status: err instanceof Problem ? err.status : null,
             errorName: err instanceof Error ? err.name : "UnknownError",
@@ -241,9 +285,18 @@ export const POST = route(async (req) => {
           await finish(id, key, stopped ? "cancelled" : "failed").catch(
             () => {},
           );
+          void appendDurableEvent(
+            client,
+            key,
+            stopped ? "task_cancelled" : "task_failed",
+            {
+              message: sanitizeErrorMessage(err),
+              idempotencyKey: `${stopped ? "cancel" : "fail"}:${key}`,
+            },
+          ).catch(() => {});
           send({
             event: stopped ? "task_cancelled" : "task_failed",
-            error: signal.aborted
+            error: combinedSignal.aborted
               ? "Generation timed out or was stopped."
               : err instanceof Problem
                 ? err.message

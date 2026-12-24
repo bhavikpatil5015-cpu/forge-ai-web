@@ -34,6 +34,7 @@ import {
   RuntimeSessionManager,
   type RuntimeSessionEvent,
 } from "./session-manager.ts";
+import { frameUntrustedData, redactRuntimeSecrets } from "./unified-runtime.ts";
 import { isSensitivePath } from "../dev-tools.ts";
 import { normalizePath } from "../dev-workspace.ts";
 
@@ -100,7 +101,8 @@ function buildClineTools(
         if (!check.allow) return check.reason ?? "Blocked by loop guard.";
         emit("tool_requested", `read_file: ${path}`, { path });
         const content = await executor.readFile(path);
-        const { output, truncated } = truncateToolOutput(content, 65_536);
+        const framed = frameUntrustedData(path, content);
+        const { output, truncated } = truncateToolOutput(framed, 65_536);
         emit("tool_executed", `read_file: ${path}`, { path, truncated });
         return output;
       },
@@ -123,7 +125,7 @@ function buildClineTools(
         const res = await executor.createFile(path, content);
         emit("file_changed", `Created ${path}`, { path, action: "created" });
         emit("tool_executed", `create_file: ${path}`, { path });
-        return truncateToolOutput(res, 8_192).output;
+        return truncateToolOutput(redactRuntimeSecrets(res), 8_192).output;
       },
     }),
     createTool({
@@ -145,7 +147,7 @@ function buildClineTools(
         const res = await executor.patchFile(path, before, content);
         emit("file_changed", `Modified ${path}`, { path, action: "modified" });
         emit("tool_executed", `patch_file: ${path}`, { path });
-        return truncateToolOutput(res, 8_192).output;
+        return truncateToolOutput(redactRuntimeSecrets(res), 8_192).output;
       },
     }),
     createTool({
@@ -158,9 +160,40 @@ function buildClineTools(
         emit("tool_requested", `search_code: ${query}`, { query });
         const res = await executor.searchCode(query);
         emit("tool_executed", `search_code: ${query}`, { query });
-        return truncateToolOutput(res, 32_768).output;
+        return truncateToolOutput(frameUntrustedData("search", res), 32_768).output;
       },
     }),
+    ...(executor.runScript
+      ? [
+          createTool({
+            name: "execute_script",
+            description:
+              "Execute a supported project script (.js, .ts, or .py) in the isolated browser runtime and return real stdout/stderr.",
+            inputSchema: z.object({ path: safePathSchema }),
+            execute: async ({ path }) => {
+              const check = guard.check("execute_script", { path });
+              if (!check.allow) return check.reason ?? "Blocked by loop guard.";
+              emit("tool_requested", `execute_script: ${path}`, { path });
+              emit("validation_started", `Running ${path}`, { path });
+              try {
+                const res = await executor.runScript!(path);
+                const clean = redactRuntimeSecrets(res);
+                emit("tool_executed", `execute_script: ${path}`, { path });
+                return truncateToolOutput(frameUntrustedData("stdout", clean), 32_768)
+                  .output;
+              } catch (err) {
+                const msg = redactRuntimeSecrets(
+                  err instanceof Error ? err.message : String(err),
+                );
+                emit("error_detected", `Execution error in ${path}: ${msg}`, {
+                  path,
+                });
+                return `Execution failed for ${path}: ${msg}`;
+              }
+            },
+          }),
+        ]
+      : []),
   ] as unknown as readonly AgentTool[];
 }
 

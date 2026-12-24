@@ -3,7 +3,9 @@
  *
  * Converts `@cline/agents` `AgentModelRequest` messages & tools directly into
  * Orivelo's existing `complete()` OpenRouter SSE pipeline (enforcing free-only
- * pricing, server-side keys, bounded context, AbortSignal, and 429 backoff).
+ * pricing, server-side keys, bounded context, AbortSignal, 429 backoff,
+ * malformed tool-call safety, duplicate tool-call suppression, and bounded
+ * free-model fallback).
  */
 
 import type {
@@ -22,11 +24,13 @@ import {
   classifyProviderError,
   isRetryableProviderError,
 } from "../lib/engine/cline-llms-shim.ts";
+import { OPENROUTER_FREE_MODELS, isFreeModelId } from "../lib/models.ts";
 import {
   complete,
   type ToolDefinition,
   type Turn,
 } from "./intelligence.ts";
+import { isOpenRouterFreeOnly } from "./providers.ts";
 
 function extractPartsText(message: AgentMessage): string {
   if (typeof message.content === "string") return message.content;
@@ -115,73 +119,171 @@ function toOpenRouterTools(request: AgentModelRequest): ToolDefinition[] {
 }
 
 /**
+ * Picks at most one verified free fallback model with tool-calling support
+ * when the primary free model fails transiently or is rate-limited.
+ * Never returns a paid model.
+ */
+export function selectFreeFallbackModel(
+  failedModel?: string,
+  requireTools = true,
+): string | null {
+  const candidates = OPENROUTER_FREE_MODELS.filter((m) => {
+    if (!m.free || !isFreeModelId(m.id)) return false;
+    if (m.status !== "available") return false;
+    if (m.id === failedModel) return false;
+    if (requireTools && !m.capabilities.tools) return false;
+    return true;
+  });
+  return candidates[0]?.id ?? null;
+}
+
+/**
+ * Safely parses tool-call JSON arguments without throwing or silently
+ * dropping malformed call diagnostics.
+ */
+export function parseToolArgumentsSafely(raw: string): {
+  ok: boolean;
+  input: unknown;
+  error?: string;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, input: {} };
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {
+        ok: false,
+        input: {},
+        error: "Tool call arguments must be a JSON object.",
+      };
+    }
+    return { ok: true, input: parsed };
+  } catch (err) {
+    return {
+      ok: false,
+      input: {},
+      error: err instanceof Error ? err.message : "Malformed tool JSON arguments.",
+    };
+  }
+}
+
+/**
  * Build a live server-side `AgentModel` backed by Orivelo's authorized
  * OpenRouter `complete()` pipeline (zero `@cline/llms` bloat).
  */
 export function buildOpenRouterClineModel(options: {
   userId?: string;
   requestedModel?: string;
+  allowFreeFallback?: boolean;
 }): AgentModel {
+  const freeOnly = isOpenRouterFreeOnly();
+  const seenToolCallIds = new Set<string>();
+
   return {
     async *stream(request: AgentModelRequest): AsyncIterable<AgentModelEvent> {
       const signal = request.signal ?? new AbortController().signal;
-      const chunks: string[] = [];
-      try {
-        const res = await complete(
-          toOpenRouterTurns(request),
-          signal,
-          (text) => chunks.push(text),
-          false,
-          options.userId,
-          options.requestedModel,
-          { tools: toOpenRouterTools(request), toolChoice: "auto" },
-        );
-        for (const chunk of chunks) {
-          yield { type: "text-delta", text: chunk };
+      const turns = toOpenRouterTurns(request);
+      const tools = toOpenRouterTools(request);
+      const candidates = [options.requestedModel];
+      if (options.allowFreeFallback !== false) {
+        const fb = selectFreeFallbackModel(options.requestedModel, tools.length > 0);
+        if (fb && (!freeOnly || isFreeModelId(fb))) {
+          candidates.push(fb);
         }
-        if (res.input !== null || res.output !== null) {
+      }
+
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < candidates.length; attempt++) {
+        const modelId = candidates[attempt];
+        if (freeOnly && modelId && !isFreeModelId(modelId)) {
           yield {
-            type: "usage",
-            usage: {
-              inputTokens: res.input ?? 0,
-              outputTokens: res.output ?? 0,
-            },
+            type: "finish",
+            reason: "error",
+            error: "Free-only mode blocked non-free fallback model.",
+            errorClass: "auth",
+            errorRetryable: false,
           };
+          return;
         }
-        if (res.toolCalls?.length) {
-          for (let i = 0; i < res.toolCalls.length; i++) {
-            const call = res.toolCalls[i];
-            let parsedInput: unknown = {};
-            try {
-              parsedInput = JSON.parse(call.function.arguments || "{}");
-            } catch {
-              parsedInput = {};
-            }
+        const chunks: string[] = [];
+        try {
+          const res = await complete(
+            turns,
+            signal,
+            (text) => chunks.push(text),
+            false,
+            options.userId,
+            modelId,
+            { tools, toolChoice: tools.length ? "auto" : "none" },
+          );
+          for (const chunk of chunks) {
+            yield { type: "text-delta", text: chunk };
+          }
+          if (res.input !== null || res.output !== null) {
             yield {
-              type: "tool-call-delta",
-              index: i,
-              toolCallId: call.id,
-              toolName: call.function.name,
-              input: parsedInput,
+              type: "usage",
+              usage: {
+                inputTokens: res.input ?? 0,
+                outputTokens: res.output ?? 0,
+              },
             };
           }
-          yield { type: "finish", reason: "tool-calls" };
+          if (res.toolCalls?.length) {
+            let emittedCount = 0;
+            const malformedErrors: string[] = [];
+            for (let i = 0; i < res.toolCalls.length; i++) {
+              const call = res.toolCalls[i];
+              if (seenToolCallIds.has(call.id)) continue;
+              seenToolCallIds.add(call.id);
+              const parsed = parseToolArgumentsSafely(call.function.arguments || "{}");
+              if (!parsed.ok) {
+                malformedErrors.push(`${call.function.name}: ${parsed.error}`);
+                continue;
+              }
+              yield {
+                type: "tool-call-delta",
+                index: emittedCount,
+                toolCallId: call.id,
+                toolName: call.function.name,
+                input: parsed.input,
+              };
+              emittedCount += 1;
+            }
+            if (malformedErrors.length > 0 && emittedCount === 0) {
+              yield {
+                type: "finish",
+                reason: "error",
+                error: `Malformed tool call arguments: ${malformedErrors.join("; ")}`,
+                errorClass: "unknown",
+                errorRetryable: false,
+              };
+              return;
+            }
+            if (emittedCount > 0) {
+              yield { type: "finish", reason: "tool-calls" };
+              return;
+            }
+          }
+          yield { type: "finish", reason: "stop" };
           return;
+        } catch (err) {
+          if (signal.aborted) {
+            yield { type: "finish", reason: "aborted" };
+            return;
+          }
+          lastErr = err;
+          if (!isRetryableProviderError(err) || attempt === candidates.length - 1) {
+            break;
+          }
         }
-        yield { type: "finish", reason: "stop" };
-      } catch (err) {
-        if (signal.aborted) {
-          yield { type: "finish", reason: "aborted" };
-          return;
-        }
-        yield {
-          type: "finish",
-          reason: "error",
-          error: err instanceof Error ? err.message : String(err),
-          errorClass: classifyProviderError(err),
-          errorRetryable: isRetryableProviderError(err),
-        };
       }
+      yield {
+        type: "finish",
+        reason: "error",
+        error: lastErr instanceof Error ? lastErr.message : String(lastErr),
+        errorClass: classifyProviderError(lastErr),
+        errorRetryable: isRetryableProviderError(lastErr),
+      };
     },
   };
 }

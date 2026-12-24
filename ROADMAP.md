@@ -301,6 +301,17 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 - Completed verified `@cline/agents@0.2.3` tarball inspection (`170 KB` raw / `46.4 KB` gzip, browser export, zero `node:fs`/`aws-sdk`, only 3 `@cline/llms` imports). Stored as `CLINE_BUNDLE_AUDIT`.
 - Consolidated duplicate `Phase 4` and `Phase 5` roadmap headings below into the single canonical roadmap history.
 
+---
+
+## Phase 5.2.2 — Real-Time Runtime Completion (Local)
+
+**Status — locally verified (`146/146` tests, `pnpm typecheck`, `pnpm lint`, `pnpm build`, Chromium `390/768/1440px`, PGlite migration checks).** See [PHASE5.2.2.md](PHASE5.2.2.md) for full status matrix, benchmarks, security checks, and remaining external blockers.
+
+- Added AntiGem-inspired `UnifiedRuntimeController` (`src/lib/engine/unified-runtime.ts`) with persistent session IDs, cross-tab sync (`BroadcastChannel` + `storage` fallback), mobile suspension recovery hooks, monotonic seq dedupe, idempotency guards, heartbeat/stale detection, bounded exponential backoff, checkpoint recovery, secret redaction, prompt-injection framing, and Code Studio unsaved-edit/revision conflict protection.
+- Added additive RLS-protected migration `supabase/migrations/20261224000000_runtime_sessions.sql` (verified locally in PGlite; hosted DB untouched), server persistence adapter `src/server/runtime-store.ts`, and `GET/POST /api/runtime` replay/control endpoint.
+- Hardened `src/lib/sse.ts`, `src/app/api/run/route.ts`, `src/server/cline-bridge.ts` (malformed tool JSON safety, `toolCallId` dedupe, strict free-only fallback), and `src/lib/engine/cline-runtime.ts` (`execute_script` tool + untrusted data framing).
+- Added lazy-loaded Pyodide `0.27.5` browser runner (`src/lib/engine/python-runner.ts`, zero Worker bundle bloat) and improved `src/lib/preview.ts` leading-slash multi-file asset resolution.
+
 ### Deferred Infrastructure (Consolidated from Earlier Phase 4/5 Placeholders)
 
 - **Execution Infrastructure**: In-browser QuickJS WASM JS/TS runner and sandboxed preview remain verified locally; remote container/Node.js/Python/shell execution remains deferred pending an approved zero-budget host.

@@ -1,0 +1,169 @@
+/**
+ * Orivelo AI — Phase 5.2.2 Lazy-Loaded Browser Python Execution Engine
+ *
+ * Uses version-pinned Pyodide loaded strictly inside an isolated Web Worker on
+ * demand — ZERO bytes added to the Cloudflare Worker bundle.
+ * Never exposes application credentials, tokens, or DOM state to Python code.
+ */
+
+import type { ExecutionResult } from "../../server/execution-runtime.ts";
+
+export const PYODIDE_VERSION = "0.27.5";
+export const PYODIDE_CDN_BASE = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
+
+export interface PythonRunnerOptions {
+  code: string;
+  stdin?: string;
+  timeoutMs?: number;
+  maxOutputBytes?: number;
+  signal?: AbortSignal;
+  onOutput?: (channel: "stdout" | "stderr", line: string) => void;
+}
+
+const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_MAX_OUTPUT_BYTES = 65_536;
+
+export function isPythonBrowserRuntimeAvailable(): boolean {
+  return (
+    typeof Worker !== "undefined" &&
+    typeof Blob !== "undefined" &&
+    typeof URL !== "undefined" &&
+    typeof WebAssembly !== "undefined"
+  );
+}
+
+/**
+ * Generates an isolated Blob Web Worker script that lazy-loads pinned Pyodide
+ * only when Python execution is explicitly requested.
+ */
+function buildPyodideWorkerSource(cdnBase: string): string {
+  return `
+"use strict";
+let pyodideReady = null;
+async function ensurePyodide() {
+  if (!pyodideReady) {
+    importScripts(${JSON.stringify(cdnBase + "pyodide.js")});
+    pyodideReady = loadPyodide({ indexURL: ${JSON.stringify(cdnBase)} });
+  }
+  return pyodideReady;
+}
+self.onmessage = async (event) => {
+  const { code, stdin, maxOutputBytes } = event.data || {};
+  const start = performance.now();
+  let remaining = typeof maxOutputBytes === "number" ? maxOutputBytes : 65536;
+  let stdout = "";
+  let stderr = "";
+  let truncated = false;
+  const emit = (channel, text) => {
+    const str = String(text ?? "") + "\\n";
+    if (remaining <= 0) { truncated = true; return; }
+    const slice = str.slice(0, remaining);
+    remaining -= slice.length;
+    if (slice.length < str.length) truncated = true;
+    if (channel === "stdout") stdout += slice;
+    else stderr += slice;
+    self.postMessage({ type: "output", channel, line: slice });
+  };
+  try {
+    const pyodide = await ensurePyodide();
+    pyodide.setStdout({ batched: (line) => emit("stdout", line) });
+    pyodide.setStderr({ batched: (line) => emit("stderr", line) });
+    pyodide.globals.set("__ORIVELO_STDIN__", String(stdin ?? ""));
+    await pyodide.runPythonAsync(String(code ?? ""));
+    self.postMessage({
+      type: "done",
+      result: {
+        stdout,
+        stderr,
+        exitCode: 0,
+        durationMs: Math.round(performance.now() - start),
+        truncated,
+      },
+    });
+  } catch (err) {
+    emit("stderr", err && err.message ? err.message : String(err));
+    self.postMessage({
+      type: "done",
+      result: {
+        stdout,
+        stderr,
+        exitCode: 1,
+        durationMs: Math.round(performance.now() - start),
+        truncated,
+      },
+    });
+  }
+};
+`;
+}
+
+/**
+ * Execute Python code inside a lazy-loaded, isolated Pyodide Web Worker.
+ * Requires network access to the pinned Pyodide CDN on first run (cached by browser).
+ */
+export async function executePythonInBrowser(
+  options: PythonRunnerOptions,
+): Promise<ExecutionResult> {
+  if (!isPythonBrowserRuntimeAvailable()) {
+    throw Error(
+      "Python WASM runtime requires a browser environment with Web Workers and WebAssembly.",
+    );
+  }
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+  const blob = new Blob([buildPyodideWorkerSource(PYODIDE_CDN_BASE)], {
+    type: "text/javascript",
+  });
+  const url = URL.createObjectURL(blob);
+  const worker = new Worker(url);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  let rejectOnAbort: (() => void) | undefined;
+  const onAbort = () => {
+    worker.terminate();
+    rejectOnAbort?.();
+  };
+  options.signal?.addEventListener("abort", onAbort, { once: true });
+
+  try {
+    return await new Promise<ExecutionResult>((resolve, reject) => {
+      if (options.signal?.aborted) {
+        reject(Error("Python execution cancelled"));
+        return;
+      }
+      rejectOnAbort = () => reject(Error("Python execution cancelled"));
+      timer = setTimeout(() => {
+        worker.terminate();
+        reject(Error("Python execution timed out"));
+      }, timeoutMs);
+
+      worker.onerror = () => {
+        reject(
+          Error(
+            "Failed to initialize Python WASM runtime (Pyodide CDN may be blocked or offline).",
+          ),
+        );
+      };
+
+      worker.onmessage = ({ data }) => {
+        if (!data) return;
+        if (data.type === "output") {
+          options.onOutput?.(data.channel, data.line);
+        } else if (data.type === "done") {
+          resolve(data.result as ExecutionResult);
+        }
+      };
+
+      worker.postMessage({
+        code: options.code,
+        stdin: options.stdin ?? "",
+        maxOutputBytes,
+      });
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+    options.signal?.removeEventListener("abort", onAbort);
+    worker.terminate();
+    URL.revokeObjectURL(url);
+  }
+}

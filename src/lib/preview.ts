@@ -35,9 +35,12 @@ export function preview(
       (tag === "link" && attr("rel") === "stylesheet")
     ) {
       const src = attr(tag === "script" ? "src" : "href");
-      const path =
-        entry!.path.slice(0, entry!.path.lastIndexOf("/") + 1) +
-        src?.replace(/^\.\//, "");
+      const baseDir = entry!.path.slice(0, entry!.path.lastIndexOf("/") + 1);
+      const path = src
+        ? src.startsWith("/")
+          ? src.slice(1)
+          : baseDir + src.replace(/^\.\//, "")
+        : baseDir;
       const content = src
         ? files.find((f) => f.path === path)?.content
         : node.childNodes.map((c) => ("value" in c ? c.value : "")).join("");
