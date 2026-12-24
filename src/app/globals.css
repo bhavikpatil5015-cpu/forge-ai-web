@@ -4006,6 +4006,71 @@ details[open] .chev-closed { display: none; }
   flex: none;
 }
 
+/* ==========================================================================
+   Phase 4.5 — Clean Settings Sections, Mobile Back Nav & Studio Resizer
+   ========================================================================== */
+.settings-section {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 12px;
+}
+.settings-section h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+.settings-section > .muted {
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+
+.settings-mobile-back {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 6px 2px 12px;
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .settings-layout {
+    grid-template-columns: 1fr;
+  }
+  .settings-layout:not(.is-mobile-detail) .settings-content {
+    display: none;
+  }
+  .settings-layout.is-mobile-detail .settings-nav {
+    display: none;
+  }
+  .settings-layout.is-mobile-detail .settings-mobile-back {
+    display: inline-flex;
+  }
+}
+
+.studio-resizer {
+  display: none;
+}
+@media (min-width: 769px) {
+  .studio-body:not(.explorer-hidden) {
+    grid-template-columns: var(--studio-explorer-w, 232px) 5px minmax(0, 1fr);
+  }
+  .studio-resizer {
+    display: block;
+    width: 5px;
+    cursor: col-resize;
+    background: transparent;
+    transition: background-color 120ms ease;
+  }
+  .studio-resizer:hover {
+    background: var(--color-rule-strong);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;

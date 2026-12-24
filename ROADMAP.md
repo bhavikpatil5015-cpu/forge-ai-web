@@ -234,6 +234,18 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ---
 
+## Phase 4.5 — Sidebar, Settings, Profile & Studio Resizer (Local)
+
+**Status — verified locally (`0` errors, `0` warnings, `pnpm build`, Chromium `390/768/1440px`); Linux CI triggered.** See [PHASE4.5.md](PHASE4.5.md) for details.
+
+- Reorganized Settings into 9 categories (`Profile`, `General`, `Appearance`, `Intelligence`, `Usage`, `Development`, `Data & Privacy`, `Security`, `About`) with flat hairline `.settings-section` rows.
+- Extracted `ProfileSection` (with explicit Save changes) and `UsageSection` into `src/components/workspace/settings/`.
+- Added dedicated mobile Settings category screens (`<= 768px`) with `← Settings` back navigation.
+- Added desktop draggable explorer resizer (`180px`–`420px`) in `code-studio.tsx`, preserving mobile overlay drawer.
+- Preserved completed Composer, Model Picker, Chat Home (`a8ba0f2`), backend, and pending migrations.
+
+---
+
 ## Phase 4 — Secure Execution Infrastructure
 
 | Module | Status | Notes |

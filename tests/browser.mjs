@@ -141,6 +141,9 @@ try {
       .locator("html")
       .evaluate((e) => e.classList.contains("dark"));
     await nav(p, "Settings");
+    if (width <= 768) {
+      await button(p, "General").click();
+    }
     await p.locator(".sync-pill.synced").waitFor();
     const themeSync = waitForSync(p);
     await button(p, dark ? "Light mode" : "Dark mode").click();

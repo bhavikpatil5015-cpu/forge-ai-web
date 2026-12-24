@@ -2,7 +2,9 @@ import { useSignal } from "./realtime";
 import { useMemo, useState, useEffect } from "react";
 import Link from "next/link";
 import {
+  Activity,
   BrainCircuit,
+  ChevronLeft,
   Code2,
   Download,
   Eye,
@@ -10,15 +12,15 @@ import {
   FileSpreadsheet,
   FileText,
   Info,
+  Lock,
   LogOut,
   Moon,
+  Palette,
   RefreshCw,
   Search,
   Shield,
   Sliders,
-  Sparkles,
   Sun,
-  Terminal,
   Trash2,
   User,
 } from "lucide-react";
@@ -28,6 +30,8 @@ import { loadProjects } from "@/lib/dev-workspace";
 import { History, Pages } from "./projects";
 import { IntelligenceSection } from "./settings/intelligence-section";
 import { AboutSection } from "./settings/about-section";
+import { ProfileSection } from "./settings/profile-section";
+import { UsageSection } from "./settings/usage-section";
 import type { OriveloState, Update } from "@/lib/workspace";
 
 export function Account({
@@ -104,23 +108,25 @@ export function Account({
 
 type FileItem = { id: string; name: string; bytes: number };
 type Category =
+  | "profile"
   | "general"
-  | "account"
+  | "appearance"
   | "intelligence"
+  | "usage"
   | "development"
-  | "execution"
-  | "capabilities"
   | "privacy"
+  | "security"
   | "about";
 
 const categories: { id: Category; label: string; icon: typeof User }[] = [
+  { id: "profile", label: "Profile", icon: User },
   { id: "general", label: "General", icon: Sliders },
-  { id: "account", label: "Account", icon: User },
+  { id: "appearance", label: "Appearance", icon: Palette },
   { id: "intelligence", label: "Intelligence", icon: BrainCircuit },
+  { id: "usage", label: "Usage", icon: Activity },
   { id: "development", label: "Development", icon: Code2 },
-  { id: "execution", label: "Execution", icon: Terminal },
-  { id: "capabilities", label: "Capabilities", icon: Sparkles },
   { id: "privacy", label: "Data & Privacy", icon: Shield },
+  { id: "security", label: "Security", icon: Lock },
   { id: "about", label: "About", icon: Info },
 ];
 
@@ -162,6 +168,7 @@ export function Settings({
   onRetrySync?: () => void;
 }) {
   const [category, setCategory] = useState<Category>("general");
+  const [mobileDetail, setMobileDetail] = useState(false);
   const [page, setPage] = useState(0);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [fileQuery, setFileQuery] = useState("");
@@ -268,14 +275,17 @@ export function Settings({
     );
 
   return (
-    <div className="settings-layout">
+    <div className={`settings-layout ${mobileDetail ? "is-mobile-detail" : ""}`}>
       <nav className="settings-nav" aria-label="Settings categories">
         {categories.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
             className={`settings-nav-btn ${category === id ? "active" : ""}`}
-            onClick={() => setCategory(id)}
+            onClick={() => {
+              setCategory(id);
+              setMobileDetail(true);
+            }}
             aria-current={category === id ? "true" : undefined}
           >
             <Icon size={15} />
@@ -285,6 +295,14 @@ export function Settings({
       </nav>
 
       <div className="settings-content">
+        <button
+          type="button"
+          className="settings-mobile-back"
+          onClick={() => setMobileDetail(false)}
+        >
+          <ChevronLeft size={16} />
+          <span>Settings</span>
+        </button>
         {error && (
           <p
             role="alert"
@@ -380,31 +398,63 @@ export function Settings({
           </div>
         )}
 
-        {category === "account" && (
-          <div className="card task-panel">
-            <h3>Account</h3>
+        {category === "profile" && (
+          <ProfileSection
+            displayName={state.name}
+            email={email}
+            onSaveName={(name) => update((s) => ({ ...s, name }))}
+          />
+        )}
+
+        {category === "appearance" && (
+          <div className="settings-section">
+            <h3>Appearance</h3>
             <p className="muted">
-              Manage your profile identity and signed-in session.
+              Switch between dark obsidian and crisp light monochrome surfaces.
             </p>
-            <label style={{ display: "grid", gap: 6, fontSize: 13 }}>
-              <span>Display name</span>
-              <input
-                className="field"
-                aria-label="Display name"
-                maxLength={100}
-                value={state.name}
-                onChange={(e) => {
-                  const name = e.target.value;
-                  update((s) => (s.name === state.name ? { ...s, name } : s));
-                }}
-              />
-            </label>
-            <div className="settings-row" style={{ marginTop: 12 }}>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Theme</strong>
+                <span>Currently using {state.theme === "dark" ? "dark" : "light"} mode.</span>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  update((s) => ({
+                    ...s,
+                    theme: state.theme === "dark" ? "light" : "dark",
+                  }))
+                }
+              >
+                {state.theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+                {state.theme === "dark" ? "Light mode" : "Dark mode"}
+              </Button>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-info">
+                <strong>Reduced motion</strong>
+                <span>Follows your browser prefers-reduced-motion setting automatically.</span>
+              </div>
+              <span className="pill">Automatic</span>
+            </div>
+          </div>
+        )}
+
+        {category === "usage" && <UsageSection usage={usage} />}
+
+        {category === "security" && (
+          <div className="settings-section">
+            <h3>Security</h3>
+            <p className="muted">
+              Authentication status, password recovery, and session controls.
+            </p>
+            <div className="settings-row">
               <div className="settings-row-info">
                 <strong>Verified email</strong>
                 <span>{email || "Authenticated via Supabase"}</span>
               </div>
-              <span className="pill pill-success">Verified</span>
+              <span className="pill">Verified</span>
             </div>
             <div className="settings-row">
               <div className="settings-row-info">
@@ -464,73 +514,6 @@ export function Settings({
                 <span>Validated local archive import and client-side ZIP export with traversal protection.</span>
               </div>
               <span className="pill pill-success">Enabled</span>
-            </div>
-          </div>
-        )}
-
-        {category === "execution" && (
-          <div className="card task-panel">
-            <h3>Execution</h3>
-            <p className="muted">
-              Runtime availability and isolation boundaries.
-            </p>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>QuickJS browser runtime</strong>
-                <span>Runs synchronous standalone JavaScript inside an isolated WebAssembly worker with stdout, stderr, and exit codes.</span>
-              </div>
-              <span className="pill pill-success">Local only</span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Sandboxed website preview</strong>
-                <span>Isolated iframe with blocked external navigation, CSS, and constrained synchronous JS.</span>
-              </div>
-              <span className="pill pill-success">Enabled</span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Remote shell, Node.js &amp; network</strong>
-                <span>Container execution, package installs, filesystem access, and outbound network requests are unavailable.</span>
-              </div>
-              <span className="pill">Unavailable</span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Workflow &amp; patch approvals</strong>
-                <span>Manual confirmation required before running saved workflows or applying reviewed fixes.</span>
-              </div>
-              <span className="pill pill-accent">Always required</span>
-            </div>
-          </div>
-        )}
-
-        {category === "capabilities" && (
-          <div className="card task-panel">
-            <h3>Capabilities</h3>
-            <p className="muted">
-              Current runtime permissions and template availability.
-            </p>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Supported local tools</strong>
-                <span>CodeMirror editor, file tree, search, diffs, checkpoints, static Cortex, ZIP import/export, QuickJS runner.</span>
-              </div>
-              <span className="pill pill-success">Available</span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>External connectors &amp; web browsing</strong>
-                <span>Public queries use Tavily when configured. Browser Run is limited to approved sites. Shell and MCP are disabled.</span>
-              </div>
-              <span className="pill">Optional</span>
-            </div>
-            <div className="settings-row">
-              <div className="settings-row-info">
-                <strong>Skills templates</strong>
-                <span>Reusable prompt templates are listed in the Skills view.</span>
-              </div>
-              <span className="pill pill-accent">Templates only</span>
             </div>
           </div>
         )}

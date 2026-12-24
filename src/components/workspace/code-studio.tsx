@@ -215,6 +215,23 @@ export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnT
   const [explorerOpen, setExplorerOpen] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth > 768,
   );
+  const [explorerWidth, setExplorerWidth] = useState(232);
+  function startResizeExplorer(e: React.MouseEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = explorerWidth;
+    const onMove = (ev: MouseEvent) => {
+      setExplorerWidth(
+        Math.max(180, Math.min(420, startW + (ev.clientX - startX))),
+      );
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
   const [fullscreen, setFullscreen] = useState(false);
 
   const [opened, setOpened] = useState<string[]>([]);
@@ -927,7 +944,14 @@ export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnT
             </div>
           </div>
         ) : (
-          <div className={`studio-body ${explorerOpen ? "" : "explorer-hidden"}`}>
+          <div
+            className={`studio-body ${explorerOpen ? "" : "explorer-hidden"}`}
+            style={
+              explorerOpen
+                ? ({ "--studio-explorer-w": `${explorerWidth}px` } as React.CSSProperties)
+                : undefined
+            }
+          >
             {explorerOpen && (
               <div
                 className="studio-explorer-backdrop"
@@ -992,6 +1016,15 @@ export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnT
                   />
                 </div>
               </aside>
+            )}
+            {explorerOpen && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize file explorer"
+                className="studio-resizer"
+                onMouseDown={startResizeExplorer}
+              />
             )}
 
             <section className="studio-main">
