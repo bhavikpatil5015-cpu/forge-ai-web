@@ -9,16 +9,60 @@ import {
   replayDurableEvents,
   saveDurableCheckpoint,
 } from "@/server/runtime-store";
-import { getRouteDiagnostics } from "@/server/route-engine";
+import {
+  executeWithRouteFallback,
+  getActiveModelCatalog,
+  getRouteDiagnostics,
+  planServerRoute,
+} from "@/server/route-engine";
 import { globalToolBridge } from "@/server/tool-bridge";
+import {
+  complete,
+  type ToolDefinition,
+  type Turn,
+} from "@/server/intelligence";
+import { isOpenRouterFreeOnly } from "@/server/providers";
+import { isFreeModelId } from "@/lib/models";
+
+const turnMessageSchema = z.object({
+  role: z.enum(["system", "user", "assistant", "tool"]),
+  content: z.string().max(120_000),
+  tool_call_id: z.string().max(160).optional(),
+  tool_calls: z
+    .array(
+      z.object({
+        id: z.string().max(160),
+        type: z.literal("function"),
+        function: z.object({
+          name: z.string().max(100),
+          arguments: z.string().max(262_144),
+        }),
+      }),
+    )
+    .max(20)
+    .optional(),
+});
+
+const toolDefSchema = z.object({
+  type: z.literal("function"),
+  function: z.object({
+    name: z.string().max(100),
+    description: z.string().max(800),
+    parameters: z.record(z.string(), z.unknown()),
+  }),
+});
 
 const actionSchema = z.object({
-  action: z.enum(["cancel", "checkpoint", "resume", "tool_result"]),
+  action: z.enum(["cancel", "checkpoint", "resume", "tool_result", "sandbox_model_turn"]),
   sessionId: z.uuid(),
   label: z.string().trim().min(1).max(200).optional(),
   reason: z.string().trim().min(1).max(300).optional(),
   payload: z.record(z.string(), z.unknown()).optional(),
   toolResult: z.unknown().optional(),
+  messages: z.array(turnMessageSchema).max(40).optional(),
+  tools: z.array(toolDefSchema).max(20).optional(),
+  model: z.string().trim().min(3).max(160).optional(),
+  prompt: z.string().max(12_000).optional(),
   lastSeq: z.number().int().nonnegative().optional(),
 });
 
@@ -93,6 +137,73 @@ export const POST = route(async (req) => {
       throw new Problem(resolved.status, resolved.message);
     }
     return { ok: true, message: resolved.message, sessionId: input.sessionId };
+  }
+
+  if (input.action === "sandbox_model_turn") {
+    if (!input.messages?.length) {
+      throw new Problem(400, "messages are required for sandbox_model_turn.");
+    }
+    const freeOnly = isOpenRouterFreeOnly();
+    const activeCatalog = await getActiveModelCatalog(freeOnly, req.signal);
+    const routePlan = await planServerRoute(
+      {
+        prompt: input.prompt ?? input.messages.at(-1)?.content ?? "Build web app",
+        freeOnly,
+        clineAvailable: true,
+      },
+      { catalog: activeCatalog.models, signal: req.signal },
+    );
+    const requested =
+      input.model && (!freeOnly || isFreeModelId(input.model))
+        ? activeCatalog.models.find((m) => m.id === input.model)
+        : undefined;
+    const initialModel = requested ?? routePlan.decision.selectedModel;
+    if (!initialModel) {
+      throw new Problem(
+        503,
+        routePlan.decision.error ??
+          "No compatible free tool-calling model is currently available.",
+      );
+    }
+    const tools = (input.tools ?? []) as ToolDefinition[];
+    const messages = input.messages as Turn[];
+    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(90_000)]);
+    const { result, modelUsed, fallbacksUsed } = await executeWithRouteFallback({
+      initialModel,
+      classification: {
+        ...routePlan.decision.classification,
+        requiresTools: tools.length > 0,
+      },
+      catalog: activeCatalog.models,
+      signal,
+      freeOnly,
+      maxFallbacks: 3,
+      toolCallAttempted: tools.length > 0,
+      run: (model) =>
+        complete(messages, signal, () => {}, false, id, model.id, {
+          tools,
+          toolChoice: tools.length > 0 ? "auto" : "none",
+        }),
+    });
+    console.info("[orivelo:runtime] sandbox_model_turn", {
+      sessionId: input.sessionId,
+      modelUsed: modelUsed.id,
+      catalogSource: activeCatalog.source,
+      toolCount: tools.length,
+      toolCallsReturned: result.toolCalls?.length ?? 0,
+      fallbacksUsed,
+      openRouterKeyConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+    });
+    return {
+      ok: true,
+      sessionId: input.sessionId,
+      modelUsed: modelUsed.id,
+      catalogSource: activeCatalog.source,
+      fallbacksUsed,
+      text: result.text ?? "",
+      toolCalls: result.toolCalls ?? [],
+      usage: { input: result.input, output: result.output },
+    };
   }
 
   if (input.action === "checkpoint") {

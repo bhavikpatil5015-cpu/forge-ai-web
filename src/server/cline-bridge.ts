@@ -190,19 +190,31 @@ export function buildOpenRouterClineModel(options: {
   userId?: string;
   requestedModel?: string;
   allowFreeFallback?: boolean;
+  catalog?: readonly ModelOption[];
 }): AgentModel {
   const freeOnly = isOpenRouterFreeOnly();
   const seenToolCallIds = new Set<string>();
+  const catalog = options.catalog ?? OPENROUTER_FREE_MODELS;
 
   return {
     async *stream(request: AgentModelRequest): AsyncIterable<AgentModelEvent> {
       const signal = request.signal ?? new AbortController().signal;
       const turns = toOpenRouterTurns(request);
       const tools = toOpenRouterTools(request);
-      const candidates = [options.requestedModel];
+      const candidates: Array<string | undefined> = [options.requestedModel];
       if (options.allowFreeFallback !== false) {
-        const fb = selectFreeFallbackModel(options.requestedModel, tools.length > 0);
-        if (fb && (!freeOnly || isFreeModelId(fb))) {
+        const tried = new Set<string>(
+          options.requestedModel ? [options.requestedModel] : [],
+        );
+        for (let i = 0; i < 3; i++) {
+          const fb = selectFreeFallbackModel(
+            Array.from(tried).at(-1),
+            tools.length > 0,
+            catalog.filter((m) => !tried.has(m.id)),
+          );
+          if (!fb || tried.has(fb)) break;
+          if (freeOnly && !isFreeModelId(fb)) break;
+          tried.add(fb);
           candidates.push(fb);
         }
       }

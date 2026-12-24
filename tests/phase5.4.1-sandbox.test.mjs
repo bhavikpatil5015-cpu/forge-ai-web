@@ -6,6 +6,8 @@ import { buildLivePreview, preview } from "../src/lib/preview.ts";
 import { globalToolBridge } from "../src/server/tool-bridge.ts";
 import { runClineAgentTurn } from "../src/lib/engine/cline-runtime.ts";
 import { SANDBOX_TOOL_NAMES } from "../src/lib/sandbox/types.ts";
+import { classifyPrompt } from "../src/lib/route-engine.ts";
+import { normalizeOpenRouterModels } from "../src/server/model-registry.ts";
 
 test("Phase 5.4.1 — SandboxFilesystem CRUD, transactions, revisions, security & checkpoints", async () => {
   const fs = new SandboxFilesystem("user-sandbox-a");
@@ -409,4 +411,65 @@ test("Phase 5.4.1 — Fixture-based Cline loop creates, validates, repairs, and 
   assert.equal(engine.compileProject().ok, true);
   assert.ok(engine.getLastPreview()?.html.includes("Fixture Calc"));
   engine.dispose();
+});
+
+test("P0 Hotfix — Route classifies calculator and app prompts as Agent while keeping chat/questions in Assistant", () => {
+  const agentPrompts = [
+    "Build a working calculator",
+    "Build website",
+    "Create an application",
+    "Fix my project",
+    "Add a login page",
+    "Create a todo list",
+    "Make a timer",
+    "Build a portfolio",
+    "Create a game",
+  ];
+  for (const prompt of agentPrompts) {
+    const c = classifyPrompt({ prompt });
+    assert.equal(c.pipeline, "agent", `Expected agent pipeline for: ${prompt}`);
+    assert.equal(c.requiresTools, true, `Expected requiresTools for: ${prompt}`);
+    assert.equal(c.suggestStudio, true, `Expected suggestStudio for: ${prompt}`);
+  }
+
+  const assistantPrompts = [
+    "Hello",
+    "Explain CORS",
+    "What is a calculator?",
+    "Solve 2x + 3 = 7",
+  ];
+  for (const prompt of assistantPrompts) {
+    const c = classifyPrompt({ prompt });
+    assert.equal(c.pipeline, "assistant", `Expected assistant pipeline for: ${prompt}`);
+    assert.equal(c.requiresTools, false, `Expected requiresTools=false for: ${prompt}`);
+  }
+});
+
+test("P0 Hotfix — Live OpenRouter free tool-capable models are marked coding-eligible", () => {
+  const normalized = normalizeOpenRouterModels(
+    [
+      {
+        id: "nvidia/nemotron-3.5-lightning:free",
+        name: "Nemotron 3.5 Lightning (free)",
+        context_length: 1000000,
+        pricing: { prompt: "0", completion: "0" },
+        supported_parameters: ["tools", "tool_choice", "reasoning"],
+      },
+      {
+        id: "google/gemma-4-31b-it:free",
+        name: "Gemma 4 31B IT (free)",
+        context_length: 131072,
+        pricing: { prompt: "0", completion: "0" },
+        supported_parameters: ["tools", "tool_choice"],
+      },
+    ],
+    true,
+  );
+  const avail = normalized.filter((m) => m.status === "available");
+  assert.equal(avail.length, 2);
+  for (const m of avail) {
+    assert.equal(m.free, true);
+    assert.equal(m.capabilities.tools, true);
+    assert.equal(m.capabilities.coding, true);
+  }
 });

@@ -89,10 +89,7 @@ export const POST = route(async (req) => {
   }
   const freeOnly = isOpenRouterFreeOnly();
   const activeCatalog = await getActiveModelCatalog(freeOnly, req.signal);
-  const canUseSandboxTools = Boolean(
-    input.sandboxCapable && (input.kind === "agent" || input.automatic),
-  );
-  const routePlan = await planServerRoute(
+  const routePlanInitial = await planServerRoute(
     {
       prompt: input.prompt,
       hasFiles: input.files.length > 0,
@@ -101,11 +98,11 @@ export const POST = route(async (req) => {
       estimatedHistoryTokens: Math.ceil(JSON.stringify(history).length / 3.5),
       structuredOutput: input.structured,
       freeOnly,
-      clineAvailable: canUseSandboxTools,
+      clineAvailable: Boolean(input.sandboxCapable),
     },
     { catalog: activeCatalog.models, signal: req.signal },
   );
-  const routeDecision = routePlan.decision;
+  const routeDecision = routePlanInitial.decision;
   const isActionableDev =
     !routeDecision.classification.isCodeQuestionOnly &&
     ["software_development", "project_modification", "debugging", "multi_step_dev", "code_generation"].includes(
@@ -113,7 +110,7 @@ export const POST = route(async (req) => {
     ) &&
     routeDecision.classification.pipeline === "agent";
   const useClineSandbox = Boolean(
-    canUseSandboxTools &&
+    input.sandboxCapable &&
       isActionableDev &&
       !routeDecision.classification.requiresResearch,
   );
@@ -133,11 +130,23 @@ export const POST = route(async (req) => {
   const requestId = input.request;
   console.info("[orivelo:run] request_validated", {
     requestId,
-    kind: input.kind,
+    requestedKind: input.kind,
+    kind: routeDecision.executionPipeline,
+    selectedPipeline: routeDecision.executionPipeline,
+    classifiedIntent: routeDecision.classification.category,
     category: routeDecision.classification.category,
     complexity: routeDecision.classification.complexity,
     pipeline: routeDecision.executionPipeline,
+    engine: routeDecision.executionEngine,
     selectedModel: routeDecision.selectedModel?.id ?? null,
+    selectedModelSupportsTools: Boolean(
+      routeDecision.selectedModel?.capabilities.tools,
+    ),
+    catalogSource: activeCatalog.source,
+    catalogCount: activeCatalog.models.length,
+    openRouterKeyConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+    sandboxCapable: Boolean(input.sandboxCapable),
+    useClineSandbox,
     routingOverheadMs: routeDecision.routingOverheadMs,
     provider: pipeline.web
       ? "research"
@@ -349,6 +358,7 @@ export const POST = route(async (req) => {
               userId: id,
               requestedModel: input.model ?? routeDecision.selectedModel?.id,
               allowFreeFallback: true,
+              catalog: activeCatalog.models,
             });
             const systemPrompt = [
               "You are Orivelo AI running in the Unified Sandbox Engine with real browser filesystem and preview tools.",

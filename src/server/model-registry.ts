@@ -46,7 +46,7 @@ const rawModelSchema = z.object({
 });
 
 const rawResponseSchema = z.object({
-  data: z.array(rawModelSchema).max(600),
+  data: z.array(rawModelSchema).max(1500),
 });
 
 export interface DiscoveryResult {
@@ -113,18 +113,21 @@ export function normalizeOpenRouterModels(
 
     const inputModalities = raw.architecture?.input_modalities?.map((m) => m.toLowerCase());
     const outputModalities = raw.architecture?.output_modalities?.map((m) => m.toLowerCase());
-    const coding = /coder|code|llama-3\.3|deepseek|qwen|mistral/.test(lowerId);
+    const tools = params.has("tools") || params.has("tool_choice");
+    const coding =
+      /coder|code|llama-3\.3|deepseek|qwen|mistral|gemma-4|nemotron|glm|particle|intellect|flint|scaledown/.test(
+        lowerId,
+      ) || tools;
     const isReasoningDocumented =
       params.has("reasoning") ||
       params.has("include_reasoning") ||
       /r1|reason|think/.test(lowerId);
     const reasoning =
-      isReasoningDocumented || /llama-3\.3|deepseek|gemma-3/.test(lowerId);
+      isReasoningDocumented || /llama-3\.3|deepseek|gemma-3|gemma-4/.test(lowerId);
     const vision =
       modality.includes("image") ||
       Boolean(inputModalities?.includes("image")) ||
-      /gemma-3|vision|vl|pixtral/.test(lowerId);
-    const tools = params.has("tools") || params.has("tool_choice");
+      /gemma-3|gemma-4|vision|vl|pixtral|omni/.test(lowerId);
     const structuredOutputs =
       params.has("structured_outputs") || params.has("response_format");
 
@@ -229,7 +232,11 @@ export async function discoverModels(
     };
     cacheByMode.set(freeOnly, { until: now + MODEL_CACHE_TTL_MS, result });
     return result;
-  } catch {
+  } catch (err) {
+    console.warn("[orivelo:models] discovery_failed", {
+      errorName: err instanceof Error ? err.name : "UnknownError",
+      message: err instanceof Error ? err.message.slice(0, 160) : String(err).slice(0, 160),
+    });
     return {
       source: "fallback-allowlist",
       fetchedAt: new Date(now).toISOString(),

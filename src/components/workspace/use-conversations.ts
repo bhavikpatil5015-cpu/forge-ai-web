@@ -14,6 +14,7 @@ import {
 } from "@/lib/orivelo-service";
 import { UnifiedRuntimeController } from "@/lib/engine/unified-runtime";
 import { handleBrowserToolRequest } from "@/lib/sandbox/bridge-client";
+import { runClientSandboxAgent } from "@/lib/sandbox/client-agent";
 import {
   Pending,
   addPrompt,
@@ -199,7 +200,43 @@ export function useConversations(
           void cancelRuntimeSession(userId, requestId, "Cancelled by user");
         };
         signal.addEventListener("abort", onAbortRuntime, { once: true });
-        const generated = await generateText(
+        const promptCheck = classifyPrompt({
+          prompt: prompt.content,
+          hasFiles: fileIds.length > 0,
+        });
+        const isActionableSandboxDev =
+          !promptCheck.isCodeQuestionOnly &&
+          !promptCheck.requiresResearch &&
+          promptCheck.pipeline === "agent" &&
+          [
+            "software_development",
+            "project_modification",
+            "debugging",
+            "multi_step_dev",
+            "code_generation",
+          ].includes(promptCheck.category);
+        const generated = isActionableSandboxDev && !structured
+          ? (
+              await runClientSandboxAgent({
+                userId,
+                sessionId: requestId,
+                prompt: prompt.content,
+                signal,
+                model: selectedModel,
+                onOpenStudio,
+                onStatus: (stage, steps) => {
+                  report({
+                    stage,
+                    content: "",
+                    steps,
+                    sessionId: requestId,
+                  });
+                },
+              }).finally(() => {
+                signal.removeEventListener("abort", onAbortRuntime);
+              })
+            ).text
+          : await generateText(
           userId,
           {
             kind: resolvedMode ?? current?.mode ?? mode,

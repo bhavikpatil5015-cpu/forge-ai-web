@@ -126,13 +126,19 @@ export async function complete(
     (p) => p.id === provider && p.configured && p.supportsStreaming,
   );
   const bytes = new TextEncoder().encode(JSON.stringify(messages)).length;
+  const enableTools =
+    !kado &&
+    Boolean(options?.tools?.length) &&
+    !structured;
   const maxTokens = structured
-    ? 1600
-    : bytes < 1400
-      ? 640
-      : bytes < 4000
-        ? 1100
-        : 1600;
+    ? 2048
+    : enableTools
+      ? 4096
+      : bytes < 1400
+        ? 1200
+        : bytes < 4000
+          ? 2048
+          : 3072;
   if (
     !selected ||
     Math.ceil(bytes / 3) + maxTokens > (selected.contextLimit ?? 0)
@@ -142,10 +148,6 @@ export async function complete(
       "Shorten the request or attachments to fit the context budget.",
     );
   const safety = kado ? await kadoIdentifier(userId) : undefined;
-  const enableTools =
-    !kado &&
-    Boolean(options?.tools?.length) &&
-    !structured;
   console.info("[orivelo:run] upstream_request", {
     provider,
     model,
@@ -245,8 +247,67 @@ export async function complete(
   }
   if (response.status === 401 || response.status === 403)
     throw new Problem(503, "The configured AI runtime could not authenticate.");
-  if (!response.ok || !response.body)
-    throw new Problem(502, "The runtime could not complete this request.");
+  if (!response.ok || !response.body) {
+    let errorCode: string | null = null;
+    let detail = "";
+    try {
+      const rawErr = (await response.text()).slice(0, 512);
+      if (rawErr) {
+        try {
+          const parsedErr = JSON.parse(rawErr) as {
+            error?: { code?: unknown; message?: unknown; type?: unknown };
+          };
+          errorCode =
+            typeof parsedErr?.error?.code === "string" || typeof parsedErr?.error?.code === "number"
+              ? String(parsedErr.error.code)
+              : typeof parsedErr?.error?.type === "string"
+                ? parsedErr.error.type
+                : null;
+          detail = sanitizeErrorMessage(
+            typeof parsedErr?.error?.message === "string"
+              ? parsedErr.error.message
+              : rawErr,
+          );
+        } catch {
+          detail = sanitizeErrorMessage(rawErr);
+        }
+      }
+    } catch {
+      // Ignore unreadable upstream error body.
+    }
+    console.error("[orivelo:run] upstream_error_detail", {
+      provider,
+      model,
+      status: response.status,
+      errorCode,
+      detail: detail || null,
+      openRouterKeyConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+      toolCount: enableTools ? options!.tools!.length : 0,
+      requestId: response.headers.get("x-request-id"),
+      cfRay: response.headers.get("cf-ray"),
+    });
+    if (response.status === 402) {
+      throw new Problem(402, "Free-only mode blocked a model requiring credits.");
+    }
+    if (response.status === 404) {
+      throw new Problem(
+        502,
+        `Selected free model (${model}) is no longer available on the provider.`,
+      );
+    }
+    if (response.status === 400 && /tool|function/i.test(detail)) {
+      throw new Problem(
+        502,
+        `Selected free model (${model}) rejected tool-calling parameters.`,
+      );
+    }
+    throw new Problem(
+      502,
+      detail
+        ? `The runtime could not complete this request (${response.status}: ${detail}).`
+        : `The runtime could not complete this request (HTTP ${response.status}).`,
+    );
+  }
   let text = "",
     done = false,
     input: number | null = null,
