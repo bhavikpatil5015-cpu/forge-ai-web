@@ -327,6 +327,15 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 - Added additive prepare-only migration `supabase/migrations/20261224010000_route_metrics.sql` (not applied to hosted Supabase) and regression tests in `tests/phase5.3-route.test.mjs` (`11/11` passing; Route overhead `0.0682 ms/request`).
 - Verified `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm benchmark:engine`, `node tests/studio-browser.mjs`, and `pnpm test:browser` at `390px`, `768px`, and `1440px` (`PHASE5.3.md`).
 
+### Phase 5.4.1 — Unified Sandbox Engine & Real Agent Execution
+
+- Fixed the root cause of text-only Agent responses by replacing `clineAvailable: false` in `src/app/api/run/route.ts` with a real authenticated server ↔ browser tool execution bridge (`src/server/tool-bridge.ts`, `src/lib/sandbox/bridge-client.ts`, `POST /api/runtime` `tool_result`) driving `@cline/agents@0.2.3` (`src/lib/engine/cline-runtime.ts`) with all 13 typed Sandbox tools.
+- Added the authoritative persistent virtual filesystem (`src/lib/sandbox/filesystem.ts`: OPFS → IndexedDB → memory, mirroring `forge:dev-projects:${userId}`), shared execution contract (`src/lib/sandbox/types.ts`), and centralized `SandboxEngine` (`src/lib/sandbox/engine.ts`) reusing `RuntimeManager`, `buildLivePreview()`, `self-heal.ts`, and `UnifiedRuntimeController`.
+- Upgraded `src/lib/preview.ts` with `buildLivePreview()` and `src/components/workspace/site-preview.tsx` to render genuine interactive multi-file HTML/CSS/JS/TS previews inside an opaque-origin sandboxed iframe (`sandbox="allow-scripts"`, `connect-src 'none'`, nonce-verified `postMessage` console/error bridge) while preserving backward-compatible scriptless `preview()`.
+- Connected automatic project activation and unsaved-editor conflict protection in `src/components/workspace/code-studio.tsx`, `src/components/workspace/use-conversations.ts`, and `src/components/workspace/layout.tsx`.
+- Investigated Phase 5.3 CodeGraph benchmark variance (`graph.ts` untouched since Phase 3.2 `08b8c89`; back-to-back runs `28.67 ms` vs `93.30 ms` confirm host CPU jitter rather than a code regression).
+- Verified `172/172` tests passing (`tests/phase5.4.1-sandbox.test.mjs` 5/5). Live OpenRouter model-driven acceptance tests (Tests A–F) remain blocked on `OPENROUTER_API_KEY` (`PHASE5.4.1.md`).
+
 ### Deferred Infrastructure (Consolidated from Earlier Phase 4/5 Placeholders)
 
 - **Execution Infrastructure**: In-browser QuickJS WASM JS/TS runner and sandboxed preview remain verified locally; remote container/Node.js/Python/shell execution remains deferred pending an approved zero-budget host.

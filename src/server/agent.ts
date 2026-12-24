@@ -19,6 +19,7 @@ export const job = z.object({
   steps: z.array(z.string().trim().min(1).max(800)).max(5).default([]),
   approved: z.boolean().default(false),
   automatic: z.boolean().optional(),
+  sandboxCapable: z.boolean().optional(),
   structured: z.boolean().default(false),
   model: z.string().trim().min(3).max(120).optional(),
 });

@@ -45,6 +45,7 @@ export function Workspace({
   } = useWorkspace(userId);
   const [memory] = useState(projectMemory);
   const [mobile, setMobile] = useState(false);
+  const openStudio = useCallback(() => setView("studio"), [setView]);
   const chat = useConversations(
     state.conversations,
     current,
@@ -52,6 +53,7 @@ export function Workspace({
     update,
     userId,
     setCurrentId,
+    openStudio,
   );
   const { notice, discard } = chat;
 

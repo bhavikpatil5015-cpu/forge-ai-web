@@ -64,8 +64,8 @@ try {
       .frameLocator('iframe[title="Project preview"]')
       .locator("h1")
       .waitFor();
-    assert.equal(await p.locator("iframe").getAttribute("sandbox"), "");
-    await p.getByText(/QuickJS exit 0/).waitFor();
+    assert.equal(await p.locator("iframe").getAttribute("sandbox"), "allow-scripts");
+    await p.getByText(/Browser project ready/).waitFor();
     if (width <= 768) {
       await p.getByRole("button", { name: "Show explorer" }).click();
     }

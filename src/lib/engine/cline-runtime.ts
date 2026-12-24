@@ -39,12 +39,19 @@ import { isSensitivePath } from "../dev-tools.ts";
 import { normalizePath } from "../dev-workspace.ts";
 
 export interface ClineToolExecutor {
+  createProject?: (name: string, template?: "blank" | "web" | "ts-api" | "python") => Promise<string>;
   listFiles: () => Promise<string[]>;
   readFile: (path: string) => Promise<string>;
   createFile: (path: string, content: string) => Promise<string>;
+  writeFile?: (path: string, content: string) => Promise<string>;
   patchFile: (path: string, before: string, content: string) => Promise<string>;
   searchCode: (query: string) => Promise<string>;
   runScript?: (path: string) => Promise<string>;
+  compileProject?: () => Promise<string>;
+  previewProject?: () => Promise<string>;
+  validateProject?: () => Promise<string>;
+  createCheckpoint?: (label: string) => Promise<string>;
+  rollbackCheckpoint?: (checkpointId: string) => Promise<string>;
 }
 
 const safePathSchema = z
@@ -78,6 +85,31 @@ function buildClineTools(
   };
 
   return [
+    ...(executor.createProject
+      ? [
+          createTool({
+            name: "create_project",
+            description:
+              "Create a new persistent project in the browser sandbox and open Code Studio.",
+            inputSchema: z.object({
+              name: z.string().trim().min(1).max(80),
+              template: z.enum(["blank", "web", "ts-api", "python"]).optional(),
+            }),
+            execute: async ({ name, template }) => {
+              const check = guard.check("create_project", { name, template });
+              if (!check.allow) return check.reason ?? "Blocked by loop guard.";
+              if (!approvedWrites) {
+                emit("approval_required", `create_project: ${name}`);
+                return `Approval required before creating project ${name}.`;
+              }
+              emit("tool_requested", `create_project: ${name}`);
+              const res = await executor.createProject!(name, template ?? "web");
+              emit("tool_executed", `create_project: ${name}`);
+              return truncateToolOutput(redactRuntimeSecrets(res), 8_192).output;
+            },
+          }),
+        ]
+      : []),
     createTool({
       name: "list_files",
       description: "List all files in the active Code Studio project.",
@@ -128,6 +160,32 @@ function buildClineTools(
         return truncateToolOutput(redactRuntimeSecrets(res), 8_192).output;
       },
     }),
+    ...(executor.writeFile
+      ? [
+          createTool({
+            name: "write_file",
+            description:
+              "Create or overwrite a file in the active Code Studio project.",
+            inputSchema: z.object({
+              path: safePathSchema,
+              content: z.string().max(262_144),
+            }),
+            execute: async ({ path, content }) => {
+              const check = guard.check("write_file", { path });
+              if (!check.allow) return check.reason ?? "Blocked by loop guard.";
+              if (!approvedWrites) {
+                emit("approval_required", `write_file: ${path}`, { path });
+                return `Approval required before writing ${path}.`;
+              }
+              emit("tool_requested", `write_file: ${path}`, { path });
+              const res = await executor.writeFile!(path, content);
+              emit("file_changed", `Modified ${path}`, { path, action: "modified" });
+              emit("tool_executed", `write_file: ${path}`, { path });
+              return truncateToolOutput(redactRuntimeSecrets(res), 8_192).output;
+            },
+          }),
+        ]
+      : []),
     createTool({
       name: "patch_file",
       description: "Apply a targeted search-and-replace patch to a project file.",
@@ -190,6 +248,103 @@ function buildClineTools(
                 });
                 return `Execution failed for ${path}: ${msg}`;
               }
+            },
+          }),
+        ]
+      : []),
+    ...(executor.compileProject
+      ? [
+          createTool({
+            name: "compile_project",
+            description:
+              "Compile and syntax-check all JS, TS, TSX, JSX, JSON, and HTML files in the active project.",
+            inputSchema: z.object({}),
+            execute: async () => {
+              const check = guard.check("compile_project", {});
+              if (!check.allow) return check.reason ?? "Blocked by loop guard.";
+              emit("tool_requested", "compile_project");
+              const res = await executor.compileProject!();
+              emit("tool_executed", "compile_project");
+              return truncateToolOutput(redactRuntimeSecrets(res), 16_384).output;
+            },
+          }),
+        ]
+      : []),
+    ...(executor.previewProject
+      ? [
+          createTool({
+            name: "preview_project",
+            description:
+              "Build the live interactive multi-file preview and verify referenced assets.",
+            inputSchema: z.object({}),
+            execute: async () => {
+              const check = guard.check("preview_project", {});
+              if (!check.allow) return check.reason ?? "Blocked by loop guard.";
+              emit("tool_requested", "preview_project");
+              const res = await executor.previewProject!();
+              emit("tool_executed", "preview_project");
+              return truncateToolOutput(redactRuntimeSecrets(res), 16_384).output;
+            },
+          }),
+        ]
+      : []),
+    ...(executor.validateProject
+      ? [
+          createTool({
+            name: "validate_project",
+            description:
+              "Validate compilation, imports, assets, and preview readiness of the active project.",
+            inputSchema: z.object({}),
+            execute: async () => {
+              const check = guard.check("validate_project", {});
+              if (!check.allow) return check.reason ?? "Blocked by loop guard.";
+              emit("tool_requested", "validate_project");
+              emit("validation_started", "Validating project");
+              const res = await executor.validateProject!();
+              emit("tool_executed", "validate_project");
+              return truncateToolOutput(redactRuntimeSecrets(res), 16_384).output;
+            },
+          }),
+        ]
+      : []),
+    ...(executor.createCheckpoint
+      ? [
+          createTool({
+            name: "create_checkpoint",
+            description: "Save a named checkpoint of the active project files.",
+            inputSchema: z.object({
+              label: z.string().trim().min(1).max(120),
+            }),
+            execute: async ({ label }) => {
+              const check = guard.check("create_checkpoint", { label });
+              if (!check.allow) return check.reason ?? "Blocked by loop guard.";
+              emit("tool_requested", `create_checkpoint: ${label}`);
+              const res = await executor.createCheckpoint!(label);
+              emit("tool_executed", `create_checkpoint: ${label}`);
+              return truncateToolOutput(redactRuntimeSecrets(res), 8_192).output;
+            },
+          }),
+        ]
+      : []),
+    ...(executor.rollbackCheckpoint
+      ? [
+          createTool({
+            name: "rollback_checkpoint",
+            description: "Restore the active project to a saved checkpoint.",
+            inputSchema: z.object({
+              checkpointId: z.string().min(1).max(120),
+            }),
+            execute: async ({ checkpointId }) => {
+              const check = guard.check("rollback_checkpoint", { checkpointId });
+              if (!check.allow) return check.reason ?? "Blocked by loop guard.";
+              if (!approvedWrites) {
+                emit("approval_required", `rollback_checkpoint: ${checkpointId}`);
+                return "Approval required before rolling back checkpoint.";
+              }
+              emit("tool_requested", `rollback_checkpoint: ${checkpointId}`);
+              const res = await executor.rollbackCheckpoint!(checkpointId);
+              emit("tool_executed", `rollback_checkpoint: ${checkpointId}`);
+              return truncateToolOutput(redactRuntimeSecrets(res), 8_192).output;
             },
           }),
         ]

@@ -13,6 +13,7 @@ import {
   type Progress,
 } from "@/lib/orivelo-service";
 import { UnifiedRuntimeController } from "@/lib/engine/unified-runtime";
+import { handleBrowserToolRequest } from "@/lib/sandbox/bridge-client";
 import {
   Pending,
   addPrompt,
@@ -33,6 +34,7 @@ export function useConversations(
   update: (edit: (s: OriveloState) => OriveloState) => Promise<void>,
   userId: string,
   select: (id: string) => void,
+  onOpenStudio?: () => void,
 ) {
   const [streams, setStreams] = useState<Record<string, Progress>>({});
   const [structured, setStructured] = useState(false);
@@ -207,12 +209,33 @@ export function useConversations(
             files: fileIds,
             structured,
             automatic: autoMode,
+            sandboxCapable: true,
             model: selectedModel,
           },
           signal,
           report,
           {
             sessionId: requestId,
+            onToolRequest: async (toolRequest, reqSignal) => {
+              await handleBrowserToolRequest({
+                userId,
+                rawRequest: toolRequest,
+                signal: reqSignal,
+                onOpenStudio,
+                onStatus: (stage) => {
+                  if (!reqSignal.aborted) {
+                    setStreams((old) => ({
+                      ...old,
+                      [id]: {
+                        ...(old[id] ?? { content: "" }),
+                        stage,
+                        steps: [...(old[id]?.steps ?? []).slice(-11), stage],
+                      },
+                    }));
+                  }
+                },
+              });
+            },
             onEvent: (ev) => {
               if (ev.stage) {
                 runtime?.recordEvent("tool_executed", {
@@ -289,7 +312,7 @@ export function useConversations(
           });
       }
     },
-    [current?.mode, mode, update, flash, pending, userId, structured, autoMode, selectedModel],
+    [current?.mode, mode, update, flash, pending, userId, structured, autoMode, selectedModel, onOpenStudio],
   );
   const submitting = useRef(false);
   function handleSend(text = draft.text) {

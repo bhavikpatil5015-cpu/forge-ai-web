@@ -17,7 +17,13 @@ export type Progress = {
 
 export interface GenerateOptions {
   sessionId?: string;
-  onEvent?: (event: RuntimeSSEEvent & { persistenceMode?: "supabase" | "isolate-memory" }) => void;
+  onEvent?: (
+    event: RuntimeSSEEvent & {
+      persistenceMode?: "supabase" | "isolate-memory";
+      toolRequest?: unknown;
+    },
+  ) => void;
+  onToolRequest?: (toolRequest: unknown, signal: AbortSignal) => void | Promise<void>;
 }
 
 export async function generateText(
@@ -50,10 +56,16 @@ export async function generateText(
       site?: string;
       image?: string;
       persistenceMode?: "supabase" | "isolate-memory";
+      toolRequest?: unknown;
     };
     if (!dedupe.accept(event)) continue;
     if (event.persistenceMode) persistenceMode = event.persistenceMode;
     options?.onEvent?.(event);
+    if (event.toolRequest && options?.onToolRequest) {
+      void Promise.resolve(options.onToolRequest(event.toolRequest, signal)).catch(
+        () => {},
+      );
+    }
     if (event.error) throw Error(event.error);
     if (event.stage) {
       stage = event.stage;

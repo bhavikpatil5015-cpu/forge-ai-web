@@ -10,13 +10,15 @@ import {
   saveDurableCheckpoint,
 } from "@/server/runtime-store";
 import { getRouteDiagnostics } from "@/server/route-engine";
+import { globalToolBridge } from "@/server/tool-bridge";
 
 const actionSchema = z.object({
-  action: z.enum(["cancel", "checkpoint", "resume"]),
+  action: z.enum(["cancel", "checkpoint", "resume", "tool_result"]),
   sessionId: z.uuid(),
   label: z.string().trim().min(1).max(200).optional(),
   reason: z.string().trim().min(1).max(300).optional(),
   payload: z.record(z.string(), z.unknown()).optional(),
+  toolResult: z.unknown().optional(),
   lastSeq: z.number().int().nonnegative().optional(),
 });
 
@@ -35,6 +37,7 @@ export const GET = route(async (req) => {
       ok: true,
       health: globalRuntimeSessions.health(),
       route: getRouteDiagnostics(),
+      toolBridge: globalToolBridge.stats(),
       timestamp: Date.now(),
     };
   }
@@ -68,6 +71,10 @@ export const POST = route(async (req) => {
       input.sessionId,
       input.reason ?? "Cancelled by user",
     );
+    globalToolBridge.cancelSession(
+      input.sessionId,
+      input.reason ?? "Cancelled by user",
+    );
     const appended = await appendDurableEvent(
       client,
       input.sessionId,
@@ -78,6 +85,14 @@ export const POST = route(async (req) => {
       },
     );
     return { ok: true, cancelled, ...appended };
+  }
+
+  if (input.action === "tool_result") {
+    const resolved = globalToolBridge.resolveResult(id, input.toolResult);
+    if (!resolved.ok) {
+      throw new Problem(resolved.status, resolved.message);
+    }
+    return { ok: true, message: resolved.message, sessionId: input.sessionId };
   }
 
   if (input.action === "checkpoint") {

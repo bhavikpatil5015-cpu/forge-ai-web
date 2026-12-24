@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   AlertTriangle,
   Check,
@@ -11,8 +11,8 @@ import {
   Tablet,
   Terminal,
 } from "lucide-react";
-import { inspectPreview as preview, runLocal } from "@/lib/tools";
-import { RuntimeManager } from "@/lib/runtime-manager";
+import { transform } from "sucrase";
+import { buildLivePreview } from "@/lib/preview";
 import type { ProjectFile } from "@/lib/dev-workspace";
 
 const viewports = [
@@ -21,58 +21,76 @@ const viewports = [
   { width: 375, label: "Mobile", icon: Smartphone },
 ] as const;
 
+function transpilePreviewScript(code: string, path: string): string {
+  const isTsx = /\.(?:tsx)$/i.test(path);
+  const isJsx = /\.(?:jsx)$/i.test(path);
+  const isTs = /\.(?:ts)$/i.test(path);
+  if (!isTs && !isTsx && !isJsx) return code;
+  const transforms: Array<"typescript" | "jsx"> = [];
+  if (isTs || isTsx) transforms.push("typescript");
+  if (isJsx || isTsx) transforms.push("jsx");
+  return transform(code, { transforms, filePath: path }).code;
+}
+
 export default function SitePreview({ files }: { files: ProjectFile[] }) {
   const [width, size] = useState(1280),
     [version, reload] = useState(0),
-    [changes, setChanges] = useState({}),
-    [status, set] = useState("Loading…"),
-    [output, log] = useState(""),
+    [status, setStatus] = useState("Loading…"),
+    [logs, setLogs] = useState<string[]>([]),
     [expanded, setExpanded] = useState(false),
-    [copied, setCopied] = useState(false);
+    [copied, setCopied] = useState(false),
+    [debouncedFiles, setDebouncedFiles] = useState(files);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  // Debounce rapid multi-file writes from Agent/editor to avoid thrashing iframe reloads.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedFiles(files);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [files]);
 
   const plan = useMemo(() => {
     try {
-      return preview(files, changes);
+      return buildLivePreview(debouncedFiles, {
+        transpile: transpilePreviewScript,
+        nonce: `orv_v${version}_${debouncedFiles.length}`,
+      });
     } catch (e) {
-      return String(e);
+      return e instanceof Error ? e.message : String(e);
     }
-  }, [files, changes]);
+  }, [debouncedFiles, version]);
 
+  const activeNonce = typeof plan === "string" ? null : plan.nonce;
+
+  // Receive genuine console output and runtime exceptions from the sandboxed iframe.
   useEffect(() => {
-    const manager = new RuntimeManager();
-    let mounted = true;
-    async function run() {
-      try {
-        const p = preview(files);
-        if (!p.hasJS) return;
-        const r = await runLocal(manager,
-          { path: "preview.js", content: p.code, updatedAt: 0 },
-          p.stdin,
-        );
-        if (!mounted) return;
-        const lines = r.stdout.split("\n");
-        log(
-          lines.filter((l) => !l.startsWith("@DOM:")).join("\n") +
-            r.stderr +
-            "QuickJS exit " +
-            r.exitCode +
-            (r.truncated ? " · truncated" : ""),
-        );
-        const dom = lines.find((l) => l.startsWith("@DOM:"));
-        if (dom) {
-          const values = JSON.parse(dom.slice(5));
-          if (values && typeof values === "object") setChanges(values);
-        }
-      } catch (e) {
-        if (mounted) log(String(e));
+    if (!activeNonce) return;
+    const onMessage = (event: MessageEvent) => {
+      if (
+        iframeRef.current &&
+        event.source !== iframeRef.current.contentWindow
+      ) {
+        return;
       }
-    }
-    void run();
-    return () => {
-      mounted = false;
-      manager.cancel();
+      const data = event.data;
+      if (
+        !data ||
+        typeof data !== "object" ||
+        data.source !== "orivelo-preview" ||
+        data.nonce !== activeNonce
+      ) {
+        return;
+      }
+      const level = String(data.level ?? "log").toUpperCase();
+      const text = String(data.text ?? "").slice(0, 2000);
+      setLogs((prev) => [...prev.slice(-99), `[${level}] ${text}`]);
     };
-  }, [files, version]);
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [activeNonce]);
+
+  const output = logs.join("\n");
 
   async function copyConsole() {
     if (!output) return;
@@ -123,10 +141,9 @@ export default function SitePreview({ files }: { files: ProjectFile[] }) {
             type="button"
             className="studio-tool-btn"
             onClick={() => {
-              set("Loading…");
-              setChanges({});
-              log("");
-              reload(version + 1);
+              setStatus("Loading…");
+              setLogs([]);
+              reload((v) => v + 1);
             }}
             title="Restart and reload preview"
           >
@@ -145,26 +162,30 @@ export default function SitePreview({ files }: { files: ProjectFile[] }) {
       </div>
 
       <p className="muted" style={{ margin: "6px 0 8px", fontSize: 12 }}>
-        Sandboxed iframe · CSS + synchronous JS (<code>getElementById</code>{" "}
-        <code>textContent</code> only) · external navigation blocked.
+        Isolated live preview (<code>sandbox=&quot;allow-scripts&quot;</code>, opaque origin) · HTML/CSS/JS/TS + local assets · network disabled.
       </p>
 
-      {plan.missing.length > 0 && (
+      {(plan.missing.length > 0 || plan.warnings.length > 0) && (
         <div className="task-warn-bar" role="status">
           <AlertTriangle size={13} />
-          <span>Missing or blocked resources · {plan.missing.join(", ")}</span>
+          <span>
+            {plan.missing.length > 0
+              ? `Missing resources · ${plan.missing.join(", ")}`
+              : plan.warnings.join(" · ")}
+          </span>
         </div>
       )}
 
       <div className="preview-canvas">
         <iframe
+          ref={iframeRef}
           title="Project preview"
-          key={version}
-          sandbox=""
+          key={`${version}_${plan.nonce}`}
+          sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           srcDoc={plan.html}
-          onLoad={() => set("Loaded")}
-          onError={() => set("Load failed")}
+          onLoad={() => setStatus("Loaded")}
+          onError={() => setStatus("Load failed")}
           className="preview-iframe"
           style={{ width, maxWidth: "100%" }}
         />

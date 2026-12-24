@@ -62,6 +62,7 @@ import {
   type TreeNode,
 } from "@/lib/dev-workspace";
 import { analyzeProject } from "@/lib/cortex";
+import { getSharedSandboxFilesystem } from "@/lib/sandbox/filesystem";
 
 type StudioTab =
   | "preview"
@@ -250,6 +251,14 @@ export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnT
     [activeProject, activeFilePath],
   );
   const dirty = activeFile !== null && draftContent !== activeFile.content;
+  useEffect(() => {
+    if (!activeProjectId) return;
+    const fs = getSharedSandboxFilesystem(userId);
+    fs.setUnsavedPaths(
+      activeProjectId,
+      dirty && activeFilePath ? [activeFilePath] : [],
+    );
+  }, [userId, activeProjectId, activeFilePath, dirty]);
 
   const [graphStatus,setGraphStatus]=useState("")
   useEffect(()=>{
@@ -270,7 +279,15 @@ export function CodeStudio({ userId, memory }: { userId: string; memory: ReturnT
       const next=loadProjects(storageKey)
       baseline.current=raw
       setProjects(next)
-      setDraftContent(next.find(p=>p.id===activeProjectId)?.files.find(f=>f.path===activeFilePath)?.content??"")
+      const targetProject = next.find(p=>p.id===activeProjectId) ?? next[0] ?? null
+      if(targetProject && targetProject.id !== activeProjectId){
+        setActiveProjectId(targetProject.id)
+      }
+      const targetFile = targetProject?.files.find(f=>f.path===activeFilePath) ?? targetProject?.files[0] ?? null
+      if(targetFile && targetFile.path !== activeFilePath){
+        setActiveFilePath(targetFile.path)
+      }
+      setDraftContent(targetFile?.content??"")
     }
     window.addEventListener(storageKey,refresh)
     window.addEventListener("storage",refresh)
