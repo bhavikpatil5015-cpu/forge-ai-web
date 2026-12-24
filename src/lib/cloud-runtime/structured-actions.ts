@@ -33,6 +33,71 @@ export interface CloudActionParseResult {
 const ACTION_BLOCK_RE =
   /<orivelo_action>\s*([\s\S]*?)\s*<\/orivelo_action>|```orivelo-action\s*([\s\S]*?)\s*```/gi;
 
+function normalizeRelativePath(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  return trimmed.replace(/^\.\//, "");
+}
+
+function normalizeCloudActionInput(
+  toolName: CloudRuntimeToolName,
+  rawInput: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...rawInput };
+
+  if ("path" in out) {
+    out.path = normalizeRelativePath(out.path);
+  }
+  if ("from" in out) {
+    out.from = normalizeRelativePath(out.from);
+  }
+  if ("to" in out) {
+    out.to = normalizeRelativePath(out.to);
+  }
+  if ("cwd" in out) {
+    out.cwd = normalizeRelativePath(out.cwd);
+  }
+
+  if (toolName === "write_file") {
+    if (typeof out.content !== "string") {
+      if (typeof out.code === "string") out.content = out.code;
+      else if (typeof out.text === "string") out.content = out.text;
+      else if (typeof out.data === "string") out.content = out.data;
+    }
+    delete out.code;
+    delete out.text;
+    delete out.data;
+  }
+
+  if (toolName === "patch_file") {
+    // Accept common model aliases (`content` / `replacement` / `new` -> `after`,
+    // `search` / `old` -> `before`) so valid edits are never rejected unnecessarily.
+    if (typeof out.before !== "string") {
+      if (typeof out.search === "string") out.before = out.search;
+      else if (typeof out.old === "string") out.before = out.old;
+    }
+    if (typeof out.after !== "string") {
+      if (typeof out.content === "string") out.after = out.content;
+      else if (typeof out.replacement === "string") out.after = out.replacement;
+      else if (typeof out.new === "string") out.after = out.new;
+    }
+    delete out.search;
+    delete out.old;
+    delete out.content;
+    delete out.replacement;
+    delete out.new;
+  }
+
+  if (toolName === "execute_command") {
+    if (typeof out.command !== "string" && typeof out.cmd === "string") {
+      out.command = out.cmd;
+    }
+    delete out.cmd;
+  }
+
+  return out;
+}
+
 export function parseCloudStructuredActions(
   rawText: string,
   turnIndex = 0,
@@ -75,10 +140,11 @@ export function parseCloudStructuredActions(
         obj.input && typeof obj.input === "object" && !Array.isArray(obj.input)
           ? (obj.input as Record<string, unknown>)
           : {};
+      const normalized = normalizeCloudActionInput(toolName, rawInput);
       const schema = cloudRuntimeToolSchemas[toolName];
       // Always inject server/caller-owned projectId for validation; never trust model projectId.
       const check = schema.safeParse({
-        ...rawInput,
+        ...normalized,
         projectId: defaultProjectId,
       });
       if (!check.success) {
@@ -132,7 +198,7 @@ export const CLOUD_ACTION_INSTRUCTIONS = [
   "",
   "REQUIRED end-to-end workflow (do NOT stop early):",
   "1. Create/ensure the cloud workspace with create_workspace.",
-  "2. Write a PROPER project structure. For React apps, use Vite + React (package.json with vite/react/react-dom scripts dev/build/preview, index.html, vite.config.js, src/main.jsx, src/App.jsx, src/index.css). NEVER substitute CDN-based single-file HTML when a framework is requested.",
+  "2. Write a PROPER project structure. For React apps, use Vite + React (package.json with vite/react/react-dom scripts dev/build/preview, index.html, vite.config.js with `server: { host: '0.0.0.0', allowedHosts: true }`, src/main.jsx, src/App.jsx, src/index.css). NEVER substitute CDN-based single-file HTML when a framework is requested.",
   "3. Install dependencies using install_dependencies.",
   "4. Run the real production build using execute_command (e.g. npm run build) and verify exitCode === 0.",
   "5. Run tests or a smoke check if configured or applicable (e.g. npm test, or verify built dist/ exists and JS syntax checks pass).",

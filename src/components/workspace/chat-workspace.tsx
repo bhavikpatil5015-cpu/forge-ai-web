@@ -1,4 +1,3 @@
-import { TaskPanel } from "./studio-task";
 import { DevAgentPanel } from "./dev-agent-panel";
 import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
@@ -58,9 +57,8 @@ function ChatWorkspace({
           {composer}
           {isAgent && userId && (
             <details className="agent-tools-disclosure">
-              <summary>Development workspace &amp; tasks</summary>
+              <summary>Legacy local workspace (manual)</summary>
               <div className="agent-tools-disclosure-body">
-                <TaskPanel user={userId} />
                 <DevAgentPanel
                   onContext={(value) =>
                     chat.edit({
@@ -84,7 +82,6 @@ function ChatWorkspace({
   return (
     <div className="chat-shell">
       <div className="chat-feed">
-        {isAgent && userId && <TaskPanel user={userId} />}
         {!current?.messages.length ? (
           welcome
         ) : (

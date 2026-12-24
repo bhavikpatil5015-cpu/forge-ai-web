@@ -151,8 +151,14 @@ export async function runTask(
           task.step++;
           save("Finished " + file.path);
         }
-        task.state = "completed";
-        save("Review complete · " + task.step + " scripts exited normally");
+        if (task.step === 0) {
+          task.state = "failed";
+          task.error = "No executable scripts ran (0 completed).";
+          save("No scripts executed · 0 completed");
+        } else {
+          task.state = "completed";
+          save("Review complete · " + task.step + " scripts exited normally");
+        }
       } catch (e) {
         task.state = state.stop ? "cancelled" : "failed";
         save(String(e));

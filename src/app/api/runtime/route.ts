@@ -184,7 +184,9 @@ export const POST = route(async (req) => {
       toolCallAttempted: false,
       run: (model) => complete(messages, signal, () => {}, false, id, model.id),
     });
-    const isCloudTarget = input.runtimeTarget === "cloud";
+    // Phase 6.1.2: Default to cloud runtime so legacy browser-only parsing
+    // is never silently selected when runtimeTarget is omitted.
+    const isCloudTarget = input.runtimeTarget !== "browser";
     const parsed = isCloudTarget
       ? parseCloudStructuredActions(result.text ?? "", messages.length)
       : parseStructuredActions(result.text ?? "", messages.length);

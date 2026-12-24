@@ -560,6 +560,13 @@ export async function runCloudChatAgent(
       "Files were created, but no build or verification commands were executed in the cloud runtime. Refusing to report success.",
     );
   }
+  if (hasPackageJson && !buildSucceeded) {
+    throw new Error(
+      buildReport
+        ? `Production build failed (exit ${buildReport.exitCode ?? "?"}). Refusing to report success. Error: ${(buildReport.stderr || buildReport.stdout).slice(0, 300)}`
+        : "Project has package.json, but `npm run build` did not complete with exit code 0. Refusing to report success.",
+    );
+  }
 
   // Mark tests as skipped if no explicit test command was run.
   const testStep = timeline.find((s) => s.id === "tests");

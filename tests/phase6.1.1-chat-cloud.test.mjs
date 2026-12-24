@@ -481,3 +481,106 @@ test("memory persistence expires stale reservations and blocks forged preview UR
   });
   assert.equal(second.acquired, true);
 });
+
+test("Phase 6.1.2: parseCloudStructuredActions normalizes patch_file/write_file/execute_command aliases and ./ paths", () => {
+  const raw = [
+    '<orivelo_action>{"tool":"write_file","input":{"path":"./src/App.jsx","code":"export default () => <h1>Hi</h1>;"}}</orivelo_action>',
+    '<orivelo_action>{"tool":"patch_file","input":{"path":"./src/index.css","search":"body {}","content":"body { margin: 0; }"}}</orivelo_action>',
+    '<orivelo_action>{"tool":"execute_command","input":{"cmd":"npm run build"}}</orivelo_action>',
+  ].join("\n");
+
+  const parsed = parseCloudStructuredActions(raw, 1);
+  assert.equal(parsed.errors.length, 0);
+  assert.equal(parsed.actions.length, 3);
+  assert.deepEqual(parsed.actions[0].input, {
+    path: "src/App.jsx",
+    content: "export default () => <h1>Hi</h1>;",
+    encoding: "utf8",
+  });
+  assert.deepEqual(parsed.actions[1].input, {
+    path: "src/index.css",
+    before: "body {}",
+    after: "body { margin: 0; }",
+  });
+  assert.equal(parsed.actions[2].input.command, "npm run build");
+});
+
+test("Phase 6.1.2: eliminates legacy browser-only TaskPanel from Agent chat and fixes false 0-script completion", () => {
+  const chatWs = fs.readFileSync("src/components/workspace/chat-workspace.tsx", "utf8");
+  const studioTask = fs.readFileSync("src/lib/studio-task.ts", "utf8");
+  const runtimeRoute = fs.readFileSync("src/app/api/runtime/route.ts", "utf8");
+
+  assert.equal(chatWs.includes("<TaskPanel"), false);
+  assert.match(studioTask, /if \(task\.step === 0\)/);
+  assert.match(studioTask, /task\.state = "failed"/);
+  assert.match(runtimeRoute, /input\.runtimeTarget !== "browser"/);
+});
+
+test("Phase 6.1.2: runCloudChatAgent refuses completion when package.json exists without successful build", async () => {
+  const { fetchImpl } = createMockRuntimeEnv([
+    {
+      text: "Wrote package.json.",
+      toolCalls: [
+        {
+          id: "nb1",
+          type: "function",
+          function: {
+            name: "write_file",
+            arguments: JSON.stringify({
+              path: "package.json",
+              content: JSON.stringify({ scripts: { build: "vite build" } }),
+            }),
+          },
+        },
+        {
+          id: "nb2",
+          type: "function",
+          function: {
+            name: "install_dependencies",
+            arguments: "{}",
+          },
+        },
+      ],
+    },
+    { text: "Done without running build.", toolCalls: [] },
+  ]);
+
+  const invokeTool = async (_u, _p, tool, input) => {
+    if (tool === "create_workspace") {
+      return {
+        ok: true,
+        state: "ready",
+        durationMs: 10,
+        operationId: "1",
+        tool,
+        statusLabel: "Cloud Runtime Ready",
+        data: { record: { sandboxId: "sbx_nb_1234" } },
+      };
+    }
+    return {
+      ok: true,
+      state: "ready",
+      durationMs: 10,
+      operationId: "2",
+      tool,
+      statusLabel: "Cloud Runtime Ready",
+      data: { path: input.path, skipped: true },
+    };
+  };
+
+  await assert.rejects(
+    () =>
+      runCloudChatAgent({
+        userId: "user-1",
+        conversationId: "conv-nb",
+        sessionId: "sess-nb",
+        prompt: "Build React app",
+        signal: new AbortController().signal,
+        maxIterations: 4,
+        fetchImpl,
+        invokeTool,
+        onProgress: () => {},
+      }),
+    /npm run build|Refusing to report success/i,
+  );
+});
