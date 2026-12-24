@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { authClient, identity } from "@/server/auth";
-import { body, route, Problem } from "@/server/security";
+import { body, normalizeOrigin, route, Problem } from "@/server/security";
 import { privileged } from "@/server/privileged";
 
 const email = z.email().max(254);
@@ -20,7 +20,9 @@ const schema = z.discriminatedUnion("action", [
 export const POST = route(async (req) => {
   const form = await body(req, schema, 4096);
   const { auth } = await authClient();
-  const origin = (process.env.APP_ORIGIN ?? "").replace(/\/+$/, "");
+  const origin = normalizeOrigin(process.env.APP_ORIGIN);
+  if (!origin)
+    throw new Problem(503, "Web authentication is not configured.");
   const callback = origin + "/auth/callback";
   const failed = new Problem(
     400,

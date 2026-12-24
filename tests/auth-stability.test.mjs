@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sameOrigin } from "../src/server/security.ts";
+import { normalizeOrigin, sameOrigin } from "../src/server/security.ts";
+import fs from "node:fs";
+import path from "node:path";
 import { api } from "../src/lib/cloud.ts";
 import {
   initialState,
@@ -16,6 +18,63 @@ test("sameOrigin normalizes trailing slashes and rejects foreign origins", () =>
   assert.doesNotThrow(() => sameOrigin(req, "https://orivelo.example/"));
   assert.doesNotThrow(() => sameOrigin(req, "https://orivelo.example///"));
   assert.throws(() => sameOrigin(req, "https://other.example/"), /origin/);
+});
+
+test("domain migration: orivelo-ai-web origin accepted, old forge-ai-web and spoofed headers rejected", () => {
+  const expected = "https://orivelo-ai-web.forgeai08.workers.dev";
+  assert.equal(normalizeOrigin(expected + "/"), expected);
+  assert.equal(normalizeOrigin("HTTPS://ORIVELO-AI-WEB.FORGEAI08.WORKERS.DEV/auth"), expected);
+  assert.equal(normalizeOrigin("javascript:alert(1)"), null);
+  assert.equal(normalizeOrigin("null"), null);
+  assert.equal(normalizeOrigin("*"), null);
+
+  // Valid new production origin
+  const okReq = new Request(expected + "/api/auth", {
+    method: "POST",
+    headers: { origin: expected },
+  });
+  assert.doesNotThrow(() => sameOrigin(okReq, expected + "/"));
+
+  // Old domain rejected strictly
+  const oldReq = new Request(expected + "/api/auth", {
+    method: "POST",
+    headers: { origin: "https://forge-ai-web.forgeai08.workers.dev" },
+  });
+  assert.throws(() => sameOrigin(oldReq, expected), /Untrusted request origin/);
+
+  // Mismatched Origin rejected even if Referer matches
+  const spoofReq = new Request(expected + "/api/auth", {
+    method: "POST",
+    headers: {
+      origin: "https://evil.example",
+      referer: expected + "/auth",
+    },
+  });
+  assert.throws(() => sameOrigin(spoofReq, expected), /Untrusted request origin/);
+
+  // Origin: null rejected
+  const nullReq = new Request(expected + "/api/auth", {
+    method: "POST",
+    headers: { origin: "null" },
+  });
+  assert.throws(() => sameOrigin(nullReq, expected), /Untrusted request origin/);
+
+  // Missing Origin with matching Referer allowed (same-origin fallback)
+  const refererOnlyOk = new Request(expected + "/api/auth", {
+    method: "POST",
+    headers: { referer: expected + "/auth" },
+  });
+  assert.doesNotThrow(() => sameOrigin(refererOnlyOk, expected));
+
+  // Missing both Origin and Referer rejected
+  const missingBoth = new Request(expected + "/api/auth", { method: "POST" });
+  assert.throws(() => sameOrigin(missingBoth, expected), /Untrusted request origin/);
+
+  // Wrangler config uses renamed Worker name
+  const wrangler = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "wrangler.jsonc"), "utf8"),
+  );
+  assert.equal(wrangler.name, "orivelo-ai-web");
 });
 
 test("isView allows only known workspace views", () => {

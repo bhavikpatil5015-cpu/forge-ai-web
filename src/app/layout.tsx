@@ -30,13 +30,17 @@ function resolveMetadataBase(): URL {
     try {
       const parsed = new URL(raw);
       if (parsed.protocol === "https:" || parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") {
-        return parsed;
+        return new URL(parsed.origin);
       }
     } catch {
-      /* Fallback to localhost */
+      /* Fallback below */
     }
   }
-  return new URL("http://localhost:3000");
+  return new URL(
+    process.env.NODE_ENV === "production"
+      ? BRAND.productionUrl
+      : "http://localhost:3000",
+  );
 }
 
 export const metadata: Metadata = {

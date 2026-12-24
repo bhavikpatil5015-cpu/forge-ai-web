@@ -169,7 +169,9 @@ export async function complete(
           Accept: "text/event-stream",
           ...(openrouter
             ? {
-                "HTTP-Referer": process.env.APP_ORIGIN?.trim() || "https://orivelo.ai",
+                "HTTP-Referer":
+                  process.env.APP_ORIGIN?.trim() ||
+                  "https://orivelo-ai-web.forgeai08.workers.dev",
                 "X-Title": "Orivelo AI",
               }
             : {}),

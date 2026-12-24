@@ -7,7 +7,7 @@
 ![Cloudflare Workers](https://img.shields.io/badge/OpenNext-Cloudflare%20Workers-f38020?logo=cloudflare)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-**Live App:** https://forge-ai-web.forgeai08.workers.dev/
+**Live App:** https://orivelo-ai-web.forgeai08.workers.dev/
 
 Independent Next.js web application for the **Orivelo AI** platform, backed by Supabase (`forge-ai-web` / `xmcbdyslpsnjkkqphpvx`) and configured for Cloudflare Workers deployment via OpenNext. It provides email/password authentication, PostgreSQL persistence, a private attachment bucket, multi-agent Dev Team workflows, and authenticated Realtime sync.
 
@@ -54,7 +54,7 @@ After hosted setup and permission to start the service, use the existing pnpm in
 ## Kado Managed Free inference (Phase 4)
 
 Create a Managed Free API key for Orivelo AI Web at [Kado](https://kado.so/dashboard/keys).
-Set these **runtime secrets** on the `forge-ai-web` Cloudflare Worker (or in
+Set these **runtime secrets** on the `orivelo-ai-web` Cloudflare Worker (or in
 the Git-ignored local environment for development):
 
 - `KADO_API_KEY`: the Managed Free key, not a BYOK key.

@@ -3,6 +3,7 @@ export const BRAND = {
   shortName: "Orivelo",
   tagline: "Intelligence Without Boundaries.",
   domain: "orivelo.in",
+  productionUrl: "https://orivelo-ai-web.forgeai08.workers.dev",
   title: "Orivelo AI — Intelligence Without Boundaries.",
   description:
     "Build, inspect, and plan software in one focused workspace with Orivelo Studio, local QuickJS execution, diffs, checkpoints, and automatic intent routing.",

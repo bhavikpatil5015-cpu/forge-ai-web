@@ -24,13 +24,34 @@ export function admin(
       .includes(id)
   );
 }
+export function normalizeOrigin(raw?: string | null): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 export function sameOrigin(req: Request, origin: string) {
-  const expected = origin.replace(/\/+$/, "");
-  if (
-    req.method !== "GET" &&
-    (!expected || req.headers.get("origin") !== expected)
-  )
-    throw new Problem(403, "Untrusted request origin.");
+  const expected = normalizeOrigin(origin);
+  if (req.method === "GET" || req.method === "HEAD") return;
+  if (!expected) throw new Problem(403, "Untrusted request origin.");
+
+  const requestOriginHeader = req.headers.get("origin");
+  if (requestOriginHeader !== null) {
+    const actual = normalizeOrigin(requestOriginHeader);
+    if (actual !== expected) throw new Problem(403, "Untrusted request origin.");
+    return;
+  }
+
+  const referer = normalizeOrigin(req.headers.get("referer"));
+  if (referer === expected) return;
+
+  throw new Problem(403, "Untrusted request origin.");
 }
 export async function bytes(req: Request | Response, max: number) {
   if (!req.body || Number(req.headers.get("content-length")) > max)
