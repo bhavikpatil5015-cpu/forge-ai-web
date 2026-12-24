@@ -281,7 +281,7 @@ Local verification passed `pnpm typecheck`, `pnpm lint` (0 errors, 0 warnings), 
 
 ## Phase 5.1 — Guarded Tool Execution, Honest Checks & CI Fix (Local)
 
-**Status — implemented locally; verification & CI pending completion.** See [PHASE5.1.md](PHASE5.1.md) for full matrix and blockers.
+**Status — verified locally (`129/129` tests, `0` warnings, `pnpm build`, Chromium `390/768/1440px`); Linux CI triggered.** See [PHASE5.1.md](PHASE5.1.md) for full matrix and blockers.
 
 - Fixed `9d7fb38` Linux CI failure in `tests/phase4.3-ui.test.mjs` (landing FAQ moved to `landing-experience.tsx`).
 - Added `executeGuardedToolCall()` and `truncateToolOutput()` to `src/lib/engine/cline-adapter.ts`.

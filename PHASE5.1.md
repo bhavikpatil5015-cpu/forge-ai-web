@@ -40,4 +40,9 @@
 | Hosted Supabase migrations & live deployment | **blocked (approval/access)** | Pending migrations preserved untouched in [PHASE4.md](PHASE4.md). |
 
 ## 4. Verification Status
-- `pnpm typecheck && pnpm lint && pnpm test && pnpm build && node tests/studio-browser.mjs && pnpm test:browser`: running in current batch.
+- `pnpm typecheck`: passed (0 errors)
+- `pnpm lint`: passed (0 errors, **0 warnings**)
+- `pnpm test`: **129 / 129** passed (including fixed `tests/phase4.3-ui.test.mjs` and new `tests/phase5.1-runtime.test.mjs`)
+- `pnpm build` (`next build --webpack`): passed (`19/19` static pages, **0 warnings**)
+- `node tests/studio-browser.mjs`: passed at `390`, `768`, and `1440` px
+- `pnpm test:browser`: passed at `390`, `768`, and `1440` px (auth, isolation, two-tab SQL sync, navigation, click, scroll, JPEGs)
