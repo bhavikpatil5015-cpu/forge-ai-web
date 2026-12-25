@@ -1,8 +1,9 @@
 /* Orivelo AI Web — Premium Monochrome Dual-Mode Theme */
 /* Built with neutral OKLCH light+dark tokens, ruled lists, moulded 6px keys, and Red Hat Display / Text / Mono. */
-/* Hallmark · waive 64: monospace is real material in Code Studio, diffs, terminals, and file paths */
+/* Hallmark · waive 64: monospace is real material in the IDE, diffs, terminals, and file paths */
 
 @import "tailwindcss" source("..");
+@import "./ide.css";
 
 /* ==========================================================================
    OKLCH Dual-Mode Monochrome Token System

@@ -489,11 +489,11 @@ export function Settings({
           <div className="card task-panel">
             <h3>Development</h3>
             <p className="muted">
-              Code Studio editor, local storage, and checkpoint defaults.
+              IDE editor, local storage, and checkpoint defaults.
             </p>
             <div className="settings-row">
               <div className="settings-row-info">
-                <strong>Local Code Studio projects</strong>
+                <strong>Local IDE projects</strong>
                 <span>
                   {localProjects.length} project{localProjects.length === 1 ? "" : "s"} currently stored in this browser.
                 </span>
@@ -503,7 +503,7 @@ export function Settings({
             <div className="settings-row">
               <div className="settings-row-info">
                 <strong>Editor &amp; auto-save</strong>
-                <span>CodeMirror 6 with syntax highlighting, folding, search/replace, and automatic local persistence on change.</span>
+                <span>Monaco Editor with syntax highlighting, TypeScript/JavaScript intelligence, diagnostics, split view, command palette, and automatic local persistence.</span>
               </div>
               <span className="pill pill-success">Enabled</span>
             </div>

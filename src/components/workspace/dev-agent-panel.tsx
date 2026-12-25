@@ -302,9 +302,9 @@ export function DevAgentPanel({
               type="button"
               className="pill"
               onClick={onOpenStudio}
-              title="Open Orivelo Studio"
+              title="Open in IDE"
             >
-              <Code2 size={12} /> Studio
+              <Code2 size={12} /> Open in IDE
             </button>
           )}
         </div>

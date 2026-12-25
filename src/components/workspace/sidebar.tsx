@@ -29,7 +29,7 @@ import {
 export const names: Record<View, string> = {
   assistant: "Assistant",
   agent: "Agent",
-  studio: "Code Studio",
+  studio: "IDE",
   team: "Dev Team",
   lab: "Intelligence Lab",
   operations: "Automations",
@@ -341,10 +341,10 @@ export const Sidebar = memo(function Sidebar({
               type="button"
               className={`side-link ${view === "studio" ? "active-soft" : ""}`}
               onClick={() => navigate("studio")}
-              title="Open Code Studio"
+              title="Open IDE"
             >
               <Code2 size={14} />
-              <span>Code Studio</span>
+              <span>IDE</span>
             </button>
           </div>
 

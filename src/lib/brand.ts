@@ -6,13 +6,13 @@ export const BRAND = {
   productionUrl: "https://orivelo-ai-web.forgeai08.workers.dev",
   title: "Orivelo AI — Intelligence Without Boundaries.",
   description:
-    "Build, inspect, and plan software in one focused workspace with Orivelo Studio, local QuickJS execution, diffs, checkpoints, and automatic intent routing.",
+    "Build, inspect, and plan software in one focused workspace with Orivelo IDE, local QuickJS execution, diffs, checkpoints, and automatic intent routing.",
   ogDescription:
-    "Build, inspect, and plan software in one focused workspace with Orivelo Studio, local QuickJS execution, diffs, checkpoints, and verified cloud sync.",
+    "Build, inspect, and plan software in one focused workspace with Orivelo IDE, local QuickJS execution, diffs, checkpoints, and verified cloud sync.",
   year: "2026",
   products: {
     chat: "Orivelo Chat",
-    studio: "Orivelo Studio",
+    studio: "Orivelo IDE",
     agent: "Orivelo Agents",
     labs: "Orivelo Labs",
     models: "Orivelo Models",

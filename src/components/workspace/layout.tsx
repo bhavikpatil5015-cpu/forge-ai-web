@@ -13,7 +13,7 @@ import { useWorkspace } from "./use-workspace";
 import { useConversations } from "./use-conversations";
 import { AgentWorkspace, AssistantWorkspace } from "./chat-workspace";
 import { projectMemory } from "@/lib/project-memory";
-import { CodeStudio } from "./code-studio";
+import { IdeWorkspace } from "./ide/ide-workspace";
 import { Modules } from "./modules";
 
 export function Workspace({
@@ -224,7 +224,7 @@ export function Workspace({
                 onOpenStudio={() => navigate("studio")}
               />
             ) : view === "studio" ? (
-              <CodeStudio memory={memory} key={userId} userId={userId} />
+              <IdeWorkspace memory={memory} key={userId} userId={userId} />
             ) : view === "team" || view === "operations" ? (
               <AgentWorkspace
                 userId={userId}

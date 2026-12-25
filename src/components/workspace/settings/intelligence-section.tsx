@@ -107,7 +107,7 @@ export function IntelligenceSection({
         <div className="settings-row-info">
           <strong>Orivelo Cortex</strong>
           <span>
-            Static local project analysis works inside Code Studio. CodeGraph 2.0
+            Static local project analysis works inside the IDE. CodeGraph 2.0
             runs in a browser Web Worker.
           </span>
         </div>
