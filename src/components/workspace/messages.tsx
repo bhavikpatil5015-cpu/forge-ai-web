@@ -1,4 +1,4 @@
-import { memo, useRef, useEffect, useState } from "react";
+import { memo, useRef, useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -11,10 +11,25 @@ import {
 } from "lucide-react";
 import { copyResponse, type Message } from "@/lib/workspace";
 import { tokenizeCode } from "@/lib/code-highlight";
+import {
+  closeIncompleteMarkdown,
+  splitMarkdownBlocks,
+} from "@/lib/stream-markdown";
 import { OriveloLogo } from "@/components/orivelo-logo";
 import { BRAND } from "@/lib/brand";
-import { ChatArtifactsPanel, ExecutionTimeline } from "./chat-artifacts";
+import type { Progress } from "@/lib/orivelo-service";
+import {
+  ChatArtifactsPanel,
+  ExecutionTimeline,
+  LiveTerminalPreview,
+} from "./chat-artifacts";
 import type { Chat } from "./use-conversations";
+
+const REMARK_PLUGINS = [remarkGfm];
+const DISALLOWED_ELEMENTS = ["img"];
+const STREAM_HIGHLIGHT_LIMIT = 4000;
+const STATIC_HIGHLIGHT_LIMIT = 24000;
+const AUTO_SCROLL_THRESHOLD_PX = 96;
 
 function formatTime(ts: number) {
   try {
@@ -27,9 +42,24 @@ function formatTime(ts: number) {
   }
 }
 
-function CodeBlock({ children }: { children?: React.ReactNode }) {
+const CodeBlock = memo(function CodeBlock({
+  children,
+  streaming = false,
+}: {
+  children?: React.ReactNode;
+  streaming?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const preRef = useRef<HTMLPreElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   let language = "code";
   let rawCode = "";
@@ -54,8 +84,12 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
       rawCode = children.props.children;
     }
   }
-  const highlighted =
-    rawCode && rawCode.length <= 24000 ? tokenizeCode(rawCode) : null;
+
+  const limit = streaming ? STREAM_HIGHLIGHT_LIMIT : STATIC_HIGHLIGHT_LIMIT;
+  const highlighted = useMemo(() => {
+    if (!rawCode || rawCode.length > limit) return null;
+    return tokenizeCode(rawCode);
+  }, [rawCode, limit]);
 
   async function handleCopy() {
     const text = preRef.current?.textContent ?? "";
@@ -63,7 +97,8 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
     } catch {
       setCopied(false);
     }
@@ -102,29 +137,92 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
       </pre>
     </div>
   );
-}
+});
 
-const Markdown = memo(function Markdown({ content }: { content: string }) {
+const staticMarkdownComponents = {
+  a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
+    <a
+      href={href?.startsWith("https://") ? href : undefined}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      {children}
+    </a>
+  ),
+  pre: ({ children }: { children?: React.ReactNode }) => (
+    <CodeBlock>{children}</CodeBlock>
+  ),
+};
+
+const streamingMarkdownComponents = {
+  a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
+    <a
+      href={href?.startsWith("https://") ? href : undefined}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      {children}
+    </a>
+  ),
+  pre: ({ children }: { children?: React.ReactNode }) => (
+    <CodeBlock streaming>{children}</CodeBlock>
+  ),
+};
+
+const MarkdownBlock = memo(function MarkdownBlock({
+  content,
+  streaming = false,
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
   return (
     <ReactMarkdown
       skipHtml
-      disallowedElements={["img"]}
-      components={{
-        a: ({ href, children }) => (
-          <a
-            href={href?.startsWith("https://") ? href : undefined}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            {children}
-          </a>
-        ),
-        pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-      }}
-      remarkPlugins={[remarkGfm]}
+      disallowedElements={DISALLOWED_ELEMENTS}
+      components={
+        streaming ? streamingMarkdownComponents : staticMarkdownComponents
+      }
+      remarkPlugins={REMARK_PLUGINS}
     >
       {content}
     </ReactMarkdown>
+  );
+});
+
+const Markdown = memo(function Markdown({
+  content,
+  streaming = false,
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
+  const { stableBlocks, activeBlock } = useMemo(
+    () => splitMarkdownBlocks(content),
+    [content],
+  );
+
+  const safeActive = useMemo(
+    () => (streaming ? closeIncompleteMarkdown(activeBlock) : activeBlock),
+    [activeBlock, streaming],
+  );
+
+  if (!content) return null;
+
+  return (
+    <>
+      {stableBlocks.map((block, i) => (
+        <MarkdownBlock key={i} content={block} />
+      ))}
+      {safeActive && (
+        <div
+          key={`active-${stableBlocks.length}`}
+          className={streaming ? "stream-block-active" : undefined}
+        >
+          <MarkdownBlock content={safeActive} streaming={streaming} />
+        </div>
+      )}
+    </>
   );
 });
 
@@ -232,35 +330,200 @@ const MessageRenderer = memo(function MessageRenderer({
   );
 });
 
+const StreamingMessage = memo(function StreamingMessage({
+  busy,
+  progress,
+  onStop,
+}: {
+  busy: boolean;
+  progress?: Progress;
+  onStop: () => void;
+}) {
+  const hasContent = Boolean(progress?.content);
+  const stageText = progress?.stage ?? "Starting…";
+
+  return (
+    <div className="message assistant stream-card" aria-live="polite">
+      <span className="assistant-avatar" aria-hidden="true">
+        <OriveloLogo size={20} />
+      </span>
+      <div className="assistant-body">
+        <div className="thinking-row" role="status">
+          {busy && (
+            <span className="thinking-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+          )}
+          <span>{hasContent && busy ? BRAND.name : stageText}</span>
+          {busy && (
+            <button type="button" className="pill" onClick={onStop}>
+              Cancel
+            </button>
+          )}
+        </div>
+        {progress?.timeline?.length ? (
+          <ExecutionTimeline
+            steps={progress.timeline}
+            defaultOpen
+            label="Cloud execution"
+          />
+        ) : (
+          !!progress?.steps?.length && (
+            <details className="run-log">
+              <summary>
+                Activity · {progress.steps.length} stages
+              </summary>
+              <ol>
+                {progress.steps.map((stage, i) => (
+                  <li key={i}>{stage}</li>
+                ))}
+              </ol>
+            </details>
+          )
+        )}
+        {!!progress?.logs?.length && (
+          <LiveTerminalPreview logs={progress.logs} />
+        )}
+        {progress?.site && (
+          <div className="run-log">
+            {progress.site}
+            {progress.image && (
+              <details className="browser-frame">
+                <summary>
+                  Browser capture
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    alt="Rendered page capture"
+                    src={"data:image/jpeg;base64," + progress.image}
+                  />
+                </summary>
+              </details>
+            )}
+          </div>
+        )}
+        {hasContent && progress?.content && (
+          <div className="markdown stream-markdown">
+            <Markdown content={progress.content} streaming={busy} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
 export const MessageList = memo(function MessageList({
   messages,
   userId,
+  streaming,
+  progress,
+  onStop,
   ...actions
-}: Actions & { messages: Message[]; userId?: string }) {
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const last = messages.at(-1)?.id;
+}: Actions & {
+  messages: Message[];
+  userId?: string;
+  streaming?: boolean;
+  progress?: Progress;
+  onStop?: () => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const autoScrollRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+  const scrollRafRef = useRef<number | null>(null);
+  const lastMsgId = messages.at(-1)?.id;
+  const streamLen = progress?.content?.length ?? 0;
 
+  // Track manual user scroll intent so auto-scroll immediately yields upward.
   useEffect(() => {
-    const el = bottomRef.current;
-    if (!el) return;
-    const scroller = el.closest(".chat-feed");
-    if (!scroller) {
-      el.scrollIntoView({ behavior: "smooth" });
-      return;
-    }
+    const el = containerRef.current;
+    const scroller = el?.closest<HTMLElement>(".chat-feed");
+    if (!scroller) return;
+
+    lastScrollTopRef.current = scroller.scrollTop;
+
+    const updateIntent = () => {
+      const top = scroller.scrollTop;
+      const distance = scroller.scrollHeight - top - scroller.clientHeight;
+      if (top < lastScrollTopRef.current - 4) {
+        // User scrolled upward — immediately stop automatic scrolling.
+        autoScrollRef.current = false;
+      } else if (distance <= AUTO_SCROLL_THRESHOLD_PX) {
+        // User returned to the bottom — smoothly re-engage auto-scroll.
+        autoScrollRef.current = true;
+      }
+      lastScrollTopRef.current = top;
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY < 0) autoScrollRef.current = false;
+    };
+
+    scroller.addEventListener("scroll", updateIntent, { passive: true });
+    scroller.addEventListener("wheel", onWheel, { passive: true });
+
+    return () => {
+      scroller.removeEventListener("scroll", updateIntent);
+      scroller.removeEventListener("wheel", onWheel);
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
+
+  // Discrete jump when a new message is added (e.g., user sends a prompt).
+  useEffect(() => {
+    if (!autoScrollRef.current) return;
+    const el = containerRef.current;
+    const scroller = el?.closest<HTMLElement>(".chat-feed");
+    if (!scroller) return;
+
     const distance =
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-    if (distance < 180) {
-      el.scrollIntoView({ behavior: "smooth" });
+    if (distance > 16) {
+      const reduced =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      scroller.scrollTo({
+        top: scroller.scrollHeight,
+        behavior: reduced ? "auto" : "smooth",
+      });
     }
-  }, [last]);
+  }, [lastMsgId]);
+
+  // Frame-synchronized scroll tracking during streaming (zero jitter/shaking).
+  useEffect(() => {
+    if (!streaming && !progress) return;
+    if (!autoScrollRef.current) return;
+    if (scrollRafRef.current !== null) return;
+
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      if (!autoScrollRef.current) return;
+      const scroller = containerRef.current?.closest(".chat-feed");
+      if (!scroller) return;
+      const target = scroller.scrollHeight - scroller.clientHeight;
+      if (target > scroller.scrollTop) {
+        scroller.scrollTop = target;
+        lastScrollTopRef.current = scroller.scrollTop;
+      }
+    });
+  }, [streaming, progress, streamLen]);
 
   return (
-    <div className="message-stream">
+    <div ref={containerRef} className="message-stream">
       {messages.map((m) => (
         <MessageRenderer key={m.id} m={m} userId={userId} {...actions} />
       ))}
-      <div ref={bottomRef} />
+      {(streaming || progress) && onStop && (
+        <StreamingMessage
+          busy={Boolean(streaming)}
+          progress={progress}
+          onStop={onStop}
+        />
+      )}
     </div>
   );
 });

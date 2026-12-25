@@ -1994,6 +1994,7 @@ kbd {
   flex-direction: column;
   gap: 18px;
   padding: 4px 0 16px;
+  overflow-anchor: auto;
 }
 
 .message {
@@ -2115,7 +2116,24 @@ kbd {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  margin-top: 12px;
+  contain: layout style;
+}
+
+.stream-markdown {
+  margin-top: 6px;
+}
+
+.stream-block-active {
+  animation: orivelo-stream-reveal 220ms var(--ease-out) both;
+}
+
+@keyframes orivelo-stream-reveal {
+  from {
+    opacity: 0.42;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .thinking-row {
@@ -2124,6 +2142,7 @@ kbd {
   gap: 8px;
   font-size: 12.5px;
   color: var(--color-muted);
+  min-height: 22px;
 }
 
 .thinking-dots {
@@ -2132,19 +2151,27 @@ kbd {
 }
 
 .thinking-dots i {
-  width: 5px;
-  height: 5px;
+  width: 4.5px;
+  height: 4.5px;
   border-radius: var(--r-pill);
-  background: var(--color-accent);
-  animation: orivelo-pulse 1.2s infinite ease-in-out;
+  background: var(--color-muted);
+  animation: orivelo-pulse 1.35s infinite ease-in-out;
 }
 
-.thinking-dots i:nth-child(2) { animation-delay: 160ms; }
-.thinking-dots i:nth-child(3) { animation-delay: 320ms; }
+.thinking-dots i:nth-child(2) { animation-delay: 180ms; }
+.thinking-dots i:nth-child(3) { animation-delay: 360ms; }
 
 @keyframes orivelo-pulse {
-  0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
-  40% { opacity: 1; transform: scale(1); }
+  0%, 80%, 100% { opacity: 0.28; }
+  40% { opacity: 0.92; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream-block-active,
+  .thinking-dots i {
+    animation: none;
+    opacity: 1;
+  }
 }
 
 /* Markdown & Code Blocks */

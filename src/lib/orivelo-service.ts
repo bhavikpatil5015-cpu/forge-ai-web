@@ -53,8 +53,7 @@ export async function generateText(
     throw Error((await response.json()).error || "Unable to start generation.");
   const dedupe = createEventDeduplicator(0);
   let content = "",
-    stage = "Starting",
-    last = 0;
+    stage = "Starting";
   let site: string | undefined,
     image: string | undefined,
     persistenceMode: "supabase" | "isolate-memory" | undefined;
@@ -86,7 +85,7 @@ export async function generateText(
     }
     if (event.delta) content += event.delta;
     if (event.done && content) return content;
-    if (event.stage || Date.now() - last > 48) {
+    if (event.stage || event.delta) {
       report({
         stage,
         content,
@@ -97,7 +96,6 @@ export async function generateText(
         persistenceMode,
         seq: event.seq,
       });
-      last = Date.now();
     }
   }
   throw Error("Stream interrupted. Retry the request.");

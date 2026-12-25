@@ -14,6 +14,10 @@ import { handleBrowserToolRequest } from "@/lib/sandbox/bridge-client";
 import { runCloudChatAgent } from "@/lib/cloud-runtime/chat-agent";
 import type { ChatArtifact, ExecutionTimelineStep } from "@/lib/cloud-runtime/types";
 import {
+  AdaptiveStreamBuffer,
+  prefersReducedMotion,
+} from "@/lib/stream-buffer";
+import {
   Pending,
   addPrompt,
   deliver,
@@ -94,6 +98,11 @@ export function useConversations(
       : undefined;
   const [pending] = useState(() => new Pending());
   const runtimeRef = useRef<UnifiedRuntimeController | null>(null);
+  const buffersRef = useRef<Map<string, AdaptiveStreamBuffer>>(new Map());
+  const streamMetaRef = useRef<Map<string, Progress>>(new Map());
+  const activeRunRef = useRef<
+    Map<string, { promptId: string; original?: Message }>
+  >(new Map());
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [drafts, setDrafts] = useState(() => new Map<string, Draft>());
   const [notice, setNotice] = useState("");
@@ -115,9 +124,29 @@ export function useConversations(
     });
     controller.initialize();
     runtimeRef.current = controller;
+    const buffers = buffersRef.current;
+    const streamMeta = streamMetaRef.current;
+    const activeRuns = activeRunRef.current;
+    const onVisibility = () => {
+      for (const buffer of buffers.values()) {
+        buffer.handleVisibilityChange();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
     return () => {
       mounted.current = false;
       clearTimeout(timer.current);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+      for (const buffer of buffers.values()) {
+        buffer.stop();
+      }
+      buffers.clear();
+      streamMeta.clear();
+      activeRuns.clear();
       pending.cancelMissing(new Set());
       controller.dispose();
       runtimeRef.current = null;
@@ -151,13 +180,68 @@ export function useConversations(
     ) {
       setBusy((s) => new Set(s).add(id));
       let finalStage = "Failed";
+      let delivered = false;
+      activeRunRef.current.set(id, { promptId: prompt.id, original });
+      const initialMeta: Progress = { stage: "Starting", content: "" };
+      streamMetaRef.current.set(id, initialMeta);
       setStreams((old) => ({
         ...old,
-        [id]: { stage: "Starting", content: "" },
+        [id]: initialMeta,
       }));
+      const prevBuffer = buffersRef.current.get(id);
+      if (prevBuffer) prevBuffer.stop();
+      let resolveDrain: (() => void) | null = null;
+      const buffer = new AdaptiveStreamBuffer({
+        reducedMotion: prefersReducedMotion(),
+        onUpdate: (rendered) => {
+          if (!mounted.current || signal.aborted) return;
+          const meta = streamMetaRef.current.get(id) ?? {
+            stage: "Responding",
+            content: "",
+          };
+          const next = { ...meta, content: rendered };
+          streamMetaRef.current.set(id, next);
+          setStreams((old) => ({ ...old, [id]: next }));
+        },
+        onComplete: () => {
+          resolveDrain?.();
+          resolveDrain = null;
+        },
+      });
+      buffersRef.current.set(id, buffer);
+      const waitForDrain = (finalText: string) =>
+        new Promise<void>((resolve) => {
+          if (signal.aborted || !mounted.current) {
+            resolve();
+            return;
+          }
+          resolveDrain = resolve;
+          buffer.complete(finalText);
+        });
       try {
         const report = (status: Progress) => {
-          if (!signal.aborted) setStreams((old) => ({ ...old, [id]: status }));
+          if (signal.aborted) return;
+          const currentMeta = streamMetaRef.current.get(id);
+          const nextMeta: Progress = {
+            ...status,
+            content: currentMeta?.content ?? "",
+          };
+          streamMetaRef.current.set(id, nextMeta);
+          const metaChanged =
+            !currentMeta ||
+            currentMeta.stage !== nextMeta.stage ||
+            currentMeta.site !== nextMeta.site ||
+            currentMeta.image !== nextMeta.image ||
+            (currentMeta.steps?.length ?? 0) !== (nextMeta.steps?.length ?? 0) ||
+            (currentMeta.logs?.length ?? 0) !== (nextMeta.logs?.length ?? 0) ||
+            currentMeta.timeline !== nextMeta.timeline ||
+            currentMeta.previewUrl !== nextMeta.previewUrl;
+          if (metaChanged) {
+            setStreams((old) => ({ ...old, [id]: nextMeta }));
+          }
+          if (status.content) {
+            buffer.push(status.content);
+          }
         };
         await saved;
         signal.throwIfAborted();
@@ -311,6 +395,14 @@ export function useConversations(
             ? generated
             : generated + (await syntaxWarning(generated));
         if (signal.aborted) return;
+        // Smoothly finish draining buffered content before committing to the message list
+        // so there is zero flash, raw-text swap, or component jump on completion.
+        if (!structured && content.trim()) {
+          await waitForDrain(content);
+          if (signal.aborted) return;
+        } else {
+          buffer.flush();
+        }
         const answer: Message = {
           id: makeId(),
           role: "assistant",
@@ -321,30 +413,43 @@ export function useConversations(
           ...(cloudTimeline?.length ? { executionTimeline: cloudTimeline } : {}),
         };
         finalStage = "Completed";
-        update((state) => deliver(state, id, answer, original));
+        delivered = true;
+        await update((state) => deliver(state, id, answer, original));
       } catch (error) {
         if (!signal.aborted) {
+          const partial = buffer.stop().trim();
           const msg = error instanceof Error ? error.message : "Response failed.";
           flash((original ? "Original response preserved. " : "") + msg);
           if (!original) {
             const failureAnswer: Message = {
               id: makeId(),
               role: "assistant",
-              content: `**Execution failed**\n\n${msg}\n\nCheck the error above and retry once resolved.`,
+              content: partial
+                ? `${partial}\n\n*Connection interrupted — partial response preserved.*`
+                : `**Execution failed**\n\n${msg}\n\nCheck the error above and retry once resolved.`,
               createdAt: Date.now(),
               replyTo: prompt.id,
             };
-            update((state) => deliver(state, id, failureAnswer));
+            delivered = true;
+            await update((state) => deliver(state, id, failureAnswer));
           }
         }
       } finally {
+        const activeBuffer = buffersRef.current.get(id);
+        if (activeBuffer === buffer) {
+          buffer.stop();
+          buffersRef.current.delete(id);
+        }
+        streamMetaRef.current.delete(id);
+        activeRunRef.current.delete(id);
         pending.finish(id, signal);
         if (mounted.current)
           setStreams((old) => {
             const next = { ...old };
             if (
-              old[id]?.site ||
-              old[id]?.steps?.some((s) => s.startsWith("Planned "))
+              !delivered &&
+              (old[id]?.site ||
+                old[id]?.steps?.some((s) => s.startsWith("Planned ")))
             ) {
               next[id] = {
                 ...old[id],
@@ -502,11 +607,27 @@ export function useConversations(
     },
     [current, pending, generate, update],
   );
+  const stop = useCallback(() => {
+    if (!current) return;
+    const id = current.id;
+    const buffer = buffersRef.current.get(id);
+    const rendered = buffer ? buffer.stop().trim() : "";
+    const meta = activeRunRef.current.get(id);
+    pending.stop(id);
+    if (rendered && meta && !meta.original) {
+      const partialAnswer: Message = {
+        id: makeId(),
+        role: "assistant",
+        content: rendered,
+        createdAt: Date.now(),
+        replyTo: meta.promptId,
+      };
+      void update((state) => deliver(state, id, partialAnswer));
+    }
+  }, [current, pending, update]);
   return {
     progress: current ? streams[current.id] : undefined,
-    stop: () => {
-      if (current) pending.stop(current.id);
-    },
+    stop,
     retry,
     structured,
     setStructured,

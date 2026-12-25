@@ -2,8 +2,6 @@ import { DevAgentPanel } from "./dev-agent-panel";
 import type { Conversation, Mode } from "@/lib/workspace";
 import { MessageList } from "./messages";
 import { Composer } from "./composer";
-import { OriveloLogo } from "@/components/orivelo-logo";
-import { ExecutionTimeline, LiveTerminalPreview } from "./chat-artifacts";
 import type { Chat } from "./use-conversations";
 
 type Props = {
@@ -82,95 +80,21 @@ function ChatWorkspace({
   return (
     <div className="chat-shell">
       <div className="chat-feed">
-        {!current?.messages.length ? (
+        {!current?.messages.length && !busy && !chat.progress ? (
           welcome
         ) : (
           <MessageList
-            key={current.id}
-            messages={current.messages}
+            key={current?.id ?? "pending"}
+            messages={current?.messages ?? []}
             busy={busy}
             regenerate={regenerate}
             flash={flash}
             retry={chat.retry}
             userId={userId}
+            streaming={busy}
+            progress={chat.progress}
+            onStop={chat.stop}
           />
-        )}
-
-        {(busy || chat.progress) && (
-          <div className="stream-card">
-            <span className="assistant-avatar" aria-hidden="true">
-              <OriveloLogo size={20} />
-            </span>
-            <div className="assistant-body">
-              <div className="thinking-row" role="status">
-                {busy && (
-                  <span className="thinking-dots" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                )}
-                <span>{chat.progress?.stage ?? "Starting…"}</span>
-                {busy && (
-                  <button type="button" className="pill" onClick={chat.stop}>
-                    Cancel
-                  </button>
-                )}
-              </div>
-              {chat.progress?.timeline?.length ? (
-                <ExecutionTimeline
-                  steps={chat.progress.timeline}
-                  defaultOpen
-                  label="Cloud execution"
-                />
-              ) : (
-                !!chat.progress?.steps?.length && (
-                  <details className="run-log">
-                    <summary>
-                      Activity · {chat.progress.steps.length} stages
-                    </summary>
-                    <ol>
-                      {chat.progress.steps.map((stage, i) => (
-                        <li key={i}>{stage}</li>
-                      ))}
-                    </ol>
-                  </details>
-                )
-              )}
-              {!!chat.progress?.logs?.length && (
-                <LiveTerminalPreview logs={chat.progress.logs} />
-              )}
-              {chat.progress?.site && (
-                <div className="run-log">
-                  {chat.progress.site}
-                  {chat.progress.image && (
-                    <details className="browser-frame">
-                      <summary>
-                        Browser capture
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          alt="Rendered page capture"
-                          src={"data:image/jpeg;base64," + chat.progress.image}
-                        />
-                      </summary>
-                    </details>
-                  )}
-                </div>
-              )}
-              {chat.progress?.content && (
-                <div
-                  style={{
-                    whiteSpace: "pre-wrap",
-                    marginTop: 8,
-                    fontSize: 14,
-                    lineHeight: 1.6,
-                  }}
-                >
-                  {chat.progress.content}
-                </div>
-              )}
-            </div>
-          </div>
         )}
       </div>
 
