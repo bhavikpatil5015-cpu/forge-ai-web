@@ -69,6 +69,7 @@ export interface RouteContextSignals {
   projectFileCount?: number;
   freeOnly?: boolean;
   clineAvailable?: boolean;
+  daytonaAvailable?: boolean;
 }
 
 export interface PromptClassification {

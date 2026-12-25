@@ -52,7 +52,7 @@ test("Phase 6.2: IDE language metadata maps Monaco languages accurately", async 
   assert.equal(getLanguageForPath("notes.unknown").id, "plaintext");
 });
 
-test("Phase 6.2: IDE terminal uses honest local-only runtime adapter and never simulates execution", () => {
+test("Phase 6.2: IDE terminal uses Daytona runtime adapter with honest fallback and never simulates execution", () => {
   const term = fs.readFileSync(
     path.join(root, "src/components/workspace/ide/ide-terminal.tsx"),
     "utf8",
@@ -63,8 +63,9 @@ test("Phase 6.2: IDE terminal uses honest local-only runtime adapter and never s
   );
   assert.equal(term.includes("@xterm/xterm"), true);
   assert.equal(term.includes("@xterm/addon-fit"), true);
-  assert.equal(term.includes("localIdeRuntimeAdapter"), true);
-  assert.equal(term.includes("Cloud shell execution is disabled"), true);
+  assert.equal(term.includes("daytonaIdeRuntimeAdapter"), true);
+  assert.equal(term.includes("Daytona Linux cloud runtime"), true);
+  assert.equal(adapter.includes("daytona"), true);
   assert.equal(adapter.includes("local-disabled"), true);
   assert.equal(adapter.includes("e2b"), false);
 });

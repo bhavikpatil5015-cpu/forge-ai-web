@@ -1,14 +1,16 @@
 /**
- * Orivelo AI — IDE Runtime Interface (Local-First)
+ * Orivelo AI — IDE Runtime Adapter (Daytona Cloud Linux + Local Fallback)
  *
- * Clean, provider-agnostic contract bridging the IDE terminal & status bar.
- * Remote cloud shell execution is disabled in this build (no external runtime
- * provider). Browser-local editing and QuickJS script execution remain active.
+ * Bridges the IDE terminal, file sync, dependency install, tests, and preview
+ * status bar to `/api/cloud/runtime` (backed by Daytona REST/Toolbox APIs
+ * with `DAYTONA_API_KEY` from Cloudflare Secrets).
  *
  * STRICT RULE: Never simulates command execution, builds, or tests.
+ * If `DAYTONA_API_KEY` is not configured, reports `unconfigured` honestly
+ * and points users to the browser-local QuickJS runner.
  */
 
-export type IdeRuntimeProviderId = "local-disabled";
+export type IdeRuntimeProviderId = "daytona" | "local-disabled";
 
 export type IdeRuntimeConnectionStatus =
   | "connected"
@@ -31,8 +33,10 @@ export interface IdeRuntimeSnapshot {
   status: IdeRuntimeConnectionStatus;
   label: string;
   detail: string;
+  sandboxId?: string | null;
   previewUrl: string | null;
   previewPort: number | null;
+  autoStopMinutes?: number;
   error?: string;
 }
 
@@ -41,6 +45,7 @@ export interface IdeCommandResult {
   output?: IdeRuntimeExecutionOutput;
   error?: string;
   category?: string;
+  sandboxId?: string;
 }
 
 export interface IdeRuntimeAdapter {
@@ -52,8 +57,18 @@ export interface IdeRuntimeAdapter {
     command: string,
     cwd?: string,
     timeoutMs?: number,
+    options?: { approved?: boolean },
   ): Promise<IdeCommandResult>;
+  syncFiles(
+    projectId: string,
+    files: ReadonlyArray<{ path: string; content: string }>,
+  ): Promise<{ ok: boolean; synced: string[]; skipped: string[]; error?: string }>;
+  getPreviewUrl(
+    projectId: string,
+    port: number,
+  ): Promise<{ ok: boolean; url?: string; error?: string }>;
   cancel(userId: string, projectId: string, pid: number): Promise<boolean>;
+  stop(projectId: string): Promise<boolean>;
   getLogs(userId: string, projectId: string, tailLines?: number): Promise<string>;
 }
 
@@ -62,34 +77,303 @@ const DISABLED_SNAPSHOT: IdeRuntimeSnapshot = {
   status: "unconfigured",
   label: "Local Mode",
   detail:
-    "Cloud shell execution is disabled. File editing, live preview, and QuickJS (Local) remain available.",
+    "DAYTONA_API_KEY is not configured. File editing, live preview, and QuickJS (Local) remain available.",
+  sandboxId: null,
   previewUrl: null,
   previewPort: null,
 };
 
-/**
- * Honest local-only runtime adapter: never fakes remote shell execution.
- */
-export const localIdeRuntimeAdapter: IdeRuntimeAdapter = {
-  provider: "local-disabled",
+function mapDaytonaStateToSnapshot(status: {
+  configured?: boolean;
+  state?: string;
+  sandboxId?: string | null;
+  previewUrl?: string | null;
+  previewPort?: number | null;
+  autoStopMinutes?: number;
+  message?: string;
+}): IdeRuntimeSnapshot {
+  if (!status.configured) return DISABLED_SNAPSHOT;
 
-  async getStatus() {
-    return DISABLED_SNAPSHOT;
+  switch (status.state) {
+    case "ready":
+      return {
+        provider: "daytona",
+        status: "connected",
+        label: "Daytona Linux",
+        detail:
+          status.message ||
+          `Cloud sandbox ready (auto-stop after ${status.autoStopMinutes ?? 15}m idle).`,
+        sandboxId: status.sandboxId ?? null,
+        previewUrl: status.previewUrl ?? null,
+        previewPort: status.previewPort ?? null,
+        autoStopMinutes: status.autoStopMinutes,
+      };
+    case "idle":
+    case "stopped":
+      return {
+        provider: "daytona",
+        status: "connected",
+        label: "Daytona (On-Demand)",
+        detail:
+          status.message ||
+          "Sandbox starts automatically on your first command or file sync.",
+        sandboxId: status.sandboxId ?? null,
+        previewUrl: null,
+        previewPort: null,
+        autoStopMinutes: status.autoStopMinutes,
+      };
+    case "provisioning":
+    case "starting":
+      return {
+        provider: "daytona",
+        status: "starting",
+        label: "Daytona Starting",
+        detail: status.message || "Starting Linux cloud sandbox…",
+        sandboxId: status.sandboxId ?? null,
+        previewUrl: null,
+        previewPort: null,
+        autoStopMinutes: status.autoStopMinutes,
+      };
+    case "terminated":
+      return {
+        provider: "daytona",
+        status: "connected",
+        label: "Daytona (On-Demand)",
+        detail:
+          "Previous sandbox stopped. A fresh Linux sandbox will start automatically on demand.",
+        sandboxId: null,
+        previewUrl: null,
+        previewPort: null,
+        autoStopMinutes: status.autoStopMinutes,
+      };
+    default:
+      return {
+        provider: "daytona",
+        status: "error",
+        label: "Daytona Error",
+        detail: status.message || "Unable to reach Daytona runtime.",
+        sandboxId: status.sandboxId ?? null,
+        previewUrl: null,
+        previewPort: null,
+        error: status.message,
+      };
+  }
+}
+
+/**
+ * Production Daytona IDE runtime adapter calling authenticated `/api/cloud/runtime`.
+ */
+export const daytonaIdeRuntimeAdapter: IdeRuntimeAdapter = {
+  provider: "daytona",
+
+  async getStatus(_userId, projectId) {
+    try {
+      const res = await fetch(
+        `/api/cloud/runtime?projectId=${encodeURIComponent(projectId)}`,
+        { method: "GET", credentials: "same-origin" },
+      );
+      if (!res.ok) {
+        if (res.status === 503) return DISABLED_SNAPSHOT;
+        const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+        return {
+          provider: "daytona",
+          status: "error",
+          label: "Daytona Unavailable",
+          detail: data.error || data.message || `HTTP ${res.status}`,
+          previewUrl: null,
+          previewPort: null,
+          error: data.error || data.message,
+        };
+      }
+      const data = (await res.json()) as {
+        status?: Parameters<typeof mapDaytonaStateToSnapshot>[0];
+      };
+      return mapDaytonaStateToSnapshot(data.status ?? {});
+    } catch (err) {
+      return {
+        provider: "daytona",
+        status: "disconnected",
+        label: "Offline",
+        detail: err instanceof Error ? err.message : "Network error",
+        previewUrl: null,
+        previewPort: null,
+      };
+    }
   },
 
-  async execute() {
-    return {
-      ok: false,
-      category: "disabled",
-      error:
-        "Cloud shell execution is disabled. Switch to the quickjs tab to run scripts locally in your browser.",
-    };
+  async execute(_userId, projectId, command, cwd, timeoutMs, options) {
+    try {
+      const res = await fetch("/api/cloud/runtime", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "exec",
+          projectId,
+          command,
+          cwd,
+          timeoutSeconds: timeoutMs
+            ? Math.max(1, Math.min(300, Math.round(timeoutMs / 1000)))
+            : 60,
+          approved: options?.approved,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        sandboxId?: string;
+        error?: string;
+        message?: string;
+        result?: {
+          exitCode: number;
+          stdout: string;
+          stderr: string;
+          durationMs: number;
+        };
+      };
+      if (!res.ok || !data.ok || !data.result) {
+        return {
+          ok: false,
+          category: res.status === 503 ? "unconfigured" : "runtime_error",
+          error: data.error || data.message || `HTTP ${res.status}`,
+        };
+      }
+      return {
+        ok: true,
+        sandboxId: data.sandboxId,
+        output: {
+          exitCode: data.result.exitCode,
+          stdout: data.result.stdout,
+          stderr: data.result.stderr,
+          durationMs: data.result.durationMs,
+        },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        category: "network",
+        error: err instanceof Error ? err.message : "Failed to execute command.",
+      };
+    }
+  },
+
+  async syncFiles(projectId, files) {
+    try {
+      const res = await fetch("/api/cloud/runtime", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync_files", projectId, files }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        synced?: string[];
+        skipped?: string[];
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return {
+          ok: false,
+          synced: [],
+          skipped: [],
+          error: data.error || data.message || `HTTP ${res.status}`,
+        };
+      }
+      return {
+        ok: true,
+        synced: data.synced ?? [],
+        skipped: data.skipped ?? [],
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        synced: [],
+        skipped: [],
+        error: err instanceof Error ? err.message : "File sync failed.",
+      };
+    }
+  },
+
+  async getPreviewUrl(projectId, port) {
+    try {
+      const res = await fetch("/api/cloud/runtime", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "preview_url", projectId, port }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        preview?: { url?: string };
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || !data.ok || !data.preview?.url) {
+        return {
+          ok: false,
+          error: data.error || data.message || "Preview URL unavailable.",
+        };
+      }
+      return { ok: true, url: data.preview.url };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to fetch preview URL.",
+      };
+    }
   },
 
   async cancel() {
     return false;
   },
 
+  async stop(projectId) {
+    try {
+      const res = await fetch("/api/cloud/runtime", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "stop", projectId }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async getLogs() {
+    return "";
+  },
+};
+
+/**
+ * Fallback local-only adapter preserved for offline tests & callers.
+ */
+export const localIdeRuntimeAdapter: IdeRuntimeAdapter = {
+  provider: "local-disabled",
+  async getStatus() {
+    return DISABLED_SNAPSHOT;
+  },
+  async execute() {
+    return {
+      ok: false,
+      category: "disabled",
+      error:
+        "DAYTONA_API_KEY is not configured. Switch to the quickjs tab to run scripts locally in your browser.",
+    };
+  },
+  async syncFiles() {
+    return { ok: false, synced: [], skipped: [], error: "Local mode only." };
+  },
+  async getPreviewUrl() {
+    return { ok: false, error: "Local mode only." };
+  },
+  async cancel() {
+    return false;
+  },
+  async stop() {
+    return false;
+  },
   async getLogs() {
     return "";
   },

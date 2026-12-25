@@ -22,6 +22,7 @@ import {
   type Turn,
 } from "@/server/intelligence";
 import { isFreeOnlyMode } from "@/server/providers";
+import { isDaytonaConfigured } from "@/server/daytona";
 import { parseStructuredActions } from "@/lib/sandbox/structured-actions";
 import { buildOriveloSystemPrompt } from "@/lib/system-context";
 
@@ -83,6 +84,10 @@ export const GET = route(async (req) => {
     return {
       ok: true,
       health: globalRuntimeSessions.health(),
+      daytona: {
+        provider: "daytona",
+        configured: isDaytonaConfigured(),
+      },
       route: getRouteDiagnostics(),
       toolBridge: globalToolBridge.stats(),
       timestamp: Date.now(),
@@ -178,6 +183,7 @@ export const POST = route(async (req) => {
       tools: {
         tavilyConfigured: Boolean(process.env.TAVILY_API_KEY?.trim()),
         browserEnabled: process.env.ORIVELO_BROWSER_FREE === "1",
+        daytonaConfigured: isDaytonaConfigured(),
         supabaseConfigured: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()),
         codeGraphAvailable: true,
         selfHealAvailable: true,

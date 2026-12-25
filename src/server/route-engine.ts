@@ -23,6 +23,7 @@ import {
   isModelInvalidated,
 } from "./model-registry.ts";
 import { isFreeOnlyMode } from "./providers.ts";
+import { isDaytonaConfigured } from "./daytona.ts";
 import { Problem } from "./security.ts";
 
 export const globalRouteTelemetry = new RoutePerformanceTracker();
@@ -313,6 +314,7 @@ export function getRouteDiagnostics() {
     engine: "orivelo-route",
     version: "5.3",
     freeOnly,
+    daytonaConfigured: isDaytonaConfigured(),
     cachedModels: cached ? cached.models.length : 0,
     cacheSource: cached?.source ?? "cold",
     trackedEntries: globalRouteTelemetry.snapshot().slice(0, 40),

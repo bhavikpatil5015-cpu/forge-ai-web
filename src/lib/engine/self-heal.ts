@@ -16,6 +16,11 @@ export type ErrorCategory =
   | "json_format"
   | "assertion"
   | "security"
+  | "dependency"
+  | "command_not_found"
+  | "port_in_use"
+  | "permission"
+  | "timeout"
   | "runtime"
   | "unknown";
 
@@ -104,6 +109,11 @@ export function classifyError(message: string, target = ""): ErrorDiagnosis {
     category = "security";
     rootCause = "Potential credential or secret literal detected in workspace source.";
     suggestedAction = "Remove hardcoded secret and use environment variables.";
+  } else if (/err_pnpm|npm err!|modulenotfounderror|no module named|cannot resolve package|could not find a version/i.test(lower)) {
+    category = "dependency";
+    rootCause = "Dependency installation or module resolution failed inside the Linux environment.";
+    suggestedAction = "Inspect package.json/requirements.txt and re-run dependency install in Daytona.";
+    autoRepairable = true;
   } else if (/missing referenced resources?|cannot find asset|404/i.test(message)) {
     category = "missing_asset";
     rootCause = "HTML references a local CSS or JS file that does not exist in the project.";
@@ -131,6 +141,23 @@ export function classifyError(message: string, target = ""): ErrorDiagnosis {
     category = "type";
     rootCause = "Value shape or TypeScript contract mismatch at call site.";
     suggestedAction = "Verify argument types, null checks, and exported signatures.";
+  } else if (/eaddrinuse|address already in use|port\s+\d+\s+(?:is\s+)?already/i.test(lower)) {
+    category = "port_in_use";
+    rootCause = "A preview server or process is already bound to the requested port.";
+    suggestedAction = "Choose a free port or stop the previous process inside the Daytona sandbox.";
+    autoRepairable = true;
+  } else if (/command not found|exit(?:ed with)?\s*(?:code\s*)?127|not recognized as/i.test(lower)) {
+    category = "command_not_found";
+    rootCause = "Required CLI binary or package script is not installed in the Daytona Linux sandbox.";
+    suggestedAction = "Install the missing package or run dependency installation before retrying.";
+  } else if (/eacces|permission denied/i.test(lower)) {
+    category = "permission";
+    rootCause = "File or directory permission denied in the sandbox workspace.";
+    suggestedAction = "Write files inside /home/daytona/workspace and avoid privileged paths.";
+  } else if (/timed out|timeout|etimedout/i.test(lower)) {
+    category = "timeout";
+    rootCause = "Command exceeded its execution timeout inside the sandbox.";
+    suggestedAction = "Optimize the command, run a narrower test target, or raise timeoutSeconds.";
   } else if (/assert|expect|received.*expected/i.test(lower)) {
     category = "assertion";
     rootCause = "Automated test assertion failed.";
