@@ -177,8 +177,10 @@ export async function runDaytonaChatAgent(
   const logEntries: TerminalLogEntry[] = [];
   const fileContents = new Map<string, string>();
   const changedFiles = new Set<string>();
+  const repeatedFailures = new Map<string, number>();
   const selfHeal = createSelfHealState(maxErrorRetries);
 
+  let workspaceRoot = "/home/daytona/workspace";
   let previewUrl: string | null = null;
   let previewPort: number | null = null;
   let lastModelUsed: string | null = null;
@@ -241,6 +243,9 @@ export async function runDaytonaChatAgent(
       ensureRes.error ||
         "Daytona cloud runtime is unavailable. Verify DAYTONA_API_KEY in server configuration.",
     );
+  }
+  if (typeof ensureRes.data.workspaceRoot === "string" && ensureRes.data.workspaceRoot.startsWith("/")) {
+    workspaceRoot = ensureRes.data.workspaceRoot;
   }
   setStep(
     "workspace",
@@ -432,7 +437,15 @@ export async function runDaytonaChatAgent(
           setStep("files", "done", `${changedFiles.size} file(s) synced`);
           toolResults.push(`[write_file] OK ${path} (${content.length} bytes)`);
         } else {
-          toolResults.push(`[write_file] ERROR: ${res.error}`);
+          const conciseErr = (res.error ?? "Write failed").slice(0, 180);
+          const sig = `write_file:${path}:${conciseErr.replace(/\d+/g, "#")}`;
+          const count = (repeatedFailures.get(sig) ?? 0) + 1;
+          repeatedFailures.set(sig, count);
+          setStep("files", "failed", conciseErr);
+          toolResults.push(`[write_file] ERROR: ${conciseErr}`);
+          if (count >= 2) {
+            throw new Error(`Stopped repeated failed write_file for "${path}": ${conciseErr}`);
+          }
         }
       } else if (toolName === "patch_file") {
         setStep("files", "running");
@@ -543,7 +556,7 @@ export async function runDaytonaChatAgent(
           logEntries.push({
             id: makeId("log"),
             command: String(res.data.command ?? "install"),
-            cwd: "/home/daytona/workspace",
+            cwd: workspaceRoot,
             stdout: String(execResult.stdout ?? ""),
             stderr: String(execResult.stderr ?? ""),
             exitCode: typeof execResult.exitCode === "number" ? execResult.exitCode : res.ok ? 0 : 1,
@@ -622,7 +635,7 @@ export async function runDaytonaChatAgent(
         const entry: TerminalLogEntry = {
           id: makeId("log"),
           command,
-          cwd: String(parsedInput.cwd ?? "/home/daytona/workspace"),
+          cwd: String(parsedInput.cwd ?? workspaceRoot),
           stdout: String(execResult?.stdout ?? ""),
           stderr: String(execResult?.stderr ?? res.error ?? ""),
           exitCode,

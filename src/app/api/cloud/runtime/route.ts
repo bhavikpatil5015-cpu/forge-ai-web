@@ -3,13 +3,11 @@ import { identity } from "@/server/auth";
 import { database } from "@/server/database";
 import { body, Problem, route } from "@/server/security";
 import {
-  DEFAULT_DAYTONA_WORKSPACE_ROOT,
-  DaytonaClient,
   DaytonaError,
   isDaytonaConfigured,
-  resolveSafeWorkspacePath,
 } from "@/server/daytona";
 import {
+  deleteProjectFile,
   deleteProjectSandbox,
   ensureProjectSandbox,
   executeInProjectSandbox,
@@ -17,9 +15,11 @@ import {
   getProjectRuntimeStatus,
   installProjectDependencies,
   listProjectSandboxFiles,
+  readProjectFile,
   runProjectTestsInSandbox,
   stopProjectSandbox,
   syncProjectFilesToSandbox,
+  writeProjectFile,
 } from "@/server/daytona-bridge";
 
 const projectIdSchema = z.string().trim().min(1).max(100);
@@ -164,7 +164,7 @@ export const POST = route(async (req) => {
           sandboxId: res.sandbox.id,
           state: res.sandbox.state,
           restored: res.restored,
-          workspaceRoot: DEFAULT_DAYTONA_WORKSPACE_ROOT,
+          workspaceRoot: (res as { workspaceRoot?: string }).workspaceRoot ?? "/home/daytona/workspace",
           persistenceMode: res.persistenceMode,
         };
       }
@@ -209,13 +209,10 @@ export const POST = route(async (req) => {
       }
 
       case "list_files": {
-        const targetDir = input.path
-          ? resolveSafeWorkspacePath(input.path)
-          : DEFAULT_DAYTONA_WORKSPACE_ROOT;
         const listed = await listProjectSandboxFiles(
           id,
           input.projectId,
-          targetDir,
+          input.path || undefined,
           { serviceClient, signal: req.signal },
         );
         return { ok: true, ...listed };
@@ -225,42 +222,36 @@ export const POST = route(async (req) => {
         if (!input.path) {
           throw new Problem(400, "path is required for read_file.");
         }
-        const abs = resolveSafeWorkspacePath(input.path);
-        const { sandbox } = await ensureProjectSandbox(id, input.projectId, {
+        const read = await readProjectFile(id, input.projectId, input.path, {
           serviceClient,
           signal: req.signal,
         });
-        const client = new DaytonaClient();
-        const content = await client.readFile(sandbox.id, abs, req.signal);
-        return { ok: true, sandboxId: sandbox.id, path: input.path, content };
+        return { ok: true, ...read };
       }
 
       case "write_file": {
         if (!input.path || typeof input.content !== "string") {
           throw new Problem(400, "path and content are required for write_file.");
         }
-        const abs = resolveSafeWorkspacePath(input.path);
-        const { sandbox } = await ensureProjectSandbox(id, input.projectId, {
-          serviceClient,
-          signal: req.signal,
-        });
-        const client = new DaytonaClient();
-        await client.writeFile(sandbox.id, abs, input.content, req.signal);
-        return { ok: true, sandboxId: sandbox.id, path: input.path };
+        const written = await writeProjectFile(
+          id,
+          input.projectId,
+          input.path,
+          input.content,
+          { serviceClient, signal: req.signal },
+        );
+        return { ok: true, ...written };
       }
 
       case "delete_file": {
         if (!input.path) {
           throw new Problem(400, "path is required for delete_file.");
         }
-        const abs = resolveSafeWorkspacePath(input.path);
-        const { sandbox } = await ensureProjectSandbox(id, input.projectId, {
+        const deleted = await deleteProjectFile(id, input.projectId, input.path, {
           serviceClient,
           signal: req.signal,
         });
-        const client = new DaytonaClient();
-        await client.deleteFile(sandbox.id, abs, req.signal);
-        return { ok: true, sandboxId: sandbox.id, path: input.path };
+        return { ok: true, ...deleted };
       }
 
       case "sync_files": {

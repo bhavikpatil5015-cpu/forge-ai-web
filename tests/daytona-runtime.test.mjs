@@ -372,6 +372,96 @@ test("No E2B dependencies or runtime imports remain in package.json or src/", ()
   assert.doesNotMatch(daytonaSrc, /\be2b\b/i);
 });
 
+test("resolveToolboxBaseUrl appends sandboxId when Daytona returns base proxy URL without it", async () => {
+  const requestedUrls = [];
+  const client = new DaytonaClient(
+    { apiKey: "dtn_test_key_root_cause_123456" },
+    async (url) => {
+      requestedUrls.push(String(url));
+      const u = new URL(String(url));
+      if (u.pathname === "/api/sandbox/sbx-real-1/toolbox-proxy-url") {
+        // Real Daytona API response omits /{sandboxId}!
+        return new Response(
+          JSON.stringify({ url: "https://proxy.app.daytona.io/toolbox" }),
+          { status: 200 },
+        );
+      }
+      if (u.pathname === "/toolbox/sbx-real-1/work-dir") {
+        return new Response(JSON.stringify({ dir: "/root" }), { status: 200 });
+      }
+      if (u.pathname === "/toolbox/sbx-real-1/files/folder") {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (u.pathname === "/toolbox/sbx-real-1/files/upload") {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response("Not found", { status: 404 });
+    },
+  );
+
+  const base = await client.resolveToolboxBaseUrl("sbx-real-1");
+  assert.equal(base, "https://proxy.app.daytona.io/toolbox/sbx-real-1");
+
+  const wd = await client.resolveWorkspaceRoot("sbx-real-1");
+  assert.equal(wd, "/root/workspace");
+
+  await client.writeFile("sbx-real-1", "/root/workspace/src/app.js", "console.log(1);");
+  assert.equal(
+    requestedUrls.some((u) =>
+      u.startsWith("https://proxy.app.daytona.io/toolbox/sbx-real-1/files/folder?path=%2Froot%2Fworkspace%2Fsrc"),
+    ),
+    true,
+  );
+  assert.equal(
+    requestedUrls.some((u) =>
+      u.startsWith("https://proxy.app.daytona.io/toolbox/sbx-real-1/files/upload?path=%2Froot%2Fworkspace%2Fsrc%2Fapp.js"),
+    ),
+    true,
+  );
+});
+
+test("writeFile captures exact HTTP status and sanitized error body without leaking key", async () => {
+  const secret = "dtn_leak_test_secret_999999";
+  const client = new DaytonaClient(
+    { apiKey: secret },
+    async (url) => {
+      const u = new URL(String(url));
+      if (u.pathname.endsWith("/toolbox-proxy-url")) {
+        return new Response(
+          JSON.stringify({ url: "https://proxy.app.daytona.io/toolbox" }),
+          { status: 200 },
+        );
+      }
+      if (u.pathname.endsWith("/files/folder")) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (u.pathname.endsWith("/files/upload")) {
+        return new Response(
+          JSON.stringify({ message: `permission denied for ${secret}` }),
+          { status: 403 },
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    },
+  );
+
+  await assert.rejects(
+    () => client.writeFile("sbx-err-1", "/root/workspace/index.html", "<h1>hi</h1>"),
+    (err) => {
+      assert.equal(err instanceof DaytonaError, true);
+      assert.equal(err.status, 403);
+      assert.match(err.message, /HTTP 403/);
+      assert.equal(err.message.includes(secret), false);
+      assert.equal((err.responseBody ?? "").includes(secret), false);
+      assert.equal(
+        err.endpoint,
+        "https://proxy.app.daytona.io/toolbox/sbx-err-1/files/upload",
+      );
+      return true;
+    },
+  );
+});
+
 test("Daytona createSandbox payload omits resources for snapshot/default and includes capped resources only for custom image", () => {
   const baseCfg = getDaytonaConfig({ apiKey: "dtn_test_key_1234567890" });
 

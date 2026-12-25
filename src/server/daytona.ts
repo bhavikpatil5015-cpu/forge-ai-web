@@ -111,18 +111,25 @@ export class DaytonaError extends Error {
     | "upstream"
     | "network";
   retryable: boolean;
+  endpoint?: string;
+  responseBody?: string;
 
   constructor(
     message: string,
     status = 502,
     category: DaytonaError["category"] = "upstream",
     retryable = false,
+    meta?: { endpoint?: string; responseBody?: string },
   ) {
     super(redactDaytonaSecrets(message));
     this.name = "DaytonaError";
     this.status = status;
     this.category = category;
     this.retryable = retryable;
+    if (meta?.endpoint) this.endpoint = redactDaytonaSecrets(meta.endpoint);
+    if (meta?.responseBody) {
+      this.responseBody = redactDaytonaSecrets(meta.responseBody).slice(0, 500);
+    }
   }
 }
 
@@ -428,10 +435,45 @@ export function buildCreateSandboxPayload(
   return payload;
 }
 
+function formatSafeEndpoint(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return rawUrl.split("?")[0] ?? rawUrl;
+  }
+}
+
+function summarizeErrorDetail(rawText: string, statusText: string): string {
+  const trimmed = rawText.trim();
+  if (!trimmed) return statusText || "Request failed";
+  // Avoid dumping raw HTML error pages into user-facing messages.
+  if (/^<!doctype html|^<html/i.test(trimmed)) {
+    return statusText || "Upstream HTML error response";
+  }
+  try {
+    const json = JSON.parse(trimmed) as {
+      message?: string | string[];
+      error?: string;
+      detail?: string;
+    };
+    const msg = Array.isArray(json.message)
+      ? json.message.join("; ")
+      : json.message ?? json.error ?? json.detail;
+    if (typeof msg === "string" && msg.trim()) {
+      return msg.trim().slice(0, 280);
+    }
+  } catch {
+    // Keep sanitized text slice.
+  }
+  return trimmed.replace(/\s+/g, " ").slice(0, 280);
+}
+
 export class DaytonaClient {
   private readonly config: DaytonaConfig;
   private readonly fetchImpl: typeof fetch;
   private readonly toolboxUrlCache = new Map<string, string>();
+  private readonly workspaceRootCache = new Map<string, string>();
 
   constructor(
     config?: Partial<DaytonaConfig>,
@@ -493,18 +535,21 @@ export class DaytonaClient {
     if (!res.ok) {
       const rawText = await res.text().catch(() => "");
       const { category, retryable } = classifyHttpStatus(res.status);
-      let detail = rawText.slice(0, 400);
-      try {
-        const json = JSON.parse(rawText) as { message?: string; error?: string };
-        detail = json.message ?? json.error ?? detail;
-      } catch {
-        // Keep raw slice.
-      }
+      const endpoint = formatSafeEndpoint(url);
+      const safeBody = redactDaytonaSecrets(rawText).slice(0, 500);
+      const detail = summarizeErrorDetail(safeBody, res.statusText);
+      console.error("[orivelo:daytona] http_error", {
+        method: rest.method ?? "GET",
+        endpoint,
+        status: res.status,
+        detail,
+      });
       throw new DaytonaError(
-        `Daytona API error (${res.status}): ${detail || res.statusText}`,
+        `Daytona HTTP ${res.status} (${detail})`,
         res.status,
         category,
         retryable,
+        { endpoint, responseBody: safeBody },
       );
     }
 
@@ -545,7 +590,7 @@ export class DaytonaClient {
     if (sandbox.toolboxProxyUrl) {
       this.toolboxUrlCache.set(
         sandbox.id,
-        stripTrailingSlash(sandbox.toolboxProxyUrl),
+        this.normalizeToolboxUrl(sandbox.toolboxProxyUrl, sandbox.id),
       );
     }
     return sandbox;
@@ -560,7 +605,7 @@ export class DaytonaClient {
     if (sandbox.toolboxProxyUrl) {
       this.toolboxUrlCache.set(
         sandbox.id,
-        stripTrailingSlash(sandbox.toolboxProxyUrl),
+        this.normalizeToolboxUrl(sandbox.toolboxProxyUrl, sandbox.id),
       );
     }
     return sandbox;
@@ -612,6 +657,7 @@ export class DaytonaClient {
 
   async deleteSandbox(sandboxId: string, signal?: AbortSignal): Promise<void> {
     this.toolboxUrlCache.delete(sandboxId);
+    this.workspaceRootCache.delete(sandboxId);
     await this.request(
       `${this.config.apiUrl}/sandbox/${encodeURIComponent(sandboxId)}`,
       { method: "DELETE", signal, timeoutMs: 30_000 },
@@ -662,6 +708,22 @@ export class DaytonaClient {
   }
 
   /**
+   * Normalizes a Daytona Toolbox proxy base URL so it ALWAYS ends with
+   * `/{sandboxId}` (never omitting it and never double-appending it).
+   *
+   * Official Daytona `GET /sandbox/{id}/toolbox-proxy-url` returns
+   * `{ "url": "https://proxy.app.daytona.io/toolbox" }` WITHOUT `/{sandboxId}`.
+   */
+  private normalizeToolboxUrl(rawUrl: string, sandboxId: string): string {
+    const clean = stripTrailingSlash(rawUrl);
+    const encodedId = encodeURIComponent(sandboxId);
+    if (clean.endsWith(`/${sandboxId}`) || clean.endsWith(`/${encodedId}`)) {
+      return clean;
+    }
+    return `${clean}/${encodedId}`;
+  }
+
+  /**
    * Resolves the Toolbox REST base URL for a running sandbox.
    */
   async resolveToolboxBaseUrl(
@@ -678,16 +740,83 @@ export class DaytonaClient {
       );
       const url = info.url ?? info.toolboxProxyUrl;
       if (url && typeof url === "string") {
-        const normalized = stripTrailingSlash(url);
+        const normalized = this.normalizeToolboxUrl(url, sandboxId);
         this.toolboxUrlCache.set(sandboxId, normalized);
         return normalized;
       }
-    } catch {
-      // Fallback to default Daytona toolbox proxy convention.
+    } catch (err) {
+      console.warn("[orivelo:daytona] toolbox_url_lookup_failed", {
+        sandboxId,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
 
-    const fallback = `${this.config.toolboxProxyUrl}/${encodeURIComponent(sandboxId)}`;
+    const fallback = this.normalizeToolboxUrl(this.config.toolboxProxyUrl, sandboxId);
+    this.toolboxUrlCache.set(sandboxId, fallback);
     return fallback;
+  }
+
+  /**
+   * Dynamically resolves the actual writable workspace directory inside the
+   * sandbox (different snapshots run as `root`, `daytona`, or custom users).
+   */
+  async resolveWorkspaceRoot(
+    sandboxId: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const cached = this.workspaceRootCache.get(sandboxId);
+    if (cached) return cached;
+
+    const base = await this.resolveToolboxBaseUrl(sandboxId, signal);
+    let candidate = "";
+
+    // 1. Official Toolbox `GET /work-dir`
+    try {
+      const wd = await this.requestJson<{ dir?: string; workDir?: string }>(
+        `${base}/work-dir`,
+        { method: "GET", signal },
+      );
+      const dir = wd.dir ?? wd.workDir;
+      if (typeof dir === "string" && dir.trim().startsWith("/")) {
+        candidate = stripTrailingSlash(dir.trim());
+      }
+    } catch {
+      // Fall back to shell probe.
+    }
+
+    // 2. Shell fallback (`$HOME` / `pwd`)
+    if (!candidate) {
+      try {
+        const probe = await this.executeCommand(
+          sandboxId,
+          'printf "%s" "${HOME:-$(pwd)}"',
+          { timeoutSeconds: 10, signal },
+        );
+        const probed = probe.stdout.trim();
+        if (probe.exitCode === 0 && probed.startsWith("/")) {
+          candidate = stripTrailingSlash(probed);
+        }
+      } catch {
+        // Use default.
+      }
+    }
+
+    const resolved = candidate
+      ? /\/workspace$/i.test(candidate)
+        ? candidate
+        : `${candidate}/workspace`
+      : DEFAULT_DAYTONA_WORKSPACE_ROOT;
+
+    await this.createFolder(sandboxId, resolved, "0755", signal).catch(async () => {
+      await this.executeCommand(
+        sandboxId,
+        `mkdir -p ${safeShellQuote(resolved)}`,
+        { timeoutSeconds: 15, signal },
+      ).catch(() => {});
+    });
+
+    this.workspaceRootCache.set(sandboxId, resolved);
+    return resolved;
   }
 
   /**
@@ -705,6 +834,28 @@ export class DaytonaClient {
       method: "POST",
       signal,
     });
+  }
+
+  /**
+   * Ensures the parent directory of `filePath` exists inside the sandbox.
+   */
+  async ensureParentDir(
+    sandboxId: string,
+    filePath: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const lastSlash = filePath.lastIndexOf("/");
+    if (lastSlash <= 0) return;
+    const parent = filePath.slice(0, lastSlash);
+    try {
+      await this.createFolder(sandboxId, parent, "0755", signal);
+    } catch {
+      await this.executeCommand(
+        sandboxId,
+        `mkdir -p ${safeShellQuote(parent)}`,
+        { timeoutSeconds: 15, signal },
+      );
+    }
   }
 
   /**
@@ -829,24 +980,51 @@ export class DaytonaClient {
   /**
    * Writes/uploads a single UTF-8 file into the sandbox filesystem using
    * Web-standard `FormData` + `Blob` (100% Cloudflare Workers compatible).
+   *
+   * Ensures parent directory exists first and captures exact HTTP status &
+   * sanitized response body on failure. Falls back to `POST /files/bulk-upload`
+   * if a Daytona cluster rejects the single-file endpoint with 404/405.
    */
   async writeFile(
     sandboxId: string,
     filePath: string,
     content: string,
     signal?: AbortSignal,
+    options?: { skipEnsureDir?: boolean },
   ): Promise<void> {
+    if (!options?.skipEnsureDir) {
+      await this.ensureParentDir(sandboxId, filePath, signal).catch(() => {});
+    }
     const base = await this.resolveToolboxBaseUrl(sandboxId, signal);
     const params = new URLSearchParams({ path: filePath });
-    const form = new FormData();
     const fileName = filePath.split("/").pop() || "file";
+    const form = new FormData();
     form.append("file", new Blob([content], { type: "text/plain;charset=utf-8" }), fileName);
 
-    await this.request(`${base}/files/upload?${params.toString()}`, {
-      method: "POST",
-      body: form,
-      signal,
-    });
+    try {
+      await this.request(`${base}/files/upload?${params.toString()}`, {
+        method: "POST",
+        body: form,
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof DaytonaError && (err.status === 404 || err.status === 405)) {
+        const bulkForm = new FormData();
+        bulkForm.append("files[0].path", filePath);
+        bulkForm.append(
+          "files[0].file",
+          new Blob([content], { type: "text/plain;charset=utf-8" }),
+          fileName,
+        );
+        await this.request(`${base}/files/bulk-upload`, {
+          method: "POST",
+          body: bulkForm,
+          signal,
+        });
+        return;
+      }
+      throw err;
+    }
   }
 
   /**
@@ -874,7 +1052,9 @@ export class DaytonaClient {
     files: ReadonlyArray<{ path: string; content: string }>,
     options?: { workspaceRoot?: string; signal?: AbortSignal },
   ): Promise<{ synced: string[]; skipped: string[]; failed: Array<{ path: string; error: string }> }> {
-    const workspaceRoot = options?.workspaceRoot ?? DEFAULT_DAYTONA_WORKSPACE_ROOT;
+    const workspaceRoot =
+      options?.workspaceRoot ??
+      (await this.resolveWorkspaceRoot(sandboxId, options?.signal));
     const synced: string[] = [];
     const skipped: string[] = [];
     const failed: Array<{ path: string; error: string }> = [];
@@ -917,7 +1097,9 @@ export class DaytonaClient {
       await Promise.all(
         batch.map(async (target) => {
           try {
-            await this.writeFile(sandboxId, target.abs, target.content, options?.signal);
+            await this.writeFile(sandboxId, target.abs, target.content, options?.signal, {
+              skipEnsureDir: true,
+            });
             synced.push(target.rel);
           } catch (err) {
             failed.push({

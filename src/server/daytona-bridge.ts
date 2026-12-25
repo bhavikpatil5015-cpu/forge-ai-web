@@ -24,6 +24,7 @@ import {
   getDaytonaConfig,
   isDaytonaConfigured,
   redactDaytonaSecrets,
+  resolveSafeWorkspacePath,
   type DaytonaExecResult,
   type DaytonaFileEntry,
   type DaytonaPreviewLink,
@@ -488,7 +489,7 @@ export async function ensureProjectSandbox(
     language?: string;
     signal?: AbortSignal;
   },
-): Promise<{ sandbox: DaytonaSandbox; restored: boolean; persistenceMode: CloudPersistenceMode }> {
+): Promise<{ sandbox: DaytonaSandbox; restored: boolean; persistenceMode: CloudPersistenceMode; workspaceRoot?: string }> {
   const serviceClient = options?.serviceClient ?? null;
   const client = options?.client ?? new DaytonaClient();
   const cfg = getDaytonaConfig();
@@ -633,9 +634,9 @@ export async function ensureProjectSandbox(
       ? created
       : await client.waitUntilStarted(created.id, { signal: options?.signal });
 
-  await client
-    .createFolder(started.id, DEFAULT_DAYTONA_WORKSPACE_ROOT, "0755", options?.signal)
-    .catch(() => {});
+  const workspaceRoot = await client
+    .resolveWorkspaceRoot(started.id, options?.signal)
+    .catch(() => DEFAULT_DAYTONA_WORKSPACE_ROOT);
 
   const mode = await persistSandboxTransition(serviceClient, userId, projectId, {
     state: "ready",
@@ -650,7 +651,7 @@ export async function ensureProjectSandbox(
     ok: true,
   });
 
-  return { sandbox: started, restored: false, persistenceMode: mode };
+  return { sandbox: started, restored: false, persistenceMode: mode, workspaceRoot };
 }
 
 /**
@@ -689,9 +690,15 @@ export async function executeInProjectSandbox(
     signal: options?.signal,
   });
 
+  const workspaceRoot =
+    options?.cwd ||
+    (await client
+      .resolveWorkspaceRoot(sandbox.id, options?.signal)
+      .catch(() => DEFAULT_DAYTONA_WORKSPACE_ROOT));
+
   try {
     const result = await client.executeCommand(sandbox.id, command, {
-      cwd: options?.cwd || DEFAULT_DAYTONA_WORKSPACE_ROOT,
+      cwd: workspaceRoot,
       timeoutSeconds: options?.timeoutSeconds ?? 60,
       signal: options?.signal,
     });
@@ -740,6 +747,7 @@ export async function syncProjectFilesToSandbox(
   },
 ): Promise<{
   sandboxId: string;
+  workspaceRoot: string;
   synced: string[];
   skipped: string[];
   failed: Array<{ path: string; error: string }>;
@@ -751,8 +759,11 @@ export async function syncProjectFilesToSandbox(
     client,
     signal: options?.signal,
   });
+  const workspaceRoot = await client
+    .resolveWorkspaceRoot(sandbox.id, options?.signal)
+    .catch(() => DEFAULT_DAYTONA_WORKSPACE_ROOT);
   const outcome = await client.syncFiles(sandbox.id, files, {
-    workspaceRoot: DEFAULT_DAYTONA_WORKSPACE_ROOT,
+    workspaceRoot,
     signal: options?.signal,
   });
   await auditLog(serviceClient, {
@@ -762,27 +773,131 @@ export async function syncProjectFilesToSandbox(
     tool: "sync_files",
     ok: outcome.failed.length === 0,
   });
-  return { sandboxId: sandbox.id, ...outcome };
+  return { sandboxId: sandbox.id, workspaceRoot, ...outcome };
 }
 
-export async function listProjectSandboxFiles(
+export async function writeProjectFile(
   userId: string,
   projectId: string,
-  path = DEFAULT_DAYTONA_WORKSPACE_ROOT,
+  relativePath: string,
+  content: string,
   options?: {
     serviceClient?: SupabaseClient | null;
     client?: DaytonaClient;
     signal?: AbortSignal;
   },
-): Promise<{ sandboxId: string; files: DaytonaFileEntry[] }> {
+): Promise<{ sandboxId: string; path: string; workspaceRoot: string }> {
+  const serviceClient = options?.serviceClient ?? null;
+  const client = options?.client ?? new DaytonaClient();
+  const { sandbox } = await ensureProjectSandbox(userId, projectId, {
+    serviceClient,
+    client,
+    signal: options?.signal,
+  });
+  const workspaceRoot = await client
+    .resolveWorkspaceRoot(sandbox.id, options?.signal)
+    .catch(() => DEFAULT_DAYTONA_WORKSPACE_ROOT);
+  const abs = resolveSafeWorkspacePath(relativePath, workspaceRoot);
+  const startedAt = Date.now();
+  try {
+    await client.writeFile(sandbox.id, abs, content, options?.signal);
+    await auditLog(serviceClient, {
+      userId,
+      projectId,
+      sandboxId: sandbox.id,
+      tool: "write_file",
+      ok: true,
+      durationMs: Date.now() - startedAt,
+    });
+    return { sandboxId: sandbox.id, path: relativePath, workspaceRoot };
+  } catch (err) {
+    await auditLog(serviceClient, {
+      userId,
+      projectId,
+      sandboxId: sandbox.id,
+      tool: "write_file",
+      ok: false,
+      durationMs: Date.now() - startedAt,
+      errorCategory: err instanceof DaytonaError ? err.category : "unknown",
+    });
+    throw err;
+  }
+}
+
+export async function readProjectFile(
+  userId: string,
+  projectId: string,
+  relativePath: string,
+  options?: {
+    serviceClient?: SupabaseClient | null;
+    client?: DaytonaClient;
+    signal?: AbortSignal;
+  },
+): Promise<{ sandboxId: string; path: string; content: string; workspaceRoot: string }> {
+  const serviceClient = options?.serviceClient ?? null;
+  const client = options?.client ?? new DaytonaClient();
+  const { sandbox } = await ensureProjectSandbox(userId, projectId, {
+    serviceClient,
+    client,
+    signal: options?.signal,
+  });
+  const workspaceRoot = await client
+    .resolveWorkspaceRoot(sandbox.id, options?.signal)
+    .catch(() => DEFAULT_DAYTONA_WORKSPACE_ROOT);
+  const abs = resolveSafeWorkspacePath(relativePath, workspaceRoot);
+  const content = await client.readFile(sandbox.id, abs, options?.signal);
+  return { sandboxId: sandbox.id, path: relativePath, content, workspaceRoot };
+}
+
+export async function deleteProjectFile(
+  userId: string,
+  projectId: string,
+  relativePath: string,
+  options?: {
+    serviceClient?: SupabaseClient | null;
+    client?: DaytonaClient;
+    signal?: AbortSignal;
+  },
+): Promise<{ sandboxId: string; path: string; workspaceRoot: string }> {
+  const serviceClient = options?.serviceClient ?? null;
+  const client = options?.client ?? new DaytonaClient();
+  const { sandbox } = await ensureProjectSandbox(userId, projectId, {
+    serviceClient,
+    client,
+    signal: options?.signal,
+  });
+  const workspaceRoot = await client
+    .resolveWorkspaceRoot(sandbox.id, options?.signal)
+    .catch(() => DEFAULT_DAYTONA_WORKSPACE_ROOT);
+  const abs = resolveSafeWorkspacePath(relativePath, workspaceRoot);
+  await client.deleteFile(sandbox.id, abs, options?.signal);
+  return { sandboxId: sandbox.id, path: relativePath, workspaceRoot };
+}
+
+export async function listProjectSandboxFiles(
+  userId: string,
+  projectId: string,
+  relativeSubPath?: string,
+  options?: {
+    serviceClient?: SupabaseClient | null;
+    client?: DaytonaClient;
+    signal?: AbortSignal;
+  },
+): Promise<{ sandboxId: string; workspaceRoot: string; files: DaytonaFileEntry[] }> {
   const client = options?.client ?? new DaytonaClient();
   const { sandbox } = await ensureProjectSandbox(userId, projectId, {
     serviceClient: options?.serviceClient ?? null,
     client,
     signal: options?.signal,
   });
-  const files = await client.listFiles(sandbox.id, path, options?.signal);
-  return { sandboxId: sandbox.id, files };
+  const workspaceRoot = await client
+    .resolveWorkspaceRoot(sandbox.id, options?.signal)
+    .catch(() => DEFAULT_DAYTONA_WORKSPACE_ROOT);
+  const targetDir = relativeSubPath
+    ? resolveSafeWorkspacePath(relativeSubPath, workspaceRoot)
+    : workspaceRoot;
+  const files = await client.listFiles(sandbox.id, targetDir, options?.signal);
+  return { sandboxId: sandbox.id, workspaceRoot, files };
 }
 
 export async function installProjectDependencies(
