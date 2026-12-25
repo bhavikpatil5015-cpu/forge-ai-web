@@ -12,12 +12,13 @@ import {
 } from "framer-motion";
 import { ArrowDown, ArrowUpRight, Plus } from "lucide-react";
 import { LandingHeader } from "@/components/landing-header";
-import { OriveloLogo } from "@/components/orivelo-logo";
 import { IntelligenceCoreFallback } from "@/components/landing/intelligence-core";
 import { OpeningSequence } from "@/components/landing/opening-sequence";
 import { MagneticButton } from "@/components/landing/magnetic-button";
 import { ProductShowcase } from "@/components/landing/product-showcase";
 import { ArchitectureSection } from "@/components/landing/architecture-section";
+import { SiteFooter } from "@/components/marketing/site-footer";
+import { ECOSYSTEM_MODULES, FAQ_ITEMS } from "@/lib/site-content";
 import { BRAND } from "@/lib/brand";
 
 const IntelligenceCore = dynamic(
@@ -42,28 +43,11 @@ const PRINCIPLES = [
   {
     index: "03",
     title: "Local-first ownership.",
-    body: "Code Studio projects remain browser-local by default with checkpoints, diffs, ZIP export, and row-level-secured cloud sync.",
+    body: "Orivelo IDE projects remain browser-local by default with checkpoints, diffs, ZIP export, and row-level-secured cloud sync.",
   },
 ];
 
-const FAQS = [
-  {
-    q: "What works right now in Orivelo AI?",
-    a: "Multi-file editing in Orivelo Code Studio (CodeMirror 6), ZIP import and export, code search, line-level diffs, safety checkpoints with rollback, static Cortex checks, sandboxed HTML/CSS preview, and synchronous JavaScript execution inside a browser-local QuickJS WebAssembly worker.",
-  },
-  {
-    q: "Is there a remote shell, Node.js, or package install runtime?",
-    a: "No. Orivelo AI does not run a remote container, shell, npm/pnpm, or Python server in this preview. QuickJS runs strictly inside your browser without filesystem, Node APIs, or network access.",
-  },
-  {
-    q: "How are AI models selected and routed?",
-    a: "Inference runs on the server using Kado Managed Free. Deterministic Route classification analyzes prompts before sending, selects the right pipeline (Assistant, Agent, or Sandbox), and never silently falls back to paid providers.",
-  },
-  {
-    q: "Where is my data stored?",
-    a: "Conversations, tasks, preferences, and private attachments are scoped to your authenticated user ID via Supabase row-level security. Code Studio projects stay browser-local by default with optional reviewed cloud sync. Export or delete your account anytime inside Settings.",
-  },
-];
+const FAQS = FAQ_ITEMS.slice(0, 5);
 
 export function LandingExperience() {
   const heroRef = useRef<HTMLElement>(null);
@@ -149,7 +133,7 @@ export function LandingExperience() {
 
               <div className="orv-hero-foot">
                 <span className="orv-muted-mono">
-                  Assistant · Agent · Code Studio
+                  Chat · Agent · IDE · Route Engine · Cloud Runtime
                 </span>
                 <a href="#products" className="orv-scroll-cue" aria-label="Scroll to product showcase">
                   <span>Scroll</span>
@@ -178,6 +162,55 @@ export function LandingExperience() {
 
           {/* ─── PRODUCT SHOWCASE ─── */}
           <ProductShowcase />
+
+          {/* ─── CONNECTED ECOSYSTEM ─── */}
+          <section
+            className="orv-ecosystem"
+            id="ecosystem"
+            aria-labelledby="ecosystem-heading"
+          >
+            <div className="orv-container">
+              <div className="orv-section-intro">
+                <span className="orv-eyebrow">CONNECTED ECOSYSTEM</span>
+                <h2 id="ecosystem-heading">
+                  Nine systems.
+                  <br />
+                  One unified workspace.
+                </h2>
+              </div>
+
+              <div className="orv-eco-grid">
+                {ECOSYSTEM_MODULES.map((mod, i) => (
+                  <motion.article
+                    key={mod.id}
+                    className="orv-eco-card"
+                    initial={{ opacity: 0, y: 20 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.25 }}
+                    transition={{
+                      duration: 0.5,
+                      delay: Math.min(i * 0.04, 0.24),
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                  >
+                    <div className="orv-eco-top">
+                      <span className="orv-eco-cat">{mod.category}</span>
+                      <span className={`orv-status-badge is-${mod.status}`}>
+                        {mod.statusLabel}
+                      </span>
+                    </div>
+                    <h3>{mod.name}</h3>
+                    <p>{mod.summary}</p>
+                    <ul className="orv-eco-list">
+                      {mod.highlights.map((h) => (
+                        <li key={h}>{h}</li>
+                      ))}
+                    </ul>
+                  </motion.article>
+                ))}
+              </div>
+            </div>
+          </section>
 
           {/* ─── SEAMLESS BLACK → WHITE ARCHITECTURE ─── */}
           <ArchitectureSection />
@@ -280,17 +313,20 @@ export function LandingExperience() {
                 <h3>Privacy</h3>
                 <p>
                   Conversations, tasks, and attachments are scoped by per-user
-                  row-level security. Code Studio projects remain browser-local by
-                  default. Export or delete your account anytime inside Settings.
+                  row-level security. Orivelo IDE projects remain browser-local by
+                  default. Export or delete your account anytime inside Settings.{" "}
+                  <Link href="/privacy">Privacy Policy</Link> ·{" "}
+                  <Link href="/cookies">Cookie Policy</Link>.
                 </p>
               </div>
               <div>
-                <h3>Terms</h3>
+                <h3>Terms &amp; AI Provider</h3>
                 <p>
-                  {BRAND.name} Web is a development workspace preview with
-                  browser-local Code Studio execution and text-only server AI
-                  runtimes. Always review AI output independently and never upload
-                  secrets.
+                  {BRAND.name} Web is powered solely by Kado (free-only routing)
+                  with browser-local IDE execution and server-configured E2B
+                  Linux containers. Review AI output independently and never
+                  upload secrets. <Link href="/terms">Terms of Service</Link> ·{" "}
+                  <Link href="/security">Security</Link>.
                 </p>
               </div>
             </div>
@@ -332,28 +368,8 @@ export function LandingExperience() {
           </section>
         </main>
 
-        {/* ─── MINIMAL FOOTER ─── */}
-        <footer className="orv-footer">
-          <div className="orv-container orv-footer-inner">
-            <div className="orv-footer-brand">
-              <OriveloLogo size={18} />
-              <span>
-                {BRAND.name} &copy; {BRAND.year}
-              </span>
-            </div>
-
-            <nav className="orv-footer-links" aria-label="Footer navigation">
-              <a href="#products">Product</a>
-              <a href="#architecture">Capabilities</a>
-              <a href="#principles">About</a>
-              <a href="#faq">FAQ</a>
-              <a href="#legal">Privacy</a>
-              <a href="#legal">Terms</a>
-              <Link href="/auth">Sign In</Link>
-              <Link href="/workspace">Workspace</Link>
-            </nav>
-          </div>
-        </footer>
+        {/* ─── FULL FOOTER ─── */}
+        <SiteFooter />
       </div>
     </MotionConfig>
   );

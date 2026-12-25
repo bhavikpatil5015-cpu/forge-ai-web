@@ -7,7 +7,7 @@ const STAGES = [
   {
     index: "01",
     name: "User Intent",
-    summary: "Understand the goal in plain language across English, Hindi, and Hinglish.",
+    summary: "Understand the goal in plain language across English, Hindi, Hinglish, and Gujarati.",
     detail: "Deterministic routing distinguishes casual questions, research, planning, and code tasks without unnecessary overhead.",
   },
   {

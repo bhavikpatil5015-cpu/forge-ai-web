@@ -42,15 +42,21 @@ export function LandingHeader() {
         </Link>
 
         <nav className="orv-nav-links" aria-label="Main navigation">
-          <a href="#products" className="orv-nav-link">
-            <span>Product</span>
-          </a>
-          <a href="#architecture" className="orv-nav-link">
-            <span>Capabilities</span>
-          </a>
-          <a href="#principles" className="orv-nav-link">
+          <Link href="/features" className="orv-nav-link">
+            <span>Features</span>
+          </Link>
+          <Link href="/how-it-works" className="orv-nav-link">
+            <span>How It Works</span>
+          </Link>
+          <Link href="/roadmap" className="orv-nav-link">
+            <span>Roadmap</span>
+          </Link>
+          <Link href="/docs" className="orv-nav-link">
+            <span>Docs</span>
+          </Link>
+          <Link href="/about" className="orv-nav-link">
             <span>About</span>
-          </a>
+          </Link>
         </nav>
 
         <div className="orv-nav-actions">
@@ -92,15 +98,24 @@ export function LandingHeader() {
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
           >
-            <a href="#products" onClick={() => setOpen(false)}>
-              Product
-            </a>
-            <a href="#architecture" onClick={() => setOpen(false)}>
-              Capabilities
-            </a>
-            <a href="#principles" onClick={() => setOpen(false)}>
+            <Link href="/features" onClick={() => setOpen(false)}>
+              Features
+            </Link>
+            <Link href="/how-it-works" onClick={() => setOpen(false)}>
+              How It Works
+            </Link>
+            <Link href="/roadmap" onClick={() => setOpen(false)}>
+              Roadmap
+            </Link>
+            <Link href="/docs" onClick={() => setOpen(false)}>
+              Documentation
+            </Link>
+            <Link href="/about" onClick={() => setOpen(false)}>
               About
-            </a>
+            </Link>
+            <Link href="/faq" onClick={() => setOpen(false)}>
+              FAQ
+            </Link>
             <div className="orv-mobile-actions">
               <Link
                 href="/auth"
