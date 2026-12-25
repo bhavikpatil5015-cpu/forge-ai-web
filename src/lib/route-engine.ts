@@ -209,9 +209,10 @@ const PROJECT_MOD_PATTERNS: RegExp[] = [
 ];
 
 const SOFTWARE_DEV_PATTERNS: RegExp[] = [
-  /\b(?:build|create|make|develop|implement|scaffold|architect|design|ship|generate|code)\b.*\b(?:app|application|web\s*app|web\s*page|webapp|webpage|website|site|landing\s+page|dashboard|api|microservice|service|backend|frontend|server|database|postgres|supabase|auth|login|component|feature|ui|extension|cli|bot|pipeline|system|platform|calculator|todo|to-do|timer|stopwatch|clock|alarm|counter|converter|calendar|notes?|notebook|kanban|portfolio|game|quiz|weather|tracker|planner|widget|tool|utility|player|editor|gallery|form|survey|clone|store|shop|blog|resume|invoice|budget|expense|habit|pomodoro|chart|visualizer|generator|simulator|viewer|page)\b/i,
-  /\b(?:app|website|backend|frontend|api|login|dashboard|database|feature|page|calculator|todo|timer|game|portfolio)\b.*\b(?:banao|banado|bana\s+do|bnana|chahiye)\b/i,
+  /\b(?:build|create|make|develop|implement|scaffold|architect|design|ship|generate|code)\b.*\b(?:app|application|web\s*app|web\s*page|webapp|webpage|website|webiste|websit|wbsite|site|landing\s+page|dashboard|api|microservice|service|backend|frontend|server|database|postgres|supabase|auth|login|component|feature|ui|extension|cli|bot|pipeline|system|platform|calculator|todo|to-do|timer|stopwatch|clock|alarm|counter|converter|calendar|notes?|notebook|kanban|portfolio|game|quiz|weather|tracker|planner|widget|tool|utility|player|editor|gallery|form|survey|clone|store|shop|blog|resume|invoice|budget|expense|habit|pomodoro|chart|visualizer|generator|simulator|viewer|page)\b/i,
+  /\b(?:app|ap|website|webiste|websit|wbsite|backend|frontend|api|login|dashboard|database|feature|page|calculator|todo|timer|game|portfolio)\b.*\b(?:banao|bnao|banado|bnado|bana\s+do|bna\s+do|banwao|bnana|chahiye)\b/i,
   /(?:मोबाइल|सर्वर|लॉगिन|पेज|ऐप|वेबसाइट|डेटाबेस|प्रोजेक्ट|कैलकुलेटर|गेम|पोर्टफोलियो).{0,40}(?:बनाएं|बनाएँ|बनाना|बनाओ|जोड़|सुधार|बना दें)/iu,
+  /(?:વેબસાઇટ|એપ|પેજ|ડેટાબેઝ|પ્રોજેક્ટ|ગેમ|પોર્ટફોલિયો).{0,40}(?:બનાવો|બનાવી|બનાવ|ઉમેરો)/iu,
 ];
 
 const CODE_QUESTION_ONLY_PATTERNS: RegExp[] = [

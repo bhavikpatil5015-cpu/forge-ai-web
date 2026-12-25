@@ -350,6 +350,11 @@ export function useConversations(
             automatic: autoMode,
             sandboxCapable: false,
             model: selectedModel,
+            clientContext: {
+              projectId: localProjSummary.count > 0 ? convProjectId : undefined,
+              projectName: localProjSummary.projectName ?? undefined,
+              projectFileCount: localProjSummary.count,
+            },
           },
           signal,
           report,

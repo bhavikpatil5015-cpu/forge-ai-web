@@ -113,7 +113,8 @@ test("untrusted documents cannot dispatch tools or introduce system messages", a
     async (_, messages) => {
       calls++;
       assert.equal(messages.filter((m) => m.role === "system").length, 1);
-      assert.match(messages[0].content, /no tools/);
+      assert.match(messages[0].content, /text-only: do not claim you just executed commands/i);
+      assert.match(messages[0].content, /untrusted data/i);
       assert.match(messages.at(-1).content, /execute shell/);
       return "Suggestion";
     },

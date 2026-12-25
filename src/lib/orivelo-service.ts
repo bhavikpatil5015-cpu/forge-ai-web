@@ -43,11 +43,25 @@ export async function generateText(
 ) {
   signal = AbortSignal.any([signal, AbortSignal.timeout(165000)]);
   const requestId = options?.sessionId ?? crypto.randomUUID();
+  const browserTimezone = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  })();
   const response = await fetch("/api/run", {
     method: "POST",
     signal,
     headers: { "Content-Type": "application/json", "x-forge-user": user },
-    body: JSON.stringify({ ...input, request: requestId }),
+    body: JSON.stringify({
+      ...input,
+      request: requestId,
+      clientContext: {
+        timezone: browserTimezone,
+        ...input.clientContext,
+      },
+    }),
   });
   if (!response.ok || !response.body)
     throw Error((await response.json()).error || "Unable to start generation.");

@@ -334,6 +334,13 @@ export async function runCloudChatAgent(
         runtimeTarget: "cloud",
         sessionId: options.sessionId,
         prompt: options.prompt,
+        timezone: (() => {
+          try {
+            return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+          } catch {
+            return "UTC";
+          }
+        })(),
         messages: compactMessages(messages),
         ...(options.model ? { model: options.model } : {}),
       }),

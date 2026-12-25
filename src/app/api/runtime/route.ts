@@ -24,6 +24,8 @@ import {
 import { isFreeOnlyMode } from "@/server/providers";
 import { parseStructuredActions } from "@/lib/sandbox/structured-actions";
 import { parseCloudStructuredActions } from "@/lib/cloud-runtime/structured-actions";
+import { buildOriveloSystemPrompt } from "@/lib/system-context";
+import { isE2BConfigured } from "@/server/cloud-runtime/e2b-adapter";
 
 const turnMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant", "tool"]),
@@ -65,6 +67,7 @@ const actionSchema = z.object({
   tools: z.array(toolDefSchema).max(20).optional(),
   model: z.string().trim().min(3).max(160).optional(),
   prompt: z.string().max(12_000).optional(),
+  timezone: z.string().max(80).optional(),
   lastSeq: z.number().int().nonnegative().optional(),
 });
 
@@ -169,7 +172,28 @@ export const POST = route(async (req) => {
       );
     }
     const tools = (input.tools ?? []) as ToolDefinition[];
-    const messages = input.messages as Turn[];
+    const baseMessages = input.messages as Turn[];
+    const awarenessPrompt = buildOriveloSystemPrompt({
+      mode: "cloud-agent",
+      prompt: input.prompt ?? baseMessages.at(-1)?.content ?? "",
+      timezone: input.timezone,
+      tools: {
+        e2bConfigured: isE2BConfigured(),
+        tavilyConfigured: Boolean(process.env.TAVILY_API_KEY?.trim()),
+        browserEnabled: process.env.ORIVELO_BROWSER_FREE === "1",
+        supabaseConfigured: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()),
+        codeGraphAvailable: true,
+        selfHealAvailable: true,
+        ideAvailable: true,
+      },
+      textOnlyTurn: false,
+    });
+    const hasAwareness = baseMessages.some(
+      (m) => m.role === "system" && m.content.includes("Verified platform status:"),
+    );
+    const messages: Turn[] = hasAwareness
+      ? baseMessages
+      : [{ role: "system", content: awarenessPrompt }, ...baseMessages];
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(90_000)]);
     const { result, modelUsed, fallbacksUsed } = await executeWithRouteFallback({
       initialModel,
