@@ -1,15 +1,14 @@
 /**
  * Orivelo AI — Unified IDE ↔ Chat ↔ Cloud Runtime Sync Bridge
  *
- * Keeps Chat (runCloudChatAgent), the shared SandboxFilesystem
- * (`forge:dev-projects:${userId}`), the VS Code–style IdeWorkspace, and
- * the E2B Cloud Runtime synchronized in real time without duplicating state.
+ * Keeps Chat, the shared SandboxFilesystem
+ * (`forge:dev-projects:${userId}`), and the VS Code–style IdeWorkspace
+ * synchronized in real time without duplicating state.
  *
  * Guarantees:
  * - Never overwrites unsaved user edits in the IDE.
  * - Never auto-navigates away from Chat; provides explicit handoff state
  *   consumed only when the user clicks "Open in IDE".
- * - Never simulates cloud execution (returns honest ok/skipped status).
  */
 
 import {
@@ -20,7 +19,6 @@ import {
   type ProjectFile,
 } from "../dev-workspace.ts";
 import { getSharedSandboxFilesystem } from "../sandbox/filesystem.ts";
-import { invokeCloudRuntimeTool } from "../cloud-runtime/client.ts";
 
 export interface PendingIdeOpenTarget {
   projectId: string;
@@ -97,11 +95,11 @@ export interface SyncCloudFilesResult {
 }
 
 /**
- * Mirrors files created or modified in the E2B cloud workspace into the
- * shared `SandboxFilesystem` and `localStorage` mirror used by `IdeWorkspace`.
+ * Mirrors files into the shared `SandboxFilesystem` and `localStorage` mirror
+ * used by `IdeWorkspace`.
  *
  * Respects unsaved user edits in the IDE and preserves exact `projectId`
- * continuity so "Open in IDE" opens the live project built in Chat.
+ * continuity so "Open in IDE" opens the live project.
  */
 export function syncCloudFilesToLocalProject(
   userId: string,
@@ -238,50 +236,6 @@ export function getLocalProjectFileSummary(
     paths: project.files.map((f) => f.path).sort((a, b) => a.localeCompare(b)),
     projectName: project.name,
   };
-}
-
-/**
- * Pushes a saved IDE file edit back to an active E2B cloud workspace.
- * Honest no-op when the cloud runtime is unconfigured or offline.
- */
-export async function syncLocalFileToCloud(
-  userId: string,
-  projectId: string,
-  path: string,
-  content: string,
-  invokeTool: typeof invokeCloudRuntimeTool = invokeCloudRuntimeTool,
-): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
-  const clean = normalizePath(path);
-  if (!clean || !userId || !projectId) {
-    return { ok: false, skipped: true, error: "Invalid sync parameters." };
-  }
-  try {
-    const res = await invokeTool(userId, projectId, "write_file", {
-      path: clean,
-      content,
-    });
-    if (!res.ok) {
-      const cat = res.error?.category;
-      if (
-        cat === "unconfigured" ||
-        cat === "not_found" ||
-        cat === "session_expired"
-      ) {
-        return { ok: false, skipped: true, error: res.error?.message };
-      }
-      return {
-        ok: false,
-        error: res.error?.message ?? "Cloud sync failed.",
-      };
-    }
-    return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      skipped: true,
-      error: err instanceof Error ? err.message : "Cloud runtime unreachable.",
-    };
-  }
 }
 
 /**

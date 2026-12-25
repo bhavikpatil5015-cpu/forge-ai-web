@@ -52,7 +52,7 @@ test("Phase 6.2: IDE language metadata maps Monaco languages accurately", async 
   assert.equal(getLanguageForPath("notes.unknown").id, "plaintext");
 });
 
-test("Phase 6.2: IDE terminal uses real runtime adapter and never simulates execution", () => {
+test("Phase 6.2: IDE terminal uses honest local-only runtime adapter and never simulates execution", () => {
   const term = fs.readFileSync(
     path.join(root, "src/components/workspace/ide/ide-terminal.tsx"),
     "utf8",
@@ -63,11 +63,10 @@ test("Phase 6.2: IDE terminal uses real runtime adapter and never simulates exec
   );
   assert.equal(term.includes("@xterm/xterm"), true);
   assert.equal(term.includes("@xterm/addon-fit"), true);
-  assert.equal(term.includes("e2bIdeRuntimeAdapter"), true);
-  assert.equal(term.includes("Runtime disconnected"), true);
-  assert.equal(adapter.includes("invokeCloudRuntimeTool"), true);
-  assert.equal(adapter.includes("execute_command"), true);
-  assert.equal(adapter.includes("cloudflare-linux-future"), true);
+  assert.equal(term.includes("localIdeRuntimeAdapter"), true);
+  assert.equal(term.includes("Cloud shell execution is disabled"), true);
+  assert.equal(adapter.includes("local-disabled"), true);
+  assert.equal(adapter.includes("e2b"), false);
 });
 
 test("Phase 6.2: IDE project state keys isolate users and projects strictly", async () => {

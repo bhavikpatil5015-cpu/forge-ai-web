@@ -5,7 +5,7 @@ import { ECOSYSTEM_MODULES } from "@/lib/site-content";
 export const metadata: Metadata = {
   title: "Features",
   description:
-    "Explore Orivelo Chat, Agent, IDE, Route Engine, E2B Cloud Runtime, CodeGraph, Research Engine, Self-Healing, and Intelligent Automation.",
+    "Explore Orivelo Chat, Agent, IDE, Route Engine, Local Execution, CodeGraph, Research Engine, Self-Healing, and Intelligent Automation.",
 };
 
 export default function FeaturesPage() {

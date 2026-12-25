@@ -82,8 +82,12 @@ export default function IntelligenceCore({ className = "" }: IntelligenceCorePro
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const isFinePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
     const isSmall = window.innerWidth < 768;
+    const isLowPower =
+      typeof navigator !== "undefined" &&
+      typeof navigator.hardwareConcurrency === "number" &&
+      navigator.hardwareConcurrency <= 4;
 
-    const particleCount = isSmall ? 140 : 280;
+    const particleCount = isSmall ? (isLowPower ? 96 : 128) : isLowPower ? 180 : 260;
     const particles = createParticles(particleCount);
 
     let width = 0;
@@ -293,8 +297,10 @@ export default function IntelligenceCore({ className = "" }: IntelligenceCorePro
       lastTime = now;
       elapsed += dt;
 
-      pointer.x += (pointer.tx - pointer.x) * 0.06;
-      pointer.y += (pointer.ty - pointer.y) * 0.06;
+      // Frame-rate independent smoothing for consistent feel across 60–120Hz displays.
+      const ease = 1 - Math.exp(-3.8 * dt);
+      pointer.x += (pointer.tx - pointer.x) * ease;
+      pointer.y += (pointer.ty - pointer.y) * ease;
 
       drawFrame(elapsed);
       rafId = requestAnimationFrame(tick);

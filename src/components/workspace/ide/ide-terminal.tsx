@@ -5,7 +5,7 @@ import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import {
-  e2bIdeRuntimeAdapter,
+  localIdeRuntimeAdapter,
   type IdeRuntimeSnapshot,
 } from "@/lib/ide/runtime-adapter";
 import { TaskPanel } from "../studio-task";
@@ -53,10 +53,10 @@ export default function IdeTerminal({
     onRuntimeChangeRef.current = onRuntimeChange;
   }, [onRuntimeChange]);
 
-  // Initial real runtime probe (never fakes connection).
+  // Initial honest local-only runtime probe (never fakes remote execution).
   useEffect(() => {
     let active = true;
-    void e2bIdeRuntimeAdapter.getStatus(userId, project.id).then((snap) => {
+    void localIdeRuntimeAdapter.getStatus(userId, project.id).then((snap) => {
       if (!active) return;
       setRuntime(snap);
       onRuntimeChangeRef.current?.(snap);
@@ -74,7 +74,7 @@ export default function IdeTerminal({
   // Cancel active process triggered by bottom panel header toolbar.
   useEffect(() => {
     if (cancelNonce > 0 && activePid) {
-      void e2bIdeRuntimeAdapter.cancel(userId, project.id, activePid).then((ok) => {
+      void localIdeRuntimeAdapter.cancel(userId, project.id, activePid).then((ok) => {
         termRef.current?.writeln(
           ok
             ? `\x1b[33m[terminated]\x1b[0m Signal sent to PID ${activePid}.`
@@ -124,7 +124,7 @@ export default function IdeTerminal({
 
     term.writeln(`\x1b[33m●\x1b[0m Orivelo IDE (${session.label}) · ${project.name}`);
     term.writeln(
-      "\x1b[90m  Commands execute only on a connected E2B Linux runtime. No simulated output.\x1b[0m",
+      "\x1b[90m  Cloud shell execution is disabled. Use the quickjs tab for local script execution.\x1b[0m",
     );
     term.writeln(
       "\x1b[90m  Command Palette: Ctrl + Shift + P or F1.\x1b[0m\r\n",
@@ -183,7 +183,7 @@ export default function IdeTerminal({
     term?.writeln(`\r\n\x1b[32morivelo\x1b[0m \x1b[34m${project.name}\x1b[0m $ ${cmd}`);
 
     try {
-      const result = await e2bIdeRuntimeAdapter.execute(userId, project.id, cmd);
+      const result = await localIdeRuntimeAdapter.execute(userId, project.id, cmd);
       if (!result.ok || !result.output) {
         term?.writeln(`\x1b[31m[error]\x1b[0m ${result.error ?? "Execution failed."}`);
         return;

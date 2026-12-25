@@ -1,4 +1,4 @@
-import type { ChatArtifact, ExecutionTimelineStep } from "./cloud-runtime/types";
+import type { ChatArtifact, ExecutionTimelineStep } from "./artifacts";
 
 export type Role = "user" | "assistant";
 export type Message = {

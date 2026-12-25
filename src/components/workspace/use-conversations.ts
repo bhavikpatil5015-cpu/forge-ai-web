@@ -11,9 +11,7 @@ import {
 } from "@/lib/orivelo-service";
 import { UnifiedRuntimeController } from "@/lib/engine/unified-runtime";
 import { handleBrowserToolRequest } from "@/lib/sandbox/bridge-client";
-import { runCloudChatAgent } from "@/lib/cloud-runtime/chat-agent";
 import { getLocalProjectFileSummary } from "@/lib/ide/sync-bridge";
-import type { ChatArtifact, ExecutionTimelineStep } from "@/lib/cloud-runtime/types";
 import {
   AdaptiveStreamBuffer,
   prefersReducedMotion,
@@ -284,61 +282,7 @@ export function useConversations(
         signal.addEventListener("abort", onAbortRuntime, { once: true });
         const convProjectId = `proj_${id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48)}`;
         const localProjSummary = getLocalProjectFileSummary(userId, convProjectId);
-        const promptCheck = classifyPrompt({
-          prompt: prompt.content,
-          hasFiles: fileIds.length > 0,
-          hasActiveProject: localProjSummary.count > 0,
-          projectFileCount: localProjSummary.count,
-        });
-        const isActionableSandboxDev =
-          !promptCheck.isCodeQuestionOnly &&
-          !promptCheck.requiresResearch &&
-          promptCheck.pipeline === "agent" &&
-          [
-            "software_development",
-            "project_modification",
-            "debugging",
-            "multi_step_dev",
-            "code_generation",
-          ].includes(promptCheck.category);
-        let cloudArtifacts: ChatArtifact[] | undefined;
-        let cloudTimeline: ExecutionTimelineStep[] | undefined;
-        const generated = isActionableSandboxDev && !structured
-          ? await runCloudChatAgent({
-              userId,
-              conversationId: id,
-              sessionId: requestId,
-              prompt: prompt.content,
-              signal,
-              model: selectedModel,
-              onApprovalRequired: async ({ reason, detail }) => {
-                if (typeof window === "undefined") return false;
-                return window.confirm(
-                  `Orivelo AI requests approval:\n\n${reason}\n${detail}\n\nAllow this action?`,
-                );
-              },
-              onProgress: (p) => {
-                report({
-                  stage: p.stage,
-                  content: "",
-                  steps: p.steps,
-                  timeline: p.timeline,
-                  logs: p.logs,
-                  previewUrl: p.previewUrl,
-                  projectId: p.projectId,
-                  sessionId: requestId,
-                });
-              },
-            })
-              .then((res) => {
-                cloudArtifacts = res.artifacts;
-                cloudTimeline = res.timeline;
-                return res.text;
-              })
-              .finally(() => {
-                signal.removeEventListener("abort", onAbortRuntime);
-              })
-          : await generateText(
+        const generated = await generateText(
           userId,
           {
             kind: resolvedMode ?? current?.mode ?? mode,
@@ -405,11 +349,9 @@ export function useConversations(
           requestId,
         );
         if (signal.aborted) return;
-        const ranCloudAgent = isActionableSandboxDev && !structured;
-        const content =
-          structured || ranCloudAgent
-            ? generated
-            : generated + (await syntaxWarning(generated));
+        const content = structured
+          ? generated
+          : generated + (await syntaxWarning(generated));
         if (signal.aborted) return;
         // Smoothly finish draining buffered content before committing to the message list
         // so there is zero flash, raw-text swap, or component jump on completion.
@@ -425,8 +367,6 @@ export function useConversations(
           content,
           createdAt: Date.now(),
           replyTo: prompt.id,
-          ...(cloudArtifacts?.length ? { artifacts: cloudArtifacts } : {}),
-          ...(cloudTimeline?.length ? { executionTimeline: cloudTimeline } : {}),
         };
         finalStage = "Completed";
         delivered = true;

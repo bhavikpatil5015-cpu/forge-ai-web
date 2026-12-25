@@ -133,7 +133,7 @@ export function LandingExperience() {
 
               <div className="orv-hero-foot">
                 <span className="orv-muted-mono">
-                  Chat · Agent · IDE · Route Engine · Cloud Runtime
+                  Chat · Agent · IDE · Route Engine · Local Execution
                 </span>
                 <a href="#products" className="orv-scroll-cue" aria-label="Scroll to product showcase">
                   <span>Scroll</span>
@@ -323,10 +323,10 @@ export function LandingExperience() {
                 <h3>Terms &amp; AI Provider</h3>
                 <p>
                   {BRAND.name} Web is powered solely by Kado (free-only routing)
-                  with browser-local IDE execution and server-configured E2B
-                  Linux containers. Review AI output independently and never
-                  upload secrets. <Link href="/terms">Terms of Service</Link> ·{" "}
-                  <Link href="/security">Security</Link>.
+                  with browser-local IDE execution, QuickJS WebAssembly, and
+                  row-level-secured persistence. Review AI output independently
+                  and never upload secrets. <Link href="/terms">Terms of Service</Link>{" "}
+                  · <Link href="/security">Security</Link>.
                 </p>
               </div>
             </div>

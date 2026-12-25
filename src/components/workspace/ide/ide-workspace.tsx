@@ -61,10 +61,7 @@ import {
 } from "@/lib/dev-workspace";
 import { getLanguageForPath } from "@/lib/ide/languages";
 import type { IdeRuntimeSnapshot } from "@/lib/ide/runtime-adapter";
-import {
-  consumePendingIdeOpen,
-  syncLocalFileToCloud,
-} from "@/lib/ide/sync-bridge";
+import { consumePendingIdeOpen } from "@/lib/ide/sync-bridge";
 import {
   DEFAULT_IDE_SETTINGS,
   loadIdeProjectState,
@@ -423,21 +420,9 @@ export function IdeWorkspace({
       });
       setStatusMessage(`Saved ${path}`);
       logEvent("editing", `Saved ${path}`, `${byteSize}B`);
-      // Non-blocking bidirectional sync to active E2B cloud workspace.
-      if (runtimeSnapshot?.status === "connected") {
-        void syncLocalFileToCloud(userId, activeProject.id, path, content).then(
-          (res) => {
-            if (res.ok) {
-              logEvent("editing", `Synced ${path} to cloud workspace`);
-            } else if (!res.skipped && res.error) {
-              setStatusMessage(`Saved locally · cloud sync failed`);
-            }
-          },
-        );
-      }
       return true;
     },
-    [activeProject, projects, persistProjects, logEvent, runtimeSnapshot?.status, userId],
+    [activeProject, projects, persistProjects, logEvent],
   );
 
   const handleDraftChange = useCallback(
@@ -1759,7 +1744,7 @@ export function IdeWorkspace({
                       {bottomTab === "output" && <IdeOutputPanel events={events} />}
                       {bottomTab === "debug" && (
                         <div className="ide-debug-empty">
-                          Interactive step-through debugging is not available on the current browser/E2B runtime. Use Terminal (QuickJS or E2B shell) to run scripts and inspect output.
+                          Interactive step-through debugging is not available in browser-local mode. Use the Terminal (QuickJS) tab to run scripts and inspect output.
                         </div>
                       )}
                       {bottomTab === "terminal" && activeSession && (

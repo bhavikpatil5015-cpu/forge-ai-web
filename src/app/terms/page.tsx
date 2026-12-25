@@ -22,10 +22,10 @@ export default function TermsPage() {
           <h2>1. Service Scope</h2>
           <p>
             {BRAND.name} provides a web-based AI workspace combining chat,
-            sequential agent workflows, a browser-local IDE (Monaco, xterm.js, and
-            QuickJS), and optional server-configured cloud execution (E2B) and
-            research tools (Tavily / Browser Run). Features depend on server
-            configuration and third-party availability.
+            sequential agent workflows, a browser-local IDE (Monaco Editor and
+            QuickJS WebAssembly), and optional server-configured research tools
+            (Tavily / Browser Run). Features depend on server configuration and
+            third-party availability.
           </p>
         </section>
 
@@ -52,7 +52,7 @@ export default function TermsPage() {
             </li>
             <li>
               Respect usage and concurrency limits applied to free-tier AI models
-              and E2B cloud sandboxes.
+              and research tools.
             </li>
           </ul>
         </section>

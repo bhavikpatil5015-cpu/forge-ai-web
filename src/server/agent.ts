@@ -212,7 +212,6 @@ export async function execute(
       prompt: input.prompt,
       timezone: input.clientContext?.timezone,
       tools: toolStatus ?? {
-        e2bConfigured: Boolean(process.env.E2B_API_KEY?.trim()),
         tavilyConfigured: Boolean(process.env.TAVILY_API_KEY?.trim()),
         browserEnabled: process.env.ORIVELO_BROWSER_FREE === "1",
         supabaseConfigured: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()),

@@ -7,7 +7,7 @@ import type { Job } from "../server/agent";
 import type {
   ExecutionTimelineStep,
   TerminalLogEntry,
-} from "./cloud-runtime/types.ts";
+} from "./artifacts.ts";
 export type Progress = {
   stage: string;
   content: string;

@@ -7,37 +7,25 @@ import {
   Loader2,
   Circle,
   MinusCircle,
-  Maximize2,
-  Minimize2,
-  RefreshCw,
-  ExternalLink,
   Code2,
   Terminal,
   Download,
-  Square,
-  RotateCcw,
   Hammer,
   FlaskConical,
   Eye,
   FileText,
 } from "lucide-react";
-import {
-  isValidE2BPreviewUrl,
-  type BuildArtifact,
-  type ChatArtifact,
-  type ExecutionTimelineStep,
-  type PreviewArtifact,
-  type SourceFilesArtifact,
-  type TerminalArtifact,
-  type TerminalLogEntry,
-  type TestsArtifact,
-} from "@/lib/cloud-runtime/types";
-import {
-  buildProjectArchiveFromArtifact,
-  fetchChatTerminalLogs,
-  restoreChatPreview,
-  stopChatPreview,
-} from "@/lib/cloud-runtime/chat-agent";
+import type {
+  BuildArtifact,
+  ChatArtifact,
+  ExecutionTimelineStep,
+  PreviewArtifact,
+  SourceFilesArtifact,
+  TerminalArtifact,
+  TerminalLogEntry,
+  TestsArtifact,
+} from "@/lib/artifacts";
+import { buildZipBlob } from "@/lib/dev-workspace";
 
 function StepIcon({ status }: { status: ExecutionTimelineStep["status"] }) {
   switch (status) {
@@ -135,7 +123,6 @@ type PanelTab = "preview" | "files" | "terminal" | "build" | "tests";
 
 export function ChatArtifactsPanel({
   artifacts,
-  userId,
   onOpenIde,
 }: {
   artifacts: ChatArtifact[];
@@ -148,22 +135,11 @@ export function ChatArtifactsPanel({
   const buildArt = artifacts.find((a): a is BuildArtifact => a.kind === "build");
   const testsArt = artifacts.find((a): a is TestsArtifact => a.kind === "tests");
 
-  const [tab, setTab] = useState<PanelTab>(previewArt ? "preview" : filesArt ? "files" : "terminal");
-  const [fullscreen, setFullscreen] = useState(false);
-  const [iframeKey, setIframeKey] = useState(0);
-  const [selectedFile, setSelectedFile] = useState<string>(filesArt?.files[0]?.path ?? "");
-  const [actionBusy, setActionBusy] = useState<"stop" | "restore" | "logs" | null>(null);
-  const [statusOverride, setStatusOverride] = useState<PreviewArtifact["status"] | null>(null);
-  const [previewUrlOverride, setPreviewUrlOverride] = useState<string | null>(null);
-  const [liveServerLogs, setLiveServerLogs] = useState<string>("");
-  const [actionNotice, setActionNotice] = useState<string>("");
-
-  const effectiveStatus = statusOverride ?? previewArt?.status ?? "stopped";
-  const effectiveUrl = previewUrlOverride ?? previewArt?.previewUrl ?? null;
-  const safePreviewUrl = useMemo(
-    () => (isValidE2BPreviewUrl(effectiveUrl) ? effectiveUrl : null),
-    [effectiveUrl],
+  const [tab, setTab] = useState<PanelTab>(
+    filesArt ? "files" : previewArt ? "preview" : terminalArt ? "terminal" : buildArt ? "build" : "tests",
   );
+  const [selectedFile, setSelectedFile] = useState<string>(filesArt?.files[0]?.path ?? "");
+
   const activeFileObj = useMemo(
     () => filesArt?.files.find((f) => f.path === selectedFile) ?? filesArt?.files[0] ?? null,
     [filesArt, selectedFile],
@@ -171,63 +147,16 @@ export function ChatArtifactsPanel({
 
   if (!artifacts.length) return null;
 
-  async function handleStop() {
-    if (!userId || !previewArt) return;
-    setActionBusy("stop");
-    setActionNotice("");
-    try {
-      const res = await stopChatPreview(userId, previewArt.projectId);
-      if (res.ok) {
-        setStatusOverride("stopped");
-        setActionNotice("Application stopped.");
-      } else {
-        setActionNotice(res.error ?? "Could not stop application.");
-      }
-    } finally {
-      setActionBusy(null);
-    }
-  }
-
-  async function handleRestore() {
-    if (!userId || !previewArt) return;
-    setActionBusy("restore");
-    setActionNotice("");
-    try {
-      const res = await restoreChatPreview(
-        userId,
-        previewArt.projectId,
-        previewArt.port ?? undefined,
-      );
-      if (res.ok && res.previewUrl) {
-        setPreviewUrlOverride(res.previewUrl);
-        setStatusOverride("running");
-        setIframeKey((k) => k + 1);
-        setTab("preview");
-        setActionNotice("Workspace restored and preview started.");
-      } else {
-        setStatusOverride("expired");
-        setActionNotice(res.error ?? "Could not restore workspace.");
-      }
-    } finally {
-      setActionBusy(null);
-    }
-  }
-
-  async function handleRefreshLogs() {
-    if (!userId || !previewArt) return;
-    setActionBusy("logs");
-    try {
-      const out = await fetchChatTerminalLogs(userId, previewArt.projectId, 150);
-      setLiveServerLogs(out || "No dev server logs available.");
-      setTab("terminal");
-    } finally {
-      setActionBusy(null);
-    }
-  }
-
   function handleDownload() {
     if (!filesArt) return;
-    const blob = buildProjectArchiveFromArtifact(filesArt);
+    const now = Date.now();
+    const blob = buildZipBlob(
+      filesArt.files.map((f) => ({
+        path: f.path,
+        content: f.content,
+        updatedAt: now,
+      })),
+    );
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -238,22 +167,13 @@ export function ChatArtifactsPanel({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  const projectId =
+    filesArt?.projectId || previewArt?.projectId || terminalArt?.projectId;
+
   return (
-    <div className={`cloud-artifact-card${fullscreen ? " is-fullscreen" : ""}`}>
+    <div className="cloud-artifact-card">
       <div className="cloud-artifact-header">
         <div className="cloud-artifact-tabs" role="tablist">
-          {previewArt && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "preview"}
-              className={`cloud-tab${tab === "preview" ? " active" : ""}`}
-              onClick={() => setTab("preview")}
-            >
-              <Eye size={13} />
-              <span>Preview</span>
-            </button>
-          )}
           {filesArt && (
             <button
               type="button"
@@ -264,6 +184,18 @@ export function ChatArtifactsPanel({
             >
               <Code2 size={13} />
               <span>Files ({filesArt.totalFiles})</span>
+            </button>
+          )}
+          {previewArt && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "preview"}
+              className={`cloud-tab${tab === "preview" ? " active" : ""}`}
+              onClick={() => setTab("preview")}
+            >
+              <Eye size={13} />
+              <span>Preview</span>
             </button>
           )}
           {terminalArt && (
@@ -306,47 +238,7 @@ export function ChatArtifactsPanel({
 
         <div className="cloud-artifact-actions">
           {previewArt && (
-            <span className={`cloud-status-pill st-${effectiveStatus}`}>
-              {effectiveStatus === "running"
-                ? "Live"
-                : effectiveStatus === "expired"
-                  ? "Expired"
-                  : effectiveStatus === "failed"
-                    ? "Failed"
-                    : "Stopped"}
-            </span>
-          )}
-          {safePreviewUrl && effectiveStatus === "running" && (
-            <>
-              <button
-                type="button"
-                className="iconbtn"
-                title="Refresh preview"
-                aria-label="Refresh preview"
-                onClick={() => setIframeKey((k) => k + 1)}
-              >
-                <RefreshCw size={13} />
-              </button>
-              <a
-                className="iconbtn"
-                href={safePreviewUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open in new tab"
-                aria-label="Open preview in new tab"
-              >
-                <ExternalLink size={13} />
-              </a>
-              <button
-                type="button"
-                className="iconbtn"
-                title={fullscreen ? "Exit fullscreen" : "Fullscreen preview"}
-                aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen preview"}
-                onClick={() => setFullscreen((f) => !f)}
-              >
-                {fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-              </button>
-            </>
+            <span className="cloud-status-pill st-stopped">Archived</span>
           )}
           {filesArt && (
             <button
@@ -359,7 +251,7 @@ export function ChatArtifactsPanel({
               <Download size={13} />
             </button>
           )}
-          {onOpenIde && (previewArt?.projectId || filesArt?.projectId || terminalArt?.projectId) && (
+          {onOpenIde && projectId && (
             <button
               type="button"
               className="pill"
@@ -367,9 +259,7 @@ export function ChatArtifactsPanel({
               aria-label="Open in IDE"
               onClick={() =>
                 onOpenIde(
-                  previewArt?.projectId ||
-                    filesArt?.projectId ||
-                    terminalArt!.projectId,
+                  projectId,
                   tab === "files" && activeFileObj ? activeFileObj.path : undefined,
                 )
               }
@@ -378,62 +268,20 @@ export function ChatArtifactsPanel({
               <span>Open in IDE</span>
             </button>
           )}
-          {userId && previewArt && effectiveStatus === "running" && (
-            <button
-              type="button"
-              className="iconbtn"
-              disabled={actionBusy !== null}
-              title="Stop running application"
-              aria-label="Stop running application"
-              onClick={() => void handleStop()}
-            >
-              <Square size={12} />
-            </button>
-          )}
         </div>
       </div>
 
-      {actionNotice && <div className="cloud-artifact-notice">{actionNotice}</div>}
-
       <div className="cloud-artifact-body">
         {tab === "preview" && previewArt && (
-          effectiveStatus === "running" && safePreviewUrl ? (
-            <iframe
-              key={iframeKey}
-              src={safePreviewUrl}
-              title={previewArt.title}
-              className="cloud-preview-iframe"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <div className="cloud-preview-empty">
-              <p className="cloud-preview-empty-title">
-                {effectiveStatus === "expired"
-                  ? "Cloud preview expired"
-                  : effectiveStatus === "failed"
-                    ? "Preview unavailable"
-                    : "Application stopped"}
-              </p>
-              <p className="cloud-preview-empty-sub">
-                {previewArt.error ??
-                  "Restore the E2B cloud workspace from its saved checkpoint to relaunch the interactive preview."}
-              </p>
-              {userId && (
-                <button
-                  type="button"
-                  className="pill"
-                  disabled={actionBusy !== null}
-                  onClick={() => void handleRestore()}
-                >
-                  <RotateCcw size={13} />
-                  <span>
-                    {actionBusy === "restore" ? "Restoring…" : "Restore Workspace"}
-                  </span>
-                </button>
-              )}
-            </div>
-          )
+          <div className="cloud-preview-empty">
+            <p className="cloud-preview-empty-title">
+              Cloud preview disabled
+            </p>
+            <p className="cloud-preview-empty-sub">
+              Remote cloud execution has been removed from this workspace. Open the
+              saved files in Orivelo IDE or download the archive to inspect and run locally.
+            </p>
+          </div>
         )}
 
         {tab === "files" && filesArt && (
@@ -460,27 +308,6 @@ export function ChatArtifactsPanel({
 
         {tab === "terminal" && terminalArt && (
           <div className="cloud-logs-body">
-            {userId && previewArt && (
-              <div className="cloud-logs-toolbar">
-                <button
-                  type="button"
-                  className="pill"
-                  disabled={actionBusy !== null}
-                  onClick={() => void handleRefreshLogs()}
-                >
-                  <RefreshCw size={12} />
-                  <span>{actionBusy === "logs" ? "Loading…" : "Fetch live server logs"}</span>
-                </button>
-              </div>
-            )}
-            {liveServerLogs && (
-              <div className="cloud-log-entry">
-                <div className="cloud-log-cmd">
-                  <span>dev server output</span>
-                </div>
-                <pre className="cloud-log-out">{liveServerLogs}</pre>
-              </div>
-            )}
             {terminalArt.entries.map((entry) => (
               <div key={entry.id} className="cloud-log-entry">
                 <div className="cloud-log-cmd">

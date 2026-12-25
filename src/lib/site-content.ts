@@ -78,17 +78,17 @@ export const ECOSYSTEM_MODULES: EcosystemModule[] = [
     ],
   },
   {
-    id: "cloud-runtime",
-    name: "Cloud Runtime (E2B)",
-    category: "Real Linux Execution",
-    status: "configured",
-    statusLabel: "Server-Configured",
+    id: "local-runtime",
+    name: "Local Execution",
+    category: "Browser-Local Runtime",
+    status: "available",
+    statusLabel: "Available",
     summary:
-      "Isolated Linux containers via E2B for real Node.js/npm/Python installs, builds, tests, terminal commands, and live HTTPS preview URLs.",
+      "Fast, zero-backend script execution via QuickJS WebAssembly inside Orivelo IDE with live static preview and zero external runtime cost.",
     highlights: [
-      "Honest offline state when E2B_API_KEY is unset",
-      "Per-user budget & idle-shutdown limits",
-      "Durable workspace checkpoints in Supabase",
+      "Sandboxed QuickJS WebAssembly runner",
+      "No remote containers or API keys required",
+      "Instant HTML/CSS/JS live preview in IDE",
     ],
   },
   {
@@ -223,11 +223,11 @@ export const ROADMAP_PHASES = [
     phase: "Phase 6",
     status: "available" as CapabilityStatus,
     label: "Completed",
-    title: "E2B Cloud Runtime, Web IDE & System Awareness",
+    title: "Web IDE, System Awareness & Optimization",
     items: [
-      "E2B Cloud Linux Runtime integration with budget limits & HTTPS previews",
-      "VS Code–style Orivelo IDE powered by Monaco Editor & xterm.js",
-      "Bidirectional Chat ↔ IDE ↔ Cloud sync with unsaved-edit protection",
+      "VS Code–style Orivelo IDE powered by Monaco Editor & QuickJS local runner",
+      "Lightweight local-first architecture with zero external cloud runtime overhead",
+      "Chat ↔ IDE file sync with unsaved-edit protection & checkpoints",
       "Unified dynamic date/time/timezone, multilingual & live status awareness",
     ],
   },
@@ -235,12 +235,12 @@ export const ROADMAP_PHASES = [
     phase: "Next",
     status: "upcoming" as CapabilityStatus,
     label: "Upcoming",
-    title: "Expanded Runtimes & Persistent Automation",
+    title: "Persistent Automation & Collaboration",
     items: [
-      "Optional Cloudflare Linux Runtime adapter alongside E2B",
       "Scheduled background workflows with explicit user approval gates",
       "Richer collaborative project sharing & review workflows",
       "Expanded automated browser E2E checks across deployed previews",
+      "Further streaming & mobile rendering performance optimizations",
     ],
   },
 ];
@@ -251,8 +251,8 @@ export const FAQ_ITEMS = [
     a: "Orivelo Chat (streaming AI assistant), Orivelo Agent (sequential autonomous workflow), Orivelo IDE (Monaco Editor, xterm.js terminal, search, diffs, checkpoints, ZIP import/export, QuickJS local runner), Orivelo Route Engine, CodeGraph, Self-Healing Engine, and Supabase-backed persistence.",
   },
   {
-    q: "How does real Linux execution work?",
-    a: "When E2B_API_KEY is configured on the server, Orivelo provisions isolated E2B Linux containers for package installation, builds, tests, terminal commands, and live HTTPS previews. When unconfigured, the UI reports it honestly as offline while local editing and QuickJS continue working.",
+    q: "How does code execution work?",
+    a: "Orivelo AI runs supported JavaScript scripts locally inside your browser using the sandboxed QuickJS WebAssembly runner, paired with live HTML/CSS/JS preview inside Orivelo IDE. Remote cloud Linux execution is not enabled in this build.",
   },
   {
     q: "Which AI provider powers Orivelo AI?",
@@ -298,9 +298,9 @@ export const DOCS_SECTIONS = [
     body: "Open the IDE from the navigation rail or click “Open in IDE” on any Chat artifact card. The IDE combines Monaco Editor, xterm.js, a QuickJS local WebAssembly runner, workspace-wide search & replace, checkpoints, line-level diffs, and optional live preview — all in a monochrome, mobile-responsive shell.",
   },
   {
-    id: "cloud-runtime",
-    title: "Cloud Runtime (E2B)",
-    body: "Cloud Runtime connects via /api/cloud-runtime using server-side E2B_API_KEY secrets. The key is never exposed to the browser. Per-user concurrency, idle shutdown, and daily/monthly compute budgets protect resources. When unconfigured, the terminal and status bar display an honest offline state.",
+    id: "local-runtime",
+    title: "Local Execution",
+    body: "Orivelo IDE includes a sandboxed QuickJS WebAssembly runner and live HTML/CSS/JS preview directly in your browser. Remote cloud shell execution is disabled, keeping the workspace fast, lightweight, and free of external runtime dependencies.",
   },
   {
     id: "research",

@@ -23,9 +23,7 @@ import {
 } from "@/server/intelligence";
 import { isFreeOnlyMode } from "@/server/providers";
 import { parseStructuredActions } from "@/lib/sandbox/structured-actions";
-import { parseCloudStructuredActions } from "@/lib/cloud-runtime/structured-actions";
 import { buildOriveloSystemPrompt } from "@/lib/system-context";
-import { isE2BConfigured } from "@/server/cloud-runtime/e2b-adapter";
 
 const turnMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant", "tool"]),
@@ -178,7 +176,6 @@ export const POST = route(async (req) => {
       prompt: input.prompt ?? baseMessages.at(-1)?.content ?? "",
       timezone: input.timezone,
       tools: {
-        e2bConfigured: isE2BConfigured(),
         tavilyConfigured: Boolean(process.env.TAVILY_API_KEY?.trim()),
         browserEnabled: process.env.ORIVELO_BROWSER_FREE === "1",
         supabaseConfigured: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()),
@@ -208,12 +205,7 @@ export const POST = route(async (req) => {
       toolCallAttempted: false,
       run: (model) => complete(messages, signal, () => {}, false, id, model.id),
     });
-    // Phase 6.1.2: Default to cloud runtime so legacy browser-only parsing
-    // is never silently selected when runtimeTarget is omitted.
-    const isCloudTarget = input.runtimeTarget !== "browser";
-    const parsed = isCloudTarget
-      ? parseCloudStructuredActions(result.text ?? "", messages.length)
-      : parseStructuredActions(result.text ?? "", messages.length);
+    const parsed = parseStructuredActions(result.text ?? "", messages.length);
     const structuredToolCalls = parsed.actions.map((a) => ({
       id: a.id,
       type: "function" as const,
@@ -229,7 +221,7 @@ export const POST = route(async (req) => {
     console.info("[orivelo:runtime] sandbox_model_turn", {
       sessionId: input.sessionId,
       provider: "kado",
-      runtimeTarget: isCloudTarget ? "cloud" : "browser",
+      runtimeTarget: "browser",
       modelUsed: modelUsed.id,
       catalogSource: activeCatalog.source,
       toolCount: tools.length,

@@ -5,7 +5,7 @@ import { DOCS_SECTIONS } from "@/lib/site-content";
 export const metadata: Metadata = {
   title: "Documentation",
   description:
-    "Technical guide to Orivelo Chat, Agent, IDE, Route Engine, E2B Cloud Runtime, Research Engine, and security controls.",
+    "Technical guide to Orivelo Chat, Agent, IDE, Route Engine, Local Execution, Research Engine, and security controls.",
 };
 
 export default function DocsPage() {

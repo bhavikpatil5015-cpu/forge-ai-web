@@ -4,7 +4,7 @@ import { MarketingPageShell } from "@/components/marketing/page-shell";
 export const metadata: Metadata = {
   title: "How It Works",
   description:
-    "See how Orivelo Route Engine, Chat, Agent, IDE, CodeGraph, Self-Healing Engine, and E2B Cloud Runtime execute together.",
+    "See how Orivelo Route Engine, Chat, Agent, IDE, CodeGraph, Self-Healing Engine, and QuickJS local execution work together.",
 };
 
 const PIPELINE = [
@@ -16,7 +16,7 @@ const PIPELINE = [
   {
     step: "02",
     title: "Inject Live System Awareness",
-    body: "Each request receives accurate current date, time, weekday, user timezone, active project summary, and verified availability of IDE, E2B Cloud Runtime, and Research Engine.",
+    body: "Each request receives accurate current date, time, weekday, user timezone, active project summary, and verified availability of IDE, local execution, and Research Engine.",
   },
   {
     step: "03",
@@ -26,7 +26,7 @@ const PIPELINE = [
   {
     step: "04",
     title: "Build, Execute & Test",
-    body: "For development tasks, Orivelo Agent creates files, installs dependencies, runs builds and tests inside E2B Linux containers (when configured), and syncs changes bidirectionally to Orivelo IDE without overwriting unsaved drafts.",
+    body: "For development tasks, Orivelo Agent plans, writes, and refines code, syncing changes safely to Orivelo IDE without overwriting unsaved drafts. Run supported scripts locally with QuickJS WebAssembly.",
   },
   {
     step: "05",

@@ -32,13 +32,7 @@ import {
   sanitizeRouteEventPayload,
 } from "@/server/route-engine";
 import { isFreeOnlyMode } from "@/server/providers";
-import { isE2BConfigured } from "@/server/cloud-runtime/e2b-adapter";
-import { defaultCloudRuntimeManager } from "@/server/cloud-runtime/cloud-runtime-manager";
-import {
-  isSystemStatusQuery,
-  type VerifiedToolStatus,
-} from "@/lib/system-context";
-import { safeProjectIdSchema } from "@/lib/cloud-runtime/types";
+import { type VerifiedToolStatus } from "@/lib/system-context";
 import { buildKadoClineModel } from "@/server/cline-bridge";
 import {
   runClineAgentTurn,
@@ -121,9 +115,7 @@ export const POST = route(async (req) => {
       isActionableDev &&
       !routeDecision.classification.requiresResearch,
   );
-  const e2bConfigured = isE2BConfigured();
   const toolStatus: VerifiedToolStatus = {
-    e2bConfigured,
     tavilyConfigured: Boolean(process.env.TAVILY_API_KEY?.trim()),
     browserEnabled: process.env.ORIVELO_BROWSER_FREE === "1",
     supabaseConfigured: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()),
@@ -134,30 +126,6 @@ export const POST = route(async (req) => {
     activeProjectFileCount: input.clientContext?.projectFileCount ?? 0,
     ideViewOpen: input.clientContext?.ideViewOpen,
   };
-  if (isSystemStatusQuery(input.prompt) && e2bConfigured) {
-    const candidatePid = input.clientContext?.projectId ?? input.project;
-    const parsedPid = candidatePid ? safeProjectIdSchema.safeParse(candidatePid) : null;
-    if (parsedPid?.success) {
-      try {
-        const ws = await defaultCloudRuntimeManager.getStatus({
-          userId: id,
-          projectId: parsedPid.data,
-          supabase: client,
-          adminSupabase: (() => {
-            try {
-              return database();
-            } catch {
-              return null;
-            }
-          })(),
-        });
-        toolStatus.e2bState = ws?.record?.state ?? "idle";
-        toolStatus.e2bSandboxId = ws?.record?.sandboxId ?? null;
-      } catch {
-        toolStatus.e2bState = "unavailable";
-      }
-    }
-  }
   const pipeline = orchestrate(input, history, {
     classification: routeDecision.classification,
     toolStatus,

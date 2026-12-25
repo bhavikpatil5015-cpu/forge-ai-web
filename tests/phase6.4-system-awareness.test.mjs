@@ -54,7 +54,7 @@ test("status, capability, and date/time detectors match real prompts and spellin
 
   assert.equal(isSystemStatusQuery("IDE connect hua?"), true);
   assert.equal(isSystemStatusQuery("ide connet hua?"), true);
-  assert.equal(isSystemStatusQuery("E2B runtime online hai?"), true);
+  assert.equal(isSystemStatusQuery("runtime online hai?"), true);
   assert.equal(isSystemStatusQuery("system status"), true);
   assert.equal(isSystemStatusQuery("आईडीई कनेक्ट हुआ?"), true);
   assert.equal(isSystemStatusQuery("આઈડીઈ કનેક્ટ થયું?"), true);
@@ -97,9 +97,6 @@ test("buildOriveloSystemPrompt injects accurate identity, temporal context, lang
     timezone: "Asia/Kolkata",
     now: fixed,
     tools: {
-      e2bConfigured: true,
-      e2bState: "ready",
-      e2bSandboxId: "sbx_live_123456",
       tavilyConfigured: false,
       browserEnabled: false,
       supabaseConfigured: true,
@@ -115,9 +112,10 @@ test("buildOriveloSystemPrompt injects accurate identity, temporal context, lang
   assert.match(prompt, /Friday, December 25, 2026/);
   assert.match(prompt, /Asia\/Kolkata/);
   assert.match(prompt, /Hinglish/);
-  assert.match(prompt, /state: ready/);
+  assert.match(prompt, /Cloud shell execution: disabled/);
   assert.match(prompt, /web_search=unavailable/);
   assert.match(prompt, /Orivelo Demo \(5 files\)/);
+  assert.doesNotMatch(prompt, /E2B/i);
   assert.doesNotMatch(prompt, /You have no tools/i);
 });
 
@@ -146,7 +144,6 @@ test("agent.execute injects unified system context consistently without claiming
     undefined,
     undefined,
     {
-      e2bConfigured: false,
       tavilyConfigured: true,
       browserEnabled: false,
       ideAvailable: true,
@@ -156,16 +153,17 @@ test("agent.execute injects unified system context consistently without claiming
   assert.match(capturedSystem, /Orivelo AI/);
   assert.match(capturedSystem, /Asia\/Kolkata/);
   assert.match(capturedSystem, /Hinglish/);
-  assert.match(capturedSystem, /not configured on server/);
+  assert.match(capturedSystem, /Cloud shell execution: disabled/);
   assert.match(capturedSystem, /web_search=available/);
+  assert.doesNotMatch(capturedSystem, /E2B/i);
   assert.doesNotMatch(capturedSystem, /You have no tools/i);
 });
 
-test("runtime route injects unified system awareness for cloud-agent turns", () => {
+test("runtime route injects unified system awareness without E2B references", () => {
   const runtimeRoute = fs.readFileSync("src/app/api/runtime/route.ts", "utf8");
   const runRoute = fs.readFileSync("src/app/api/run/route.ts", "utf8");
   assert.match(runtimeRoute, /buildOriveloSystemPrompt/);
   assert.match(runtimeRoute, /mode:\s*"cloud-agent"/);
-  assert.match(runRoute, /isSystemStatusQuery\(input\.prompt\)/);
-  assert.match(runRoute, /defaultCloudRuntimeManager\.getStatus/);
+  assert.doesNotMatch(runtimeRoute, /e2b/i);
+  assert.doesNotMatch(runRoute, /e2b/i);
 });

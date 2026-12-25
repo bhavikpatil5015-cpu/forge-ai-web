@@ -54,12 +54,6 @@ export default function PrivacyPage() {
               or IP address.
             </li>
             <li>
-              <strong>E2B Cloud Runtime (when configured):</strong> When server
-              <code>E2B_API_KEY</code> is configured and you trigger cloud code
-              execution, workspace files and commands execute inside ephemeral E2B
-              Linux sandboxes subject to idle shutdown and expiry limits.
-            </li>
-            <li>
               <strong>Tavily / Browser Run (when configured):</strong> Only explicit
               public research queries are sent for read-only web lookup. Queries
               containing sensitive credential patterns are blocked beforehand.
@@ -78,8 +72,7 @@ export default function PrivacyPage() {
             Cloud workspace data persists until you delete individual
             conversations, projects, or your entire account inside Settings.
             Browser-local IDE projects remain on your device until deleted in the
-            IDE or by clearing browser site data. Ephemeral E2B sandboxes shut down
-            automatically after idle or session time limits.
+            IDE or by clearing browser site data.
           </p>
         </section>
 

@@ -23,7 +23,7 @@ export default function SecurityPage() {
           <p>
             Every user record, conversation, uploaded file, and cloud artifact in
             Supabase is protected by PostgreSQL Row-Level Security (RLS) scoped to
-            the authenticated <code>auth.uid()</code>. Privileged cloud sandbox
+            the authenticated <code>auth.uid()</code>. Privileged server
             coordination RPCs are restricted to <code>service_role</code> only and
             revoked from <code>public</code>, <code>anon</code>, and{" "}
             <code>authenticated</code> roles.
@@ -34,9 +34,9 @@ export default function SecurityPage() {
           <h2>2. Server-Only Secrets &amp; Pseudonymous Inference</h2>
           <ul>
             <li>
-              <code>KADO_API_KEY</code>, <code>E2B_API_KEY</code>, and{" "}
-              <code>TAVILY_API_KEY</code> remain strictly server-side and are never
-              exposed to browser bundles or API responses.
+              <code>KADO_API_KEY</code> and <code>TAVILY_API_KEY</code> remain
+              strictly server-side and are never exposed to browser bundles or API
+              responses.
             </li>
             <li>
               Requests sent to Kado use a pseudonymous SHA-256 user identifier
@@ -56,12 +56,6 @@ export default function SecurityPage() {
               <strong>Local QuickJS:</strong> Synchronous JavaScript executes in an
               isolated WebAssembly worker with no filesystem, Node APIs, or network
               access.
-            </li>
-            <li>
-              <strong>E2B Cloud Runtime:</strong> Runs inside isolated Linux
-              containers with strict path validation, preview origin validation
-              (HTTPS <code>*.e2b.app</code> / <code>*.e2b.dev</code>), and budget
-              caps.
             </li>
             <li>
               <strong>Destructive command protection:</strong> File deletions and

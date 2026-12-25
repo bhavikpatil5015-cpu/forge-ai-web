@@ -5,7 +5,7 @@ import { FAQ_ITEMS } from "@/lib/site-content";
 export const metadata: Metadata = {
   title: "FAQ",
   description:
-    "Clear answers about Orivelo AI capabilities, E2B Cloud Runtime, Kado inference, multilingual support, privacy, and limits.",
+    "Clear answers about Orivelo AI capabilities, local execution, Kado inference, multilingual support, privacy, and limits.",
 };
 
 export default function FaqPage() {

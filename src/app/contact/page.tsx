@@ -28,7 +28,7 @@ export default function ContactPage() {
         <article className="orv-info-card">
           <h3>Technical Documentation</h3>
           <p>
-            Review architecture details, E2B Cloud Runtime setup, Research Engine
+            Review architecture details, local execution, Research Engine
             configuration, and local development commands on our{" "}
             <Link href="/docs">Documentation</Link> page.
           </p>
