@@ -24,6 +24,10 @@ import {
 import { isFreeOnlyMode } from "@/server/providers";
 import { isDaytonaConfigured } from "@/server/daytona";
 import { parseStructuredActions } from "@/lib/sandbox/structured-actions";
+import {
+  DAYTONA_ACTION_INSTRUCTIONS,
+  parseDaytonaStructuredActions,
+} from "@/lib/daytona-actions";
 import { buildOriveloSystemPrompt } from "@/lib/system-context";
 
 const turnMessageSchema = z.object({
@@ -56,7 +60,7 @@ const toolDefSchema = z.object({
 
 const actionSchema = z.object({
   action: z.enum(["cancel", "checkpoint", "resume", "tool_result", "sandbox_model_turn"]),
-  runtimeTarget: z.enum(["cloud", "browser"]).optional(),
+  runtimeTarget: z.enum(["cloud", "daytona", "browser"]).optional(),
   sessionId: z.uuid(),
   label: z.string().trim().min(1).max(200).optional(),
   reason: z.string().trim().min(1).max(300).optional(),
@@ -191,12 +195,24 @@ export const POST = route(async (req) => {
       },
       textOnlyTurn: false,
     });
+    const useDaytona =
+      input.runtimeTarget === "daytona" ||
+      input.runtimeTarget === "cloud" ||
+      (input.runtimeTarget !== "browser" && isDaytonaConfigured());
     const hasAwareness = baseMessages.some(
       (m) => m.role === "system" && m.content.includes("Verified platform status:"),
     );
     const messages: Turn[] = hasAwareness
       ? baseMessages
-      : [{ role: "system", content: awarenessPrompt }, ...baseMessages];
+      : [
+          {
+            role: "system",
+            content: useDaytona
+              ? `${awarenessPrompt}\n\n${DAYTONA_ACTION_INSTRUCTIONS}`
+              : awarenessPrompt,
+          },
+          ...baseMessages,
+        ];
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(90_000)]);
     const { result, modelUsed, fallbacksUsed } = await executeWithRouteFallback({
       initialModel,
@@ -211,7 +227,9 @@ export const POST = route(async (req) => {
       toolCallAttempted: false,
       run: (model) => complete(messages, signal, () => {}, false, id, model.id),
     });
-    const parsed = parseStructuredActions(result.text ?? "", messages.length);
+    const parsed = useDaytona
+      ? parseDaytonaStructuredActions(result.text ?? "", messages.length)
+      : parseStructuredActions(result.text ?? "", messages.length);
     const structuredToolCalls = parsed.actions.map((a) => ({
       id: a.id,
       type: "function" as const,
@@ -227,7 +245,7 @@ export const POST = route(async (req) => {
     console.info("[orivelo:runtime] sandbox_model_turn", {
       sessionId: input.sessionId,
       provider: "kado",
-      runtimeTarget: "browser",
+      runtimeTarget: useDaytona ? "daytona" : "browser",
       modelUsed: modelUsed.id,
       catalogSource: activeCatalog.source,
       toolCount: tools.length,

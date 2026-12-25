@@ -117,3 +117,14 @@ export type ChatArtifact =
   | TerminalArtifact
   | BuildArtifact
   | TestsArtifact;
+
+export function isValidDaytonaPreviewUrl(url: string | null | undefined): boolean {
+  if (!url || typeof url !== "string") return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") return false;
+    return /\.daytona\.(io|work|works)$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}

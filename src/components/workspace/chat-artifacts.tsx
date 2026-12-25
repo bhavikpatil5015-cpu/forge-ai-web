@@ -14,18 +14,29 @@ import {
   FlaskConical,
   Eye,
   FileText,
+  RefreshCw,
+  Maximize2,
+  Minimize2,
+  ExternalLink,
+  Square,
+  RotateCcw,
 } from "lucide-react";
-import type {
-  BuildArtifact,
-  ChatArtifact,
-  ExecutionTimelineStep,
-  PreviewArtifact,
-  SourceFilesArtifact,
-  TerminalArtifact,
-  TerminalLogEntry,
-  TestsArtifact,
+import {
+  isValidDaytonaPreviewUrl,
+  type BuildArtifact,
+  type ChatArtifact,
+  type ExecutionTimelineStep,
+  type PreviewArtifact,
+  type SourceFilesArtifact,
+  type TerminalArtifact,
+  type TerminalLogEntry,
+  type TestsArtifact,
 } from "@/lib/artifacts";
 import { buildZipBlob } from "@/lib/dev-workspace";
+import {
+  restoreDaytonaPreview,
+  stopDaytonaPreview,
+} from "@/lib/daytona-chat-agent";
 
 function StepIcon({ status }: { status: ExecutionTimelineStep["status"] }) {
   switch (status) {
@@ -123,6 +134,7 @@ type PanelTab = "preview" | "files" | "terminal" | "build" | "tests";
 
 export function ChatArtifactsPanel({
   artifacts,
+  userId,
   onOpenIde,
 }: {
   artifacts: ChatArtifact[];
@@ -136,9 +148,29 @@ export function ChatArtifactsPanel({
   const testsArt = artifacts.find((a): a is TestsArtifact => a.kind === "tests");
 
   const [tab, setTab] = useState<PanelTab>(
-    filesArt ? "files" : previewArt ? "preview" : terminalArt ? "terminal" : buildArt ? "build" : "tests",
+    previewArt && isValidDaytonaPreviewUrl(previewArt.previewUrl)
+      ? "preview"
+      : filesArt
+        ? "files"
+        : previewArt
+          ? "preview"
+          : terminalArt
+            ? "terminal"
+            : buildArt
+              ? "build"
+              : "tests",
   );
   const [selectedFile, setSelectedFile] = useState<string>(filesArt?.files[0]?.path ?? "");
+  const [liveUrl, setLiveUrl] = useState<string | null>(previewArt?.previewUrl ?? null);
+  const [previewStatus, setPreviewStatus] = useState<string>(
+    previewArt?.status ?? "stopped",
+  );
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(
+    previewArt?.error ?? null,
+  );
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
 
   const activeFileObj = useMemo(
     () => filesArt?.files.find((f) => f.path === selectedFile) ?? filesArt?.files[0] ?? null,
@@ -170,8 +202,41 @@ export function ChatArtifactsPanel({
   const projectId =
     filesArt?.projectId || previewArt?.projectId || terminalArt?.projectId;
 
+  async function handleStopPreview() {
+    if (!userId || !projectId || previewBusy) return;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    const res = await stopDaytonaPreview(userId, projectId);
+    setPreviewBusy(false);
+    if (res.ok) {
+      setLiveUrl(null);
+      setPreviewStatus("stopped");
+    } else {
+      setPreviewError(res.error ?? "Failed to stop sandbox.");
+    }
+  }
+
+  async function handleRestorePreview() {
+    if (!userId || !projectId || previewBusy) return;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    const res = await restoreDaytonaPreview(
+      userId,
+      projectId,
+      previewArt?.port ?? 3000,
+    );
+    setPreviewBusy(false);
+    if (res.ok && res.previewUrl) {
+      setLiveUrl(res.previewUrl);
+      setPreviewStatus("running");
+      setRefreshNonce((n) => n + 1);
+    } else {
+      setPreviewError(res.error ?? "Unable to restore preview.");
+    }
+  }
+
   return (
-    <div className="cloud-artifact-card">
+    <div className={`cloud-artifact-card${fullscreen ? " is-fullscreen" : ""}`}>
       <div className="cloud-artifact-header">
         <div className="cloud-artifact-tabs" role="tablist">
           {filesArt && (
@@ -238,7 +303,74 @@ export function ChatArtifactsPanel({
 
         <div className="cloud-artifact-actions">
           {previewArt && (
-            <span className="cloud-status-pill st-stopped">Archived</span>
+            <span
+              className={`cloud-status-pill ${
+                isValidDaytonaPreviewUrl(liveUrl) && previewStatus === "running"
+                  ? "st-running"
+                  : "st-stopped"
+              }`}
+            >
+              {isValidDaytonaPreviewUrl(liveUrl) && previewStatus === "running"
+                ? `Live${previewArt.port ? ` :${previewArt.port}` : ""}`
+                : previewStatus === "failed"
+                  ? "Failed"
+                  : "Stopped"}
+            </span>
+          )}
+          {previewArt && isValidDaytonaPreviewUrl(liveUrl) && (
+            <>
+              <button
+                type="button"
+                className="iconbtn"
+                title="Refresh preview"
+                aria-label="Refresh preview"
+                onClick={() => setRefreshNonce((n) => n + 1)}
+              >
+                <RefreshCw size={13} />
+              </button>
+              <a
+                href={liveUrl ?? "#"}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="iconbtn"
+                title="Open preview in new tab"
+                aria-label="Open preview in new tab"
+              >
+                <ExternalLink size={13} />
+              </a>
+              <button
+                type="button"
+                className="iconbtn"
+                title={fullscreen ? "Exit fullscreen" : "Fullscreen preview"}
+                aria-label="Toggle fullscreen preview"
+                onClick={() => setFullscreen((f) => !f)}
+              >
+                {fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              </button>
+              {userId && (
+                <button
+                  type="button"
+                  className="iconbtn"
+                  title="Stop Daytona sandbox"
+                  aria-label="Stop Daytona sandbox"
+                  disabled={previewBusy}
+                  onClick={() => void handleStopPreview()}
+                >
+                  <Square size={12} />
+                </button>
+              )}
+            </>
+          )}
+          {previewArt && !isValidDaytonaPreviewUrl(liveUrl) && userId && projectId && (
+            <button
+              type="button"
+              className="pill"
+              disabled={previewBusy}
+              onClick={() => void handleRestorePreview()}
+            >
+              <RotateCcw size={12} />
+              <span>{previewBusy ? "Starting…" : "Restore Preview"}</span>
+            </button>
           )}
           {filesArt && (
             <button
@@ -273,15 +405,26 @@ export function ChatArtifactsPanel({
 
       <div className="cloud-artifact-body">
         {tab === "preview" && previewArt && (
-          <div className="cloud-preview-empty">
-            <p className="cloud-preview-empty-title">
-              Cloud preview disabled
-            </p>
-            <p className="cloud-preview-empty-sub">
-              Remote cloud execution has been removed from this workspace. Open the
-              saved files in Orivelo IDE or download the archive to inspect and run locally.
-            </p>
-          </div>
+          isValidDaytonaPreviewUrl(liveUrl) ? (
+            <iframe
+              key={`${liveUrl}-${refreshNonce}`}
+              src={liveUrl ?? undefined}
+              title={previewArt.title}
+              className="cloud-preview-frame"
+              sandbox="allow-scripts allow-same-origin allow-forms"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <div className="cloud-preview-empty">
+              <p className="cloud-preview-empty-title">
+                {previewError ? "Preview unavailable" : "Preview stopped"}
+              </p>
+              <p className="cloud-preview-empty-sub">
+                {previewError ??
+                  "The Daytona sandbox preview is stopped. Click Restore Preview above or open the project in Orivelo IDE."}
+              </p>
+            </div>
+          )
         )}
 
         {tab === "files" && filesArt && (

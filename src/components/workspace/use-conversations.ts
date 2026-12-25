@@ -12,6 +12,8 @@ import {
 import { UnifiedRuntimeController } from "@/lib/engine/unified-runtime";
 import { handleBrowserToolRequest } from "@/lib/sandbox/bridge-client";
 import { getLocalProjectFileSummary } from "@/lib/ide/sync-bridge";
+import { runDaytonaChatAgent } from "@/lib/daytona-chat-agent";
+import type { ChatArtifact, ExecutionTimelineStep } from "@/lib/artifacts";
 import {
   AdaptiveStreamBuffer,
   prefersReducedMotion,
@@ -280,9 +282,67 @@ export function useConversations(
           void cancelRuntimeSession(userId, requestId, "Cancelled by user");
         };
         signal.addEventListener("abort", onAbortRuntime, { once: true });
-        const convProjectId = `proj_${id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48)}`;
+        const convProjectId =
+          current?.project ||
+          `proj_${id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48)}`;
         const localProjSummary = getLocalProjectFileSummary(userId, convProjectId);
-        const generated = await generateText(
+        const promptCheck = classifyPrompt({
+          prompt: prompt.content,
+          hasFiles: fileIds.length > 0,
+          hasActiveProject: localProjSummary.count > 0,
+          projectFileCount: localProjSummary.count,
+        });
+        const isActionableDev =
+          !promptCheck.isCodeQuestionOnly &&
+          !promptCheck.requiresResearch &&
+          promptCheck.pipeline === "agent" &&
+          [
+            "software_development",
+            "project_modification",
+            "debugging",
+            "multi_step_dev",
+            "code_generation",
+          ].includes(promptCheck.category);
+
+        let cloudArtifacts: ChatArtifact[] | undefined;
+        let cloudTimeline: ExecutionTimelineStep[] | undefined;
+        const ranDaytonaAgent = isActionableDev && !structured;
+
+        const generated = ranDaytonaAgent
+          ? await runDaytonaChatAgent({
+              userId,
+              conversationId: id,
+              sessionId: requestId,
+              projectId: convProjectId,
+              prompt: prompt.content,
+              signal,
+              model: selectedModel,
+              onApprovalRequired: async ({ detail }) =>
+                typeof window !== "undefined"
+                  ? window.confirm(`Orivelo Agent approval required:\n\n${detail}`)
+                  : false,
+              onProgress: (p) => {
+                report({
+                  stage: p.stage,
+                  content: "",
+                  steps: p.steps,
+                  timeline: p.timeline,
+                  logs: p.logs,
+                  previewUrl: p.previewUrl,
+                  projectId: p.projectId,
+                  sessionId: requestId,
+                });
+              },
+            })
+              .then((res) => {
+                cloudArtifacts = res.artifacts;
+                cloudTimeline = res.timeline;
+                return res.text;
+              })
+              .finally(() => {
+                signal.removeEventListener("abort", onAbortRuntime);
+              })
+          : await generateText(
           userId,
           {
             kind: resolvedMode ?? current?.mode ?? mode,
@@ -349,9 +409,10 @@ export function useConversations(
           requestId,
         );
         if (signal.aborted) return;
-        const content = structured
-          ? generated
-          : generated + (await syntaxWarning(generated));
+        const content =
+          structured || ranDaytonaAgent
+            ? generated
+            : generated + (await syntaxWarning(generated));
         if (signal.aborted) return;
         // Smoothly finish draining buffered content before committing to the message list
         // so there is zero flash, raw-text swap, or component jump on completion.
@@ -367,10 +428,21 @@ export function useConversations(
           content,
           createdAt: Date.now(),
           replyTo: prompt.id,
+          ...(cloudArtifacts?.length ? { artifacts: cloudArtifacts } : {}),
+          ...(cloudTimeline?.length ? { executionTimeline: cloudTimeline } : {}),
         };
         finalStage = "Completed";
         delivered = true;
-        await update((state) => deliver(state, id, answer, original));
+        await update((state) => {
+          const next = deliver(state, id, answer, original);
+          if (!ranDaytonaAgent) return next;
+          return {
+            ...next,
+            conversations: next.conversations.map((c) =>
+              c.id === id && !c.project ? { ...c, project: convProjectId } : c,
+            ),
+          };
+        });
       } catch (error) {
         if (!signal.aborted) {
           const partial = buffer.stop().trim();

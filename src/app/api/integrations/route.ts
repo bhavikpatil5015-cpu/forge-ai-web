@@ -9,6 +9,7 @@ import { globalRuntimeSessions } from "@/lib/engine/session-manager";
 import { discoverModels } from "@/server/model-registry";
 import { isFreeOnlyMode, providerCapabilities } from "@/server/providers";
 import { DEFAULT_KADO_MODEL } from "@/lib/models";
+import { isDaytonaConfigured } from "@/server/daytona";
 
 export const dynamic = "force-dynamic";
 
@@ -68,6 +69,11 @@ export async function GET(req: Request) {
             : "unverified-no-key",
           sandboxExecution: "ready",
         },
+      },
+      daytona: {
+        configured: isDaytonaConfigured(),
+        provider: "daytona",
+        keyStatus: isDaytonaConfigured() ? "configured-server" : "missing",
       },
     },
     {
