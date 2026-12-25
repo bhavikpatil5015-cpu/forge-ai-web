@@ -370,6 +370,64 @@ function classifyHttpStatus(status: number): {
  * Pure Web `fetch` Daytona REST + Toolbox client.
  * Accepts an injectable `fetchImpl` for deterministic unit testing.
  */
+export interface CreateSandboxOptions {
+  name?: string;
+  language?: string;
+  snapshot?: string;
+  image?: string;
+  labels?: Record<string, string>;
+  envVars?: Record<string, string>;
+  cpu?: number;
+  memoryGb?: number;
+  diskGb?: number;
+  autoStopMinutes?: number;
+  autoArchiveMinutes?: number;
+  autoDeleteMinutes?: number;
+  public?: boolean;
+}
+
+/**
+ * Builds a Daytona REST API `POST /sandbox` payload conforming to Daytona's
+ * resource rules:
+ * - Snapshot-based creation (explicit `snapshot` OR default snapshot when no
+ *   custom `image` is supplied) MUST omit `cpu`, `memory`, `disk`, and
+ *   `resources` to avoid HTTP 400 "Cannot specify Sandbox resources when using a snapshot".
+ * - Custom image creation (`image` provided without `snapshot`) includes
+ *   credit-capped `cpu`, `memory`, and `disk`.
+ */
+export function buildCreateSandboxPayload(
+  config: DaytonaConfig,
+  options: CreateSandboxOptions = {},
+): Record<string, unknown> {
+  const snapshot = options.snapshot?.trim() || config.snapshot;
+  const image = !snapshot ? (options.image?.trim() || config.defaultImage) : undefined;
+
+  const payload: Record<string, unknown> = {
+    language: options.language ?? config.defaultLanguage,
+    autoStopInterval: options.autoStopMinutes ?? config.autoStopMinutes,
+    autoArchiveInterval:
+      options.autoArchiveMinutes ?? config.autoArchiveMinutes,
+    autoDeleteInterval:
+      options.autoDeleteMinutes ?? config.autoDeleteMinutes,
+    public: Boolean(options.public),
+  };
+
+  if (options.name) payload.name = options.name.slice(0, 80);
+  if (options.labels) payload.labels = options.labels;
+  if (options.envVars) payload.env = options.envVars;
+
+  if (snapshot) {
+    payload.snapshot = snapshot;
+  } else if (image) {
+    payload.image = image;
+    payload.cpu = Math.min(options.cpu ?? config.cpu, config.cpu);
+    payload.memory = Math.min(options.memoryGb ?? config.memoryGb, config.memoryGb);
+    payload.disk = Math.min(options.diskGb ?? config.diskGb, config.diskGb);
+  }
+
+  return payload;
+}
+
 export class DaytonaClient {
   private readonly config: DaytonaConfig;
   private readonly fetchImpl: typeof fetch;
@@ -468,45 +526,10 @@ export class DaytonaClient {
    * idle shutdown / archive / delete lifecycle policies for credit protection.
    */
   async createSandbox(
-    options: {
-      name?: string;
-      language?: string;
-      labels?: Record<string, string>;
-      envVars?: Record<string, string>;
-      cpu?: number;
-      memoryGb?: number;
-      diskGb?: number;
-      autoStopMinutes?: number;
-      autoArchiveMinutes?: number;
-      autoDeleteMinutes?: number;
-      public?: boolean;
-    } = {},
+    options: CreateSandboxOptions = {},
     signal?: AbortSignal,
   ): Promise<DaytonaSandbox> {
-    const cpu = Math.min(options.cpu ?? this.config.cpu, this.config.cpu);
-    const memory = Math.min(
-      options.memoryGb ?? this.config.memoryGb,
-      this.config.memoryGb,
-    );
-    const disk = Math.min(options.diskGb ?? this.config.diskGb, this.config.diskGb);
-
-    const payload: Record<string, unknown> = {
-      language: options.language ?? this.config.defaultLanguage,
-      cpu,
-      memory,
-      disk,
-      autoStopInterval: options.autoStopMinutes ?? this.config.autoStopMinutes,
-      autoArchiveInterval:
-        options.autoArchiveMinutes ?? this.config.autoArchiveMinutes,
-      autoDeleteInterval:
-        options.autoDeleteMinutes ?? this.config.autoDeleteMinutes,
-      public: Boolean(options.public),
-    };
-    if (options.name) payload.name = options.name.slice(0, 80);
-    if (options.labels) payload.labels = options.labels;
-    if (options.envVars) payload.env = options.envVars;
-    if (this.config.snapshot) payload.snapshot = this.config.snapshot;
-    else if (this.config.defaultImage) payload.image = this.config.defaultImage;
+    const payload = buildCreateSandboxPayload(this.config, options);
 
     const raw = await this.requestJson<Record<string, unknown>>(
       `${this.config.apiUrl}/sandbox`,

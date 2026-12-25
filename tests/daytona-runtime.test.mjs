@@ -7,6 +7,7 @@ import {
   DEFAULT_DAYTONA_WORKSPACE_ROOT,
   DaytonaClient,
   DaytonaError,
+  buildCreateSandboxPayload,
   detectInstallCommand,
   detectTestCommand,
   getDaytonaConfig,
@@ -52,9 +53,22 @@ function makeMockDaytonaFetch() {
       return new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 });
     }
 
-    // POST /api/sandbox — create
+    // POST /api/sandbox — create (enforce real Daytona snapshot vs resources rule)
     if (method === "POST" && u.pathname === "/api/sandbox") {
       const payload = JSON.parse(String(init.body ?? "{}"));
+      const hasResources =
+        payload.cpu !== undefined ||
+        payload.memory !== undefined ||
+        payload.disk !== undefined ||
+        payload.resources !== undefined;
+      if ((payload.snapshot || !payload.image) && hasResources) {
+        return new Response(
+          JSON.stringify({
+            message: "Cannot specify Sandbox resources when using a snapshot",
+          }),
+          { status: 400 },
+        );
+      }
       const id = `sbx-${Math.random().toString(36).slice(2, 10)}`;
       const record = {
         id,
@@ -250,8 +264,6 @@ test("Daytona full lifecycle: create, restore stopped, exec, file sync, install,
   assert.equal(created.restored, false);
   assert.equal(created.sandbox.state, "started");
   assert.equal(created.sandbox.autoStopInterval, 15);
-  assert.equal(created.sandbox.cpu, 1);
-  assert.equal(created.sandbox.memory, 2);
 
   // Sync files
   const syncRes = await syncProjectFilesToSandbox(
@@ -358,4 +370,44 @@ test("No E2B dependencies or runtime imports remain in package.json or src/", ()
   // Pure Web fetch — no Node-only SDK imports
   assert.doesNotMatch(daytonaSrc, /(?:import|require)\s*\(?["'](?:@daytona\/sdk|node:|child_process)/);
   assert.doesNotMatch(daytonaSrc, /\be2b\b/i);
+});
+
+test("Daytona createSandbox payload omits resources for snapshot/default and includes capped resources only for custom image", () => {
+  const baseCfg = getDaytonaConfig({ apiKey: "dtn_test_key_1234567890" });
+
+  // 1. Default (no image, no explicit snapshot) -> uses Daytona default snapshot; must omit resources
+  const defaultPayload = buildCreateSandboxPayload(baseCfg, { language: "typescript" });
+  assert.equal("cpu" in defaultPayload, false);
+  assert.equal("memory" in defaultPayload, false);
+  assert.equal("disk" in defaultPayload, false);
+  assert.equal("resources" in defaultPayload, false);
+  assert.equal(defaultPayload.autoStopInterval, 15);
+
+  // 2. Explicit snapshot -> includes snapshot and omits all resources
+  const snapCfg = getDaytonaConfig({
+    apiKey: "dtn_test_key_1234567890",
+    snapshot: "daytona-small",
+  });
+  const snapPayload = buildCreateSandboxPayload(snapCfg, {
+    cpu: 4,
+    memoryGb: 8,
+    diskGb: 20,
+  });
+  assert.equal(snapPayload.snapshot, "daytona-small");
+  assert.equal("cpu" in snapPayload, false);
+  assert.equal("memory" in snapPayload, false);
+  assert.equal("disk" in snapPayload, false);
+  assert.equal("resources" in snapPayload, false);
+
+  // 3. Explicit custom image without snapshot -> includes credit-capped cpu/memory/disk
+  const imgPayload = buildCreateSandboxPayload(baseCfg, {
+    image: "node:22-slim",
+    cpu: 4,
+    memoryGb: 8,
+    diskGb: 20,
+  });
+  assert.equal(imgPayload.image, "node:22-slim");
+  assert.equal(imgPayload.cpu, 1);
+  assert.equal(imgPayload.memory, 2);
+  assert.equal(imgPayload.disk, 10);
 });
