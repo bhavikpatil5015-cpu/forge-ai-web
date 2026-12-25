@@ -235,7 +235,12 @@ const MessageRenderer = memo(function MessageRenderer({
   retry,
   flash,
   userId,
-}: Actions & { m: Message; userId?: string }) {
+  onOpenIde,
+}: Actions & {
+  m: Message;
+  userId?: string;
+  onOpenIde?: (projectId: string, filePath?: string) => void;
+}) {
   const isUser = m.role === "user";
 
   return (
@@ -275,7 +280,11 @@ const MessageRenderer = memo(function MessageRenderer({
           <Markdown content={m.content} />
         </div>
         {!isUser && !!m.artifacts?.length && (
-          <ChatArtifactsPanel artifacts={m.artifacts} userId={userId} />
+          <ChatArtifactsPanel
+            artifacts={m.artifacts}
+            userId={userId}
+            onOpenIde={onOpenIde}
+          />
         )}
         <div className="message-actions">
           {isUser ? (
@@ -419,6 +428,7 @@ export const MessageList = memo(function MessageList({
   streaming,
   progress,
   onStop,
+  onOpenIde,
   ...actions
 }: Actions & {
   messages: Message[];
@@ -426,6 +436,7 @@ export const MessageList = memo(function MessageList({
   streaming?: boolean;
   progress?: Progress;
   onStop?: () => void;
+  onOpenIde?: (projectId: string, filePath?: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const autoScrollRef = useRef(true);
@@ -515,7 +526,13 @@ export const MessageList = memo(function MessageList({
   return (
     <div ref={containerRef} className="message-stream">
       {messages.map((m) => (
-        <MessageRenderer key={m.id} m={m} userId={userId} {...actions} />
+        <MessageRenderer
+          key={m.id}
+          m={m}
+          userId={userId}
+          onOpenIde={onOpenIde}
+          {...actions}
+        />
       ))}
       {(streaming || progress) && onStop && (
         <StreamingMessage

@@ -10,6 +10,7 @@ type Props = {
   chat: Chat;
   onModeChange: (mode: Mode) => void;
   onOpenStudio?: () => void;
+  onOpenIde?: (projectId: string, filePath?: string) => void;
 };
 
 export function AssistantWorkspace(props: Props) {
@@ -26,6 +27,7 @@ function ChatWorkspace({
   chat,
   onModeChange,
   onOpenStudio,
+  onOpenIde,
   userId,
 }: { view: Mode } & Props) {
   const { busy, regenerate, flash } = chat;
@@ -94,6 +96,7 @@ function ChatWorkspace({
             streaming={busy}
             progress={chat.progress}
             onStop={chat.stop}
+            onOpenIde={onOpenIde}
           />
         )}
       </div>

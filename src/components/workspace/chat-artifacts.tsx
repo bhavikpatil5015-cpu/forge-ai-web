@@ -136,9 +136,11 @@ type PanelTab = "preview" | "files" | "terminal" | "build" | "tests";
 export function ChatArtifactsPanel({
   artifacts,
   userId,
+  onOpenIde,
 }: {
   artifacts: ChatArtifact[];
   userId?: string;
+  onOpenIde?: (projectId: string, filePath?: string) => void;
 }) {
   const previewArt = artifacts.find((a): a is PreviewArtifact => a.kind === "preview");
   const filesArt = artifacts.find((a): a is SourceFilesArtifact => a.kind === "files");
@@ -355,6 +357,25 @@ export function ChatArtifactsPanel({
               onClick={handleDownload}
             >
               <Download size={13} />
+            </button>
+          )}
+          {onOpenIde && (previewArt?.projectId || filesArt?.projectId || terminalArt?.projectId) && (
+            <button
+              type="button"
+              className="pill"
+              title="Open this project in Orivelo IDE"
+              aria-label="Open in IDE"
+              onClick={() =>
+                onOpenIde(
+                  previewArt?.projectId ||
+                    filesArt?.projectId ||
+                    terminalArt!.projectId,
+                  tab === "files" && activeFileObj ? activeFileObj.path : undefined,
+                )
+              }
+            >
+              <Code2 size={12} />
+              <span>Open in IDE</span>
             </button>
           )}
           {userId && previewArt && effectiveStatus === "running" && (

@@ -62,6 +62,10 @@ import {
 import { getLanguageForPath } from "@/lib/ide/languages";
 import type { IdeRuntimeSnapshot } from "@/lib/ide/runtime-adapter";
 import {
+  consumePendingIdeOpen,
+  syncLocalFileToCloud,
+} from "@/lib/ide/sync-bridge";
+import {
   DEFAULT_IDE_SETTINGS,
   loadIdeProjectState,
   loadIdeSettings,
@@ -271,11 +275,30 @@ export function IdeWorkspace({
 
   const hydratedRef = useRef(false);
   useEffect(() => {
-    if (hydratedRef.current || !activeProject) return;
+    if (hydratedRef.current) return;
+    const pending = consumePendingIdeOpen(userId);
+    const targetProject = pending
+      ? projects.find((p) => p.id === pending.projectId) ?? activeProject
+      : activeProject;
+    if (!targetProject) return;
     hydratedRef.current = true;
-    const id = requestAnimationFrame(() => restoreProjectView(activeProject));
+    const id = requestAnimationFrame(() => {
+      if (pending && targetProject.id !== activeProjectId) {
+        setActiveProjectId(targetProject.id);
+      }
+      restoreProjectView(targetProject);
+      if (
+        pending?.filePath &&
+        targetProject.files.some((f) => f.path === pending.filePath)
+      ) {
+        setOpenTabs((prev) =>
+          prev.includes(pending.filePath!) ? prev : [...prev, pending.filePath!],
+        );
+        setActiveFilePath(pending.filePath);
+      }
+    });
     return () => cancelAnimationFrame(id);
-  }, [activeProject, restoreProjectView]);
+  }, [userId, projects, activeProject, activeProjectId, restoreProjectView]);
 
   useEffect(() => {
     if (!activeProject) return;
@@ -400,9 +423,21 @@ export function IdeWorkspace({
       });
       setStatusMessage(`Saved ${path}`);
       logEvent("editing", `Saved ${path}`, `${byteSize}B`);
+      // Non-blocking bidirectional sync to active E2B cloud workspace.
+      if (runtimeSnapshot?.status === "connected") {
+        void syncLocalFileToCloud(userId, activeProject.id, path, content).then(
+          (res) => {
+            if (res.ok) {
+              logEvent("editing", `Synced ${path} to cloud workspace`);
+            } else if (!res.skipped && res.error) {
+              setStatusMessage(`Saved locally · cloud sync failed`);
+            }
+          },
+        );
+      }
       return true;
     },
-    [activeProject, projects, persistProjects, logEvent],
+    [activeProject, projects, persistProjects, logEvent, runtimeSnapshot?.status, userId],
   );
 
   const handleDraftChange = useCallback(

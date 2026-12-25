@@ -12,6 +12,7 @@ import {
 import { UnifiedRuntimeController } from "@/lib/engine/unified-runtime";
 import { handleBrowserToolRequest } from "@/lib/sandbox/bridge-client";
 import { runCloudChatAgent } from "@/lib/cloud-runtime/chat-agent";
+import { getLocalProjectFileSummary } from "@/lib/ide/sync-bridge";
 import type { ChatArtifact, ExecutionTimelineStep } from "@/lib/cloud-runtime/types";
 import {
   AdaptiveStreamBuffer,
@@ -281,9 +282,13 @@ export function useConversations(
           void cancelRuntimeSession(userId, requestId, "Cancelled by user");
         };
         signal.addEventListener("abort", onAbortRuntime, { once: true });
+        const convProjectId = `proj_${id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48)}`;
+        const localProjSummary = getLocalProjectFileSummary(userId, convProjectId);
         const promptCheck = classifyPrompt({
           prompt: prompt.content,
           hasFiles: fileIds.length > 0,
+          hasActiveProject: localProjSummary.count > 0,
+          projectFileCount: localProjSummary.count,
         });
         const isActionableSandboxDev =
           !promptCheck.isCodeQuestionOnly &&
@@ -306,6 +311,12 @@ export function useConversations(
               prompt: prompt.content,
               signal,
               model: selectedModel,
+              onApprovalRequired: async ({ reason, detail }) => {
+                if (typeof window === "undefined") return false;
+                return window.confirm(
+                  `Orivelo AI requests approval:\n\n${reason}\n${detail}\n\nAllow this action?`,
+                );
+              },
               onProgress: (p) => {
                 report({
                   stage: p.stage,

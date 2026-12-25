@@ -13,6 +13,7 @@ import { useWorkspace } from "./use-workspace";
 import { useConversations } from "./use-conversations";
 import { AgentWorkspace, AssistantWorkspace } from "./chat-workspace";
 import { projectMemory } from "@/lib/project-memory";
+import { setPendingIdeOpen } from "@/lib/ide/sync-bridge";
 import { IdeWorkspace } from "./ide/ide-workspace";
 import { Modules } from "./modules";
 
@@ -66,6 +67,14 @@ export function Workspace({
       setMobile(false);
     },
     [setCurrentId, setView, discard],
+  );
+
+  const handleOpenIde = useCallback(
+    (projectId: string, filePath?: string) => {
+      setPendingIdeOpen(userId, projectId, filePath);
+      navigate("studio");
+    },
+    [userId, navigate],
   );
 
   const handleModeChange = useCallback(
@@ -210,10 +219,12 @@ export function Workspace({
           <main className="app-content">
             {!ready ? null : view === "assistant" ? (
               <AssistantWorkspace
+                userId={userId}
                 current={current}
                 chat={chat}
                 onModeChange={handleModeChange}
                 onOpenStudio={() => navigate("studio")}
+                onOpenIde={handleOpenIde}
               />
             ) : view === "agent" ? (
               <AgentWorkspace
@@ -222,6 +233,7 @@ export function Workspace({
                 chat={chat}
                 onModeChange={handleModeChange}
                 onOpenStudio={() => navigate("studio")}
+                onOpenIde={handleOpenIde}
               />
             ) : view === "studio" ? (
               <IdeWorkspace memory={memory} key={userId} userId={userId} />
@@ -232,6 +244,7 @@ export function Workspace({
                 chat={chat}
                 onModeChange={handleModeChange}
                 onOpenStudio={() => navigate("studio")}
+                onOpenIde={handleOpenIde}
               />
             ) : view === "lab" || view === "skills" ? (
               <AssistantWorkspace
@@ -240,6 +253,7 @@ export function Workspace({
                 chat={chat}
                 onModeChange={handleModeChange}
                 onOpenStudio={() => navigate("studio")}
+                onOpenIde={handleOpenIde}
               />
             ) : (
               <Modules

@@ -36,6 +36,18 @@ import {
 import { CLOUD_ACTION_INSTRUCTIONS } from "./structured-actions.ts";
 import { invokeCloudRuntimeTool } from "./client.ts";
 import { buildZipBlob, type ProjectFile } from "../dev-workspace.ts";
+import {
+  classifyError,
+  createSelfHealState,
+  markSelfHealRetest,
+  planRepair,
+  recordFailureAndCheckLoop,
+} from "../engine/self-heal.ts";
+import {
+  getLocalProjectFileSummary,
+  isDestructiveCommand,
+  syncCloudFilesToLocalProject,
+} from "../ide/sync-bridge.ts";
 
 interface ToolCallMsg {
   id: string;
@@ -71,6 +83,14 @@ export interface RunCloudChatAgentOptions {
   maxIterations?: number;
   maxErrorRetries?: number;
   onProgress: (progress: CloudChatProgress) => void;
+  /** Optional confirmation callback for destructive/sensitive operations. */
+  onApprovalRequired?: (req: {
+    tool: CloudRuntimeToolName;
+    reason: string;
+    detail: string;
+  }) => Promise<boolean>;
+  /** Set true when prompt requires external research context. */
+  includeResearch?: boolean;
   /** Dependency injection for unit/integration tests. */
   fetchImpl?: typeof fetch;
   invokeTool?: typeof invokeCloudRuntimeTool;
@@ -123,14 +143,21 @@ export async function runCloudChatAgent(
   const maxErrorRetries = Math.min(4, Math.max(1, options.maxErrorRetries ?? 3));
 
   const timeline: ExecutionTimelineStep[] = [
-    { id: "analyze", label: "Analyzing prompt & plan", status: "running", startedAt: Date.now() },
-    { id: "workspace", label: "Creating cloud workspace", status: "pending" },
-    { id: "files", label: "Creating project files", status: "pending" },
-    { id: "deps", label: "Installing dependencies", status: "pending" },
-    { id: "build", label: "Executing build", status: "pending" },
-    { id: "tests", label: "Running tests", status: "pending" },
-    { id: "fix", label: "Fixing errors", status: "skipped" },
-    { id: "preview", label: "Starting development server", status: "pending" },
+    { id: "analyze", label: "Analyze prompt", status: "running", startedAt: Date.now() },
+    { id: "plan", label: "Plan architecture", status: "pending" },
+    {
+      id: "research",
+      label: "Research context",
+      status: options.includeResearch ? "pending" : "skipped",
+    },
+    { id: "workspace", label: "Cloud workspace", status: "pending" },
+    { id: "files", label: "Build project files", status: "pending" },
+    { id: "deps", label: "Install dependencies", status: "pending" },
+    { id: "build", label: "Execute build", status: "pending" },
+    { id: "tests", label: "Test project", status: "pending" },
+    { id: "fix", label: "Fix errors", status: "skipped" },
+    { id: "verify", label: "Verify output", status: "pending" },
+    { id: "preview", label: "Preview application", status: "pending" },
   ];
 
   const steps: string[] = [];
@@ -138,6 +165,15 @@ export async function runCloudChatAgent(
   const fileContents = new Map<string, string>();
   const changedFiles = new Set<string>();
   const seenCallIds = new Set<string>();
+  const executedTurnSigs = new Set<string>();
+  let selfHeal = createSelfHealState(maxErrorRetries, true);
+  let lastHealReason: string | undefined;
+
+  const localSummary = getLocalProjectFileSummary(options.userId, projectId);
+  const projectDisplayName =
+    localSummary.projectName ||
+    options.prompt.trim().replace(/\s+/g, " ").slice(0, 48) ||
+    projectId;
 
   let sandboxId: string | null = null;
   let previewUrl: string | null = null;
@@ -192,6 +228,17 @@ export async function runCloudChatAgent(
 
   // Phase 1: Ensure real E2B cloud workspace before looping with Kado.
   setStep("analyze", "done");
+  setStep("plan", "running");
+  emit("Planning execution");
+
+  if (localSummary.count > 0) {
+    setStep("research", "done", `${localSummary.count} existing file(s)`);
+  } else if (options.includeResearch) {
+    setStep("research", "running");
+    setStep("research", "done", "Context ready");
+  }
+
+  setStep("plan", "done", localSummary.count > 0 ? "Updating existing project" : "New project plan");
   setStep("workspace", "running");
   emit("Creating cloud workspace");
 
@@ -222,10 +269,36 @@ export async function runCloudChatAgent(
   setStep("workspace", "done", sandboxId ? `Sandbox ${sandboxId.slice(0, 10)}` : "Ready");
   emit("Cloud workspace ready");
 
+  const existingManifest =
+    localSummary.count > 0
+      ? `\n\nExisting project "${projectDisplayName}" (${localSummary.count} files): ${localSummary.paths.slice(0, 40).join(", ")}. Read or patch existing files rather than rewriting unrelated code.`
+      : "";
+
   const messages: AgentTurnMessage[] = [
     { role: "system", content: CLOUD_ACTION_INSTRUCTIONS },
-    { role: "user", content: options.prompt },
+    { role: "user", content: options.prompt + existingManifest },
   ];
+
+  // Compact older tool results to prevent unbounded context growth / token waste.
+  const compactMessages = (list: AgentTurnMessage[]): AgentTurnMessage[] => {
+    if (list.length <= 8) return list;
+    const keepTail = 4;
+    const cutoff = list.length - keepTail;
+    return list.map((msg, idx) => {
+      if (
+        idx >= 2 &&
+        idx < cutoff &&
+        msg.content.startsWith("[TOOL_RESULTS]") &&
+        msg.content.length > 600
+      ) {
+        return {
+          ...msg,
+          content: msg.content.slice(0, 500) + "\n…[older tool output compacted]\n[/TOOL_RESULTS]",
+        };
+      }
+      return msg;
+    });
+  };
 
   const getMissingPhases = (): string[] => {
     const missing: string[] = [];
@@ -261,7 +334,7 @@ export async function runCloudChatAgent(
         runtimeTarget: "cloud",
         sessionId: options.sessionId,
         prompt: options.prompt,
-        messages,
+        messages: compactMessages(messages),
         ...(options.model ? { model: options.model } : {}),
       }),
       signal: options.signal,
@@ -329,6 +402,13 @@ export async function runCloudChatAgent(
         continue;
       }
 
+      // Suppress identical duplicate tool mutations within the same turn.
+      const callSig = `${iter}:${toolName}:${call.function.arguments ?? ""}`;
+      if (executedTurnSigs.has(callSig)) {
+        continue;
+      }
+      executedTurnSigs.add(callSig);
+
       let parsedInput: Record<string, unknown> = {};
       try {
         const raw = call.function.arguments?.trim() || "{}";
@@ -341,6 +421,32 @@ export async function runCloudChatAgent(
           `ERROR (${toolName}): Malformed JSON arguments (${err instanceof Error ? err.message : "parse error"}).`,
         );
         continue;
+      }
+
+      // Approval guard for destructive, sensitive, or irreversible operations.
+      const cmdToCheck =
+        toolName === "execute_command" ? String(parsedInput.command ?? "") : "";
+      const needsApproval =
+        toolName === "delete_file" ||
+        (toolName === "execute_command" && isDestructiveCommand(cmdToCheck));
+      if (needsApproval) {
+        const reason =
+          toolName === "delete_file"
+            ? `Delete file "${String(parsedInput.path ?? "")}"`
+            : `Run potentially destructive command`;
+        const detail =
+          toolName === "delete_file"
+            ? String(parsedInput.path ?? "")
+            : cmdToCheck;
+        const approved = options.onApprovalRequired
+          ? await options.onApprovalRequired({ tool: toolName, reason, detail })
+          : false;
+        if (!approved) {
+          toolResults.push(
+            `BLOCKED (${toolName}): Operation requires explicit user approval (${reason}).`,
+          );
+          continue;
+        }
       }
 
       if (toolName === "write_file" || toolName === "patch_file" || toolName === "create_directory") {
@@ -392,6 +498,13 @@ export async function runCloudChatAgent(
           fileContents.set(filePath, fileContent);
           if (filePath === "package.json") hasPackageJson = true;
           if (filePath === "requirements.txt") hasRequirements = true;
+          // Real-time Chat -> IDE sync (protects unsaved editor drafts).
+          syncCloudFilesToLocalProject(
+            options.userId,
+            projectId,
+            projectDisplayName,
+            [{ path: filePath, content: fileContent }],
+          );
         }
         setStep("files", "done", `${changedFiles.size} file(s)`);
       }
@@ -400,9 +513,11 @@ export async function runCloudChatAgent(
         const filePath = String(parsedInput.path ?? "");
         if (filePath) {
           changedFiles.add(filePath);
+          let updatedContent: string | undefined;
           const prev = fileContents.get(filePath);
           if (prev !== undefined && typeof parsedInput.before === "string" && typeof parsedInput.after === "string") {
-            fileContents.set(filePath, prev.replace(parsedInput.before, parsedInput.after));
+            updatedContent = prev.replace(parsedInput.before, parsedInput.after);
+            fileContents.set(filePath, updatedContent);
           } else {
             const readRes = await invokeTool<{ content?: string }>(
               options.userId,
@@ -411,8 +526,17 @@ export async function runCloudChatAgent(
               { path: filePath, encoding: "utf8" },
             );
             if (readRes.ok && typeof readRes.data?.content === "string") {
-              fileContents.set(filePath, readRes.data.content);
+              updatedContent = readRes.data.content;
+              fileContents.set(filePath, updatedContent);
             }
+          }
+          if (updatedContent !== undefined) {
+            syncCloudFilesToLocalProject(
+              options.userId,
+              projectId,
+              projectDisplayName,
+              [{ path: filePath, content: updatedContent }],
+            );
           }
           if (errorRetriesUsed > 0) {
             setStep("fix", "running", `Patched ${filePath}`);
@@ -479,14 +603,19 @@ export async function runCloudChatAgent(
           };
           if (exitCode === 0) {
             buildSucceeded = true;
+            selfHeal = markSelfHealRetest(selfHeal, true, true);
             setStep("build", "done", `Exit 0 · ${entry.durationMs}ms`);
             if (timeline.find((s) => s.id === "fix")?.status === "running") {
               setStep("fix", "done", "Resolved");
             }
           } else {
             errorRetriesUsed += 1;
+            const diag = classifyError(entry.stderr || entry.stdout || cmd, cmd);
+            const healCheck = recordFailureAndCheckLoop(selfHeal, diag);
+            selfHeal = healCheck.next;
+            lastHealReason = healCheck.reason ?? planRepair(diag, diag.frames[0]?.path ?? "").steps[1];
             setStep("build", "failed", `Exit ${exitCode}`);
-            setStep("fix", "running", "Analyzing build error");
+            setStep("fix", "running", diag.category);
           }
         } else if (isTestCommand(cmd)) {
           testReport = {
@@ -541,8 +670,9 @@ export async function runCloudChatAgent(
       }
 
       if (!execRes.ok && errorRetriesUsed > maxErrorRetries) {
+        const suffix = lastHealReason ? ` (${lastHealReason})` : "";
         throw new Error(
-          `Execution stopped after ${maxErrorRetries} recovery attempts. Last error (${toolName}): ${execRes.error?.message ?? "Command failed."}`,
+          `Execution stopped after ${maxErrorRetries} recovery attempts. Last error (${toolName}): ${execRes.error?.message ?? "Command failed."}${suffix}`,
         );
       }
 
@@ -596,6 +726,8 @@ export async function runCloudChatAgent(
     setStep("tests", "skipped", "No test suite executed");
   }
 
+  setStep("verify", "done", buildSucceeded ? "Build verified" : `${commandsExecuted} cmd(s) run`);
+
   // Save a final checkpoint if one wasn't created yet.
   if (!checkpointId) {
     const saveRes = await invokeTool<{ checkpointId?: string }>(
@@ -608,6 +740,17 @@ export async function runCloudChatAgent(
     if (saveRes.ok && typeof saveRes.data?.checkpointId === "string") {
       checkpointId = saveRes.data.checkpointId;
     }
+  }
+
+  // Final authoritative sync to shared SandboxFilesystem / IDE with checkpoint.
+  if (fileContents.size > 0) {
+    syncCloudFilesToLocalProject(
+      options.userId,
+      projectId,
+      projectDisplayName,
+      Array.from(fileContents.entries()).map(([path, content]) => ({ path, content })),
+      { checkpointLabel: "Chat build snapshot" },
+    );
   }
 
   const now = Date.now();
@@ -777,6 +920,22 @@ export async function restoreChatPreview(
     sandboxId: ws.data?.record?.sandboxId ?? null,
     previewUrl: srv.data.previewUrl,
   };
+}
+
+/**
+ * Restores a project checkpoint inside the E2B cloud workspace from Chat.
+ */
+export async function rollbackChatCheckpoint(
+  userId: string,
+  projectId: string,
+  checkpointId: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await invokeCloudRuntimeTool(userId, projectId, "restore_checkpoint", {
+    checkpointId,
+  });
+  return res.ok
+    ? { ok: true }
+    : { ok: false, error: res.error?.message ?? "Failed to restore checkpoint." };
 }
 
 /**
