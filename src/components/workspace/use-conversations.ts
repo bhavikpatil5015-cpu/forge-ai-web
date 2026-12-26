@@ -501,7 +501,18 @@ export function useConversations(
           });
       }
     },
-    [current?.mode, mode, update, flash, pending, userId, structured, autoMode, selectedModel],
+    [
+      current?.mode,
+      current?.project,
+      mode,
+      update,
+      flash,
+      pending,
+      userId,
+      structured,
+      autoMode,
+      selectedModel,
+    ],
   );
   const submitting = useRef(false);
   function handleSend(text = draft.text) {

@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored, minified third-party v86 runtime asset (integrity-pinned in public/linux/manifest.json):
+    "public/linux/libv86.js",
   ]),
 ]);
 
