@@ -20,7 +20,7 @@ interface V86Instance {
   add_listener(event: string, cb: (...args: unknown[]) => void): void;
   serial0_send(data: string): void;
   create_file(path: string, data: Uint8Array): Promise<void>;
-  read_file(path: string): Promise<Uint8Array>;
+  fs9p: { SearchPath(path: string): { id: number }; Read(id: number, offset: number, length: number): Promise<Uint8Array> };
   stop(): void;
   restart(): void;
   destroy(): void;
@@ -186,8 +186,11 @@ self.onmessage = async (event: MessageEvent<LinuxWorkerRequest>) => {
       case "read-disk": {
         try {
           if (!emulator) throw new Error("Linux is stopped.");
-          const bytes = await emulator.read_file("orivelo-disk.tar.gz");
-          if (!bytes.byteLength || bytes.byteLength > 64 * 1024 * 1024) throw new Error("Disk checkpoint size invalid.");
+          if (!Number.isSafeInteger(msg.offset) || msg.offset < 0 || !Number.isSafeInteger(msg.length) || msg.length < 1 || msg.length > 4 * 1024 * 1024 || msg.offset + msg.length > 256 * 1024 * 1024) throw new Error("Invalid disk chunk range.");
+          const inode = emulator.fs9p.SearchPath("orivelo-disk.tar.gz").id;
+          if (inode < 0) throw new Error("Disk archive missing.");
+          const bytes = await emulator.fs9p.Read(inode, msg.offset, msg.length);
+          if (bytes.byteLength !== msg.length) throw new Error("Incomplete disk chunk.");
           const data = new Uint8Array(bytes).buffer;
           emit({ type: "disk-read", id: msg.id, data }, [data]);
         } catch (error) {

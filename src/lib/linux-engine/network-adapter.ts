@@ -63,7 +63,7 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
     return {
       mode: this.connected ? "wss-relay" : "disabled",
       available: this.connected,
-      supportsDns: true, // Resolved upstream by Cloudflare Workers fetch()
+      supportsDns: false, // Host resolves allowlisted HTTPS; no guest DNS socket.
       supportsHttps: this.connected,
       supportsPackageManagers: {
         apk: false, // Requires Alpine x86 guest image (Buildroot 5.6.15 has no apk)
@@ -194,19 +194,20 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
         {
           method: "GET",
           credentials: "same-origin",
+          redirect: "error",
           headers: { "x-forge-user": this.userId },
           signal: controller.signal,
         },
       );
       if (!res.ok) {
         this.errors += 1;
-        const msg = await res.text().catch(() => "");
+        await res.body?.cancel().catch(() => undefined);
         return {
           ok: false,
           status: res.status,
           contentType: res.headers.get("content-type"),
           bytes: 0,
-          error: msg.slice(0, 200) || `Relay returned HTTP ${res.status}`,
+          error: `Relay returned HTTP ${res.status}`,
         };
       }
       // Bound downloads before buffering, even if the upstream omits Content-Length.

@@ -50,11 +50,18 @@ jobs:
       - name: Regression & database security tests
         run: pnpm test
 
+      - name: Browser OPFS checkpoint and recovery
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          node tests/linux-engine-opfs.browser.mjs
+
       - name: Standard Next.js production build
         run: pnpm build
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://xmcbdyslpsnjkkqphpvx.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
+          NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID }}
           APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://orivelo-ai-web.forgeai08.workers.dev' }}
           ORIVELO_COMMIT_SHA: ${{ github.sha }}
           ORIVELO_BRANCH: ${{ github.ref_name }}
@@ -65,6 +72,7 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://xmcbdyslpsnjkkqphpvx.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
+          NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID }}
           APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://orivelo-ai-web.forgeai08.workers.dev' }}
           ORIVELO_COMMIT_SHA: ${{ github.sha }}
           ORIVELO_BRANCH: ${{ github.ref_name }}

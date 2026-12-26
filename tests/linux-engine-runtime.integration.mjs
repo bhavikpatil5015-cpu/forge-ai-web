@@ -28,7 +28,7 @@ class LocalVmTransport {
       this.vm.add_listener("serial0-output-byte", byte => emit({ type: "serial-output", bytes: Uint8Array.of(byte) }));
       this.vm.add_listener("emulator-ready", () => emit({ type: "boot-complete", bootTimeMs: 1 }));
     } else if (msg.type === "read-disk") {
-      this.vm.read_file("orivelo-disk.tar.gz").then(bytes => emit({ type: "disk-read", id: msg.id, data: new Uint8Array(bytes).buffer }), error => emit({ type: "disk-read", id: msg.id, error: String(error) }));
+      this.vm.fs9p.Read(this.vm.fs9p.SearchPath("orivelo-disk.tar.gz").id, msg.offset, msg.length).then(bytes => emit({ type: "disk-read", id: msg.id, data: new Uint8Array(bytes).buffer }), error => emit({ type: "disk-read", id: msg.id, error: String(error) }));
     } else if (msg.type === "stage-artifact") {
       this.vm.create_file("orivelo-transfer", new Uint8Array(msg.data)).then(() => emit({ type: "artifact-staged", id: msg.id }), error => emit({ type: "artifact-staged", id: msg.id, error: String(error) }));
     } else if (msg.type === "serial-send") this.vm.serial0_send(msg.data);
@@ -68,7 +68,7 @@ test("real v86: initial hydration, guest writes, reload, and IDE conflict", { ti
     assert.deepEqual(conflict.skipped, ["hello.txt"]);
     assert.equal(rt.fs.getFile("hello.txt")?.content, "guest");
     await rt.stop();
-    assert.equal(rt.getSnapshot().state, "stopped");
+    assert.equal(rt.getSnapshot().state, "stopped", rt.getSnapshot().error);
     await rt.dispose();
     rt = new OriveloLinuxRuntime(config);
     const reloaded = await rt.start({ projectFiles });
@@ -157,7 +157,7 @@ if (process.env.ORIVELO_TEST_ALPINE === "1") test("real v86 Alpine: signed APK i
     if (process.env.ORIVELO_TEST_DISK_ONLY !== "1") await run("alpine add bash");
     assert.equal(upstreamCalls, before);
     await rt.stop();
-    assert.equal(rt.getSnapshot().state, "stopped");
+    assert.equal(rt.getSnapshot().state, "stopped", rt.getSnapshot().error);
     await rt.dispose();
     rt = new OriveloLinuxRuntime(config);
     assert.equal((await rt.start()).ok, true);
@@ -167,6 +167,11 @@ if (process.env.ORIVELO_TEST_ALPINE === "1") test("real v86 Alpine: signed APK i
     assert.match(await run("alpine run cat /root/phase23.txt"), /root-saved/);
     if (process.env.ORIVELO_TEST_DISK_ONLY !== "1") assert.match(await run("alpine run bash --version"), /GNU bash/);
     assert.equal((await rt.readFileFromGuest("check.txt")).content, "alpine-saved");
+    if (process.env.ORIVELO_TEST_TOOLCHAIN === "1") {
+      assert.match(await run("alpine run node -e 'console.log(6*7)'"), /42/);
+      assert.match(await run("alpine run python3 -c 'print(6*7)'"), /42/);
+      assert.match(await run("alpine run git --version"), /git version/);
+    }
   } finally {
     await rt.dispose();
     globalThis.fetch = originalFetch;

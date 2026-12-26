@@ -3,6 +3,7 @@
  * APK itself resolves dependencies and verifies signed indexes and packages.
  */
 import { APK_ARTIFACT_BYTES, APK_CHUNK_BYTES } from "./artifact-range.ts";
+import { MAX_DISK_BYTES, type AlpineDiskStore } from "./disk.ts";
 import { computeSha256Hex } from "./assets.ts";
 import { shellQuote } from "./filesystem.ts";
 import { PersistentPackageCache } from "./package-cache.ts";
@@ -25,9 +26,9 @@ export interface AlpinePort {
   stage(data: ArrayBuffer): Promise<void>; // fixed host9p file /mnt/orivelo-transfer
   fetch(url: string): Promise<RelayFetchResult>;
   fetchArtifact?(url: string): Promise<RelayFetchResult>;
-  read?(): Promise<ArrayBuffer>;
-  loadDisk?(): Promise<ArrayBuffer | null>;
-  saveDisk?(data: ArrayBuffer): Promise<void>;
+  read?(offset: number, length: number): Promise<ArrayBuffer>;
+  loadDisk?: AlpineDiskStore["snapshot"];
+  saveDisk?: AlpineDiskStore["saveChunks"];
 }
 export function alpinePackageNames(names: readonly string[]): string[] {
   if (!names.length || names.length > 12 || names.some(n => !/^[a-z0-9][a-z0-9._+-]{0,99}$/.test(n) || n.includes(".."))) {
@@ -87,10 +88,15 @@ export class AlpineGuest {
     if (this.setupFailed) throw new Error("Alpine setup was interrupted. Restart local Linux before retrying.");
     // No rootfs fetch, package downloads, or memory overhead until explicit setup.
     const saved = await this.port.loadDisk?.();
-    const data = saved ?? await this.artifact(ALPINE_ROOT_URL, ALPINE_ROOT_SHA256);
     this.setupFailed = true;
-    await this.put(data, "/mnt/orivelo-root.tar.gz");
-    await this.command(`mkdir ${ROOT} && gzip -t /mnt/orivelo-root.tar.gz && (set -o pipefail; gzip -dc /mnt/orivelo-root.tar.gz | tar xf - -C ${ROOT}) && rm -f /mnt/orivelo-root.tar.gz`);
+    if (saved) {
+      await this.command("rm -f /mnt/orivelo-root.tar.gz");
+      for await (const chunk of saved.chunks()) {
+        await this.port.stage(chunk);
+        await this.command("cat /mnt/orivelo-transfer >> /mnt/orivelo-root.tar.gz && rm -f /mnt/orivelo-transfer");
+      }
+    } else await this.put(await this.artifact(ALPINE_ROOT_URL, ALPINE_ROOT_SHA256), "/mnt/orivelo-root.tar.gz");
+    await this.command(`mkdir ${ROOT} && (set -o pipefail; gzip -dc /mnt/orivelo-root.tar.gz | tar xf - -C ${ROOT}) && rm -f /mnt/orivelo-root.tar.gz`);
     await this.command(`rm -f /mnt/orivelo-transfer && mkdir -p ${ROOT}/workspace ${ROOT}/dev ${ROOT}/proc ${ROOT}/repo/main/x86 ${ROOT}/repo/community/x86 && touch ${ROOT}/orivelo-empty && mount --bind /workspace ${ROOT}/workspace && mount --bind /dev ${ROOT}/dev && mount --bind /proc ${ROOT}/proc`);
     const verified = await this.command(`chroot ${ROOT} /bin/sh -c 'cat /etc/alpine-release; apk --version; uname -m'`);
     if (!verified.stdout.includes(ALPINE_VERSION) || !verified.stdout.includes("compiled for x86") || !verified.stdout.includes("i686")) throw new Error("Alpine userspace verification failed.");
@@ -142,12 +148,10 @@ export class AlpineGuest {
     if (!this.port.read || !this.port.saveDisk) throw new Error("Persistent guest disk unavailable.");
     // Exclude bind mounts and transient repositories, not installed files.
     try {
-      await this.command(`(set -o pipefail; ulimit -f 131072 && cd ${ROOT} && tar cf - --exclude ./workspace --exclude ./dev --exclude ./proc --exclude ./repo . | gzip -c > /mnt/orivelo-disk.tar.gz)`);
+      await this.command(`(set -o pipefail; ulimit -f 524288 && cd ${ROOT} && tar cf - --exclude ./workspace --exclude ./dev --exclude ./proc --exclude ./repo . | gzip -1 -c > /mnt/orivelo-disk.tar.gz)`);
       const size = Number((await this.command("wc -c < /mnt/orivelo-disk.tar.gz")).stdout.trim());
-      if (!Number.isSafeInteger(size) || size <= 0 || size > APK_ARTIFACT_BYTES) throw new Error("Alpine disk exceeds the 64 MiB compressed checkpoint limit.");
-      const data = await this.port.read();
-      if (data.byteLength !== size) throw new Error("Incomplete disk checkpoint.");
-      await this.port.saveDisk(data);
+      if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_DISK_BYTES) throw new Error("Alpine disk exceeds the 256 MiB compressed checkpoint limit.");
+      await this.port.saveDisk(size, (offset, length) => this.port.read!(offset, length));
       return `Saved Alpine disk (${size} bytes).`;
     } finally { await this.port.exec("rm -f /mnt/orivelo-disk.tar.gz").catch(() => undefined); }
   }
