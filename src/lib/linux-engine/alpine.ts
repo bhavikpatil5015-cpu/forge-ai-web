@@ -89,14 +89,22 @@ export class AlpineGuest {
     // No rootfs fetch, package downloads, or memory overhead until explicit setup.
     const saved = await this.port.loadDisk?.();
     this.setupFailed = true;
+    let compressed = true;
     if (saved) {
       await this.command("rm -f /mnt/orivelo-root.tar.gz");
+      let first = true;
       for await (const chunk of saved.chunks()) {
+        if (first) {
+          const header = new Uint8Array(chunk);
+          compressed = header[0] === 0x1f && header[1] === 0x8b;
+          first = false;
+        }
         await this.port.stage(chunk);
         await this.command("cat /mnt/orivelo-transfer >> /mnt/orivelo-root.tar.gz && rm -f /mnt/orivelo-transfer");
       }
     } else await this.put(await this.artifact(ALPINE_ROOT_URL, ALPINE_ROOT_SHA256), "/mnt/orivelo-root.tar.gz");
-    await this.command(`mkdir ${ROOT} && (set -o pipefail; gzip -dc /mnt/orivelo-root.tar.gz | tar xf - -C ${ROOT}) && rm -f /mnt/orivelo-root.tar.gz`);
+    const extract = compressed ? `(set -o pipefail; gzip -dc /mnt/orivelo-root.tar.gz | tar xf - -C ${ROOT})` : `tar xf /mnt/orivelo-root.tar.gz -C ${ROOT}`;
+    await this.command(`mkdir ${ROOT} && ${extract} && rm -f /mnt/orivelo-root.tar.gz`);
     await this.command(`rm -f /mnt/orivelo-transfer && mkdir -p ${ROOT}/workspace ${ROOT}/dev ${ROOT}/proc ${ROOT}/repo/main/x86 ${ROOT}/repo/community/x86 && touch ${ROOT}/orivelo-empty && mount --bind /workspace ${ROOT}/workspace && mount --bind /dev ${ROOT}/dev && mount --bind /proc ${ROOT}/proc`);
     const verified = await this.command(`chroot ${ROOT} /bin/sh -c 'cat /etc/alpine-release; apk --version; uname -m'`);
     if (!verified.stdout.includes(ALPINE_VERSION) || !verified.stdout.includes("compiled for x86") || !verified.stdout.includes("i686")) throw new Error("Alpine userspace verification failed.");
@@ -147,10 +155,13 @@ export class AlpineGuest {
     if (!this.ready) throw new Error("Start Alpine before saving its disk.");
     if (!this.port.read || !this.port.saveDisk) throw new Error("Persistent guest disk unavailable.");
     // Exclude bind mounts and transient repositories, not installed files.
+    // Avoid gzip inside the emulated CPU: a real 143.5 MiB toolchain
+    // exceeded the 180s command timeout even at gzip level 1. Raw tar
+    // costs more storage but retains bounded transfers and faster restore.
     try {
-      await this.command(`(set -o pipefail; ulimit -f 524288 && cd ${ROOT} && tar cf - --exclude ./workspace --exclude ./dev --exclude ./proc --exclude ./repo . | gzip -1 -c > /mnt/orivelo-disk.tar.gz)`);
+      await this.command(`(ulimit -f 524288 && cd ${ROOT} && tar cf /mnt/orivelo-disk.tar.gz --exclude ./workspace --exclude ./dev --exclude ./proc --exclude ./repo .)`);
       const size = Number((await this.command("wc -c < /mnt/orivelo-disk.tar.gz")).stdout.trim());
-      if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_DISK_BYTES) throw new Error("Alpine disk exceeds the 256 MiB compressed checkpoint limit.");
+      if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_DISK_BYTES) throw new Error("Alpine disk exceeds the 256 MiB checkpoint archive limit.");
       await this.port.saveDisk(size, (offset, length) => this.port.read!(offset, length));
       return `Saved Alpine disk (${size} bytes).`;
     } finally { await this.port.exec("rm -f /mnt/orivelo-disk.tar.gz").catch(() => undefined); }

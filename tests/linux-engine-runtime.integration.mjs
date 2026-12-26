@@ -150,6 +150,10 @@ if (process.env.ORIVELO_TEST_ALPINE === "1") test("real v86 Alpine: signed APK i
       // execution separately, without pretending its installation is persisted.
       return;
     }
+    if (process.env.ORIVELO_TEST_LARGE_DISK === "1") {
+      await run("alpine run dd if=/dev/zero of=/root/large-checkpoint.bin bs=1048576 count=144");
+      await run("alpine run printf tail-marker >> /root/large-checkpoint.bin");
+    }
     await run("alpine run printf alpine-saved > check.txt");
     await run("alpine run printf root-saved > /root/phase23.txt");
     assert.equal((await rt.readFileFromGuest("check.txt")).content, "alpine-saved");
@@ -165,6 +169,10 @@ if (process.env.ORIVELO_TEST_ALPINE === "1") test("real v86 Alpine: signed APK i
     await run("alpine restore");
     assert.equal(upstreamCalls, beforeRestore);
     assert.match(await run("alpine run cat /root/phase23.txt"), /root-saved/);
+    if (process.env.ORIVELO_TEST_LARGE_DISK === "1") {
+      assert.match(await run("alpine run wc -c /root/large-checkpoint.bin"), /150994955/);
+      assert.match(await run("alpine run tail -c 11 /root/large-checkpoint.bin"), /tail-marker/);
+    }
     if (process.env.ORIVELO_TEST_DISK_ONLY !== "1") assert.match(await run("alpine run bash --version"), /GNU bash/);
     assert.equal((await rt.readFileFromGuest("check.txt")).content, "alpine-saved");
     if (process.env.ORIVELO_TEST_TOOLCHAIN === "1") {
