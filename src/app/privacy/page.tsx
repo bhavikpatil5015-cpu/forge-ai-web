@@ -76,11 +76,6 @@ export default function PrivacyPage() {
               explicit command through our authenticated, allowlisted HTTPS relay
               with no cookies, account headers, or server secrets forwarded upstream.
             </li>
-            <li>
-              <strong>Daytona cloud fallback (optional):</strong> Only used when{" "}
-              <code>DAYTONA_API_KEY</code> is configured on the server; sandboxes
-              are scoped to your account and project ID.
-            </li>
           </ul>
         </section>
 

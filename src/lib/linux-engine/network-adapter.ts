@@ -68,9 +68,9 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
       supportsPackageManagers: {
         apk: false, // Requires Alpine x86 guest image (Buildroot 5.6.15 has no apk)
         apt: false,
-        npm: false, // Requires Node.js inside guest or Daytona fallback
-        pip: false, // Requires Python 3 inside guest or Daytona fallback
-        git: false, // Requires Git inside guest or Daytona fallback
+        npm: false, // Requires Node.js inside Alpine guest
+        pip: false, // Requires Python 3 inside Alpine guest
+        git: false, // Requires Git inside Alpine guest
       },
       reason:
         "Allowlisted HTTPS relay (/api/linux/net) available for authenticated package/repo fetches on Cloudflare Workers free tier. Raw TCP/UDP/NAT sockets are unsupported.",

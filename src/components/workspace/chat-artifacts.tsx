@@ -22,7 +22,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import {
-  isValidDaytonaPreviewUrl,
+  isValidPreviewUrl,
   type BuildArtifact,
   type ChatArtifact,
   type ExecutionTimelineStep,
@@ -34,9 +34,9 @@ import {
 } from "@/lib/artifacts";
 import { buildZipBlob } from "@/lib/dev-workspace";
 import {
-  restoreDaytonaPreview,
-  stopDaytonaPreview,
-} from "@/lib/daytona-chat-agent";
+  startLocalLinuxRuntime,
+  stopLocalLinuxRuntime,
+} from "@/lib/linux-chat-agent";
 
 function StepIcon({ status }: { status: ExecutionTimelineStep["status"] }) {
   switch (status) {
@@ -148,7 +148,7 @@ export function ChatArtifactsPanel({
   const testsArt = artifacts.find((a): a is TestsArtifact => a.kind === "tests");
 
   const [tab, setTab] = useState<PanelTab>(
-    previewArt && isValidDaytonaPreviewUrl(previewArt.previewUrl)
+    previewArt && isValidPreviewUrl(previewArt.previewUrl)
       ? "preview"
       : filesArt
         ? "files"
@@ -206,13 +206,13 @@ export function ChatArtifactsPanel({
     if (!userId || !projectId || previewBusy) return;
     setPreviewBusy(true);
     setPreviewError(null);
-    const res = await stopDaytonaPreview(userId, projectId);
+    const res = await stopLocalLinuxRuntime(userId, projectId);
     setPreviewBusy(false);
     if (res.ok) {
       setLiveUrl(null);
       setPreviewStatus("stopped");
     } else {
-      setPreviewError(res.error ?? "Failed to stop sandbox.");
+      setPreviewError(res.error ?? "Failed to stop Orivelo Linux.");
     }
   }
 
@@ -220,18 +220,13 @@ export function ChatArtifactsPanel({
     if (!userId || !projectId || previewBusy) return;
     setPreviewBusy(true);
     setPreviewError(null);
-    const res = await restoreDaytonaPreview(
-      userId,
-      projectId,
-      previewArt?.port ?? 3000,
-    );
+    const res = await startLocalLinuxRuntime(userId, projectId);
     setPreviewBusy(false);
-    if (res.ok && res.previewUrl) {
-      setLiveUrl(res.previewUrl);
-      setPreviewStatus("running");
+    if (res.ok) {
+      setPreviewStatus("ready");
       setRefreshNonce((n) => n + 1);
     } else {
-      setPreviewError(res.error ?? "Unable to restore preview.");
+      setPreviewError(res.error ?? "Unable to start Orivelo Linux.");
     }
   }
 
@@ -305,19 +300,21 @@ export function ChatArtifactsPanel({
           {previewArt && (
             <span
               className={`cloud-status-pill ${
-                isValidDaytonaPreviewUrl(liveUrl) && previewStatus === "running"
+                (isValidPreviewUrl(liveUrl) && previewStatus === "running") || previewStatus === "ready"
                   ? "st-running"
                   : "st-stopped"
               }`}
             >
-              {isValidDaytonaPreviewUrl(liveUrl) && previewStatus === "running"
+              {isValidPreviewUrl(liveUrl) && previewStatus === "running"
                 ? `Live${previewArt.port ? ` :${previewArt.port}` : ""}`
-                : previewStatus === "failed"
-                  ? "Failed"
-                  : "Stopped"}
+                : previewStatus === "ready"
+                  ? "IDE Ready"
+                  : previewStatus === "failed"
+                    ? "Failed"
+                    : "Stopped"}
             </span>
           )}
-          {previewArt && isValidDaytonaPreviewUrl(liveUrl) && (
+          {previewArt && isValidPreviewUrl(liveUrl) && (
             <>
               <button
                 type="button"
@@ -351,8 +348,8 @@ export function ChatArtifactsPanel({
                 <button
                   type="button"
                   className="iconbtn"
-                  title="Stop Daytona sandbox"
-                  aria-label="Stop Daytona sandbox"
+                  title="Stop Orivelo Linux"
+                  aria-label="Stop Orivelo Linux"
                   disabled={previewBusy}
                   onClick={() => void handleStopPreview()}
                 >
@@ -361,7 +358,7 @@ export function ChatArtifactsPanel({
               )}
             </>
           )}
-          {previewArt && !isValidDaytonaPreviewUrl(liveUrl) && userId && projectId && (
+          {previewArt && !isValidPreviewUrl(liveUrl) && userId && projectId && previewStatus !== "ready" && (
             <button
               type="button"
               className="pill"
@@ -369,7 +366,7 @@ export function ChatArtifactsPanel({
               onClick={() => void handleRestorePreview()}
             >
               <RotateCcw size={12} />
-              <span>{previewBusy ? "Starting…" : "Restore Preview"}</span>
+              <span>{previewBusy ? "Starting…" : "Start Linux"}</span>
             </button>
           )}
           {filesArt && (
@@ -405,7 +402,7 @@ export function ChatArtifactsPanel({
 
       <div className="cloud-artifact-body">
         {tab === "preview" && previewArt && (
-          isValidDaytonaPreviewUrl(liveUrl) ? (
+          isValidPreviewUrl(liveUrl) ? (
             <iframe
               key={`${liveUrl}-${refreshNonce}`}
               src={liveUrl ?? undefined}
@@ -417,11 +414,11 @@ export function ChatArtifactsPanel({
           ) : (
             <div className="cloud-preview-empty">
               <p className="cloud-preview-empty-title">
-                {previewError ? "Preview unavailable" : "Preview stopped"}
+                {previewError ? "Preview unavailable" : previewStatus === "ready" ? "Ready in Orivelo IDE" : "Preview stopped"}
               </p>
               <p className="cloud-preview-empty-sub">
                 {previewError ??
-                  "The Daytona sandbox preview is stopped. Click Restore Preview above or open the project in Orivelo IDE."}
+                  "Files are synced with Orivelo Linux and Orivelo IDE. Click Open in IDE to view the live browser preview."}
               </p>
             </div>
           )

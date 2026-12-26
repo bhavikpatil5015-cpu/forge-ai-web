@@ -68,7 +68,7 @@ function humanizeStage(stage?: string): string {
   if (/writ|edit|patch|build|generat.*file/i.test(raw)) return "Writing code…";
   if (/test|verify|lint|typecheck/i.test(raw)) return "Running tests…";
   if (/preview|render|capture/i.test(raw)) return "Preparing your preview…";
-  if (/sandbox|daytona|linux/i.test(raw)) return "Preparing runtime…";
+  if (/sandbox|linux/i.test(raw)) return "Preparing runtime…";
   return raw;
 }
 

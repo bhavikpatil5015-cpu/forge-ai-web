@@ -85,7 +85,7 @@ test("real v86: initial hydration, guest writes, reload, and IDE conflict", { ti
 
 
 // Explicit network opt-in: real official Alpine archives via HTTPS, not a
-// production account or Daytona. Default CI remains fully offline.
+// production account or external sandbox. Default CI remains fully offline.
 if (process.env.ORIVELO_TEST_ALPINE === "1") test("real v86 Alpine: signed APK installation and persisted workspace/recipe", { timeout: 900_000 }, async () => {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");

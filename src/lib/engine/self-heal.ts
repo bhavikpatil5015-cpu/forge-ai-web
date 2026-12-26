@@ -112,7 +112,7 @@ export function classifyError(message: string, target = ""): ErrorDiagnosis {
   } else if (/err_pnpm|npm err!|modulenotfounderror|no module named|cannot resolve package|could not find a version/i.test(lower)) {
     category = "dependency";
     rootCause = "Dependency installation or module resolution failed inside the Linux environment.";
-    suggestedAction = "Inspect package.json/requirements.txt and re-run dependency install in Daytona.";
+    suggestedAction = "Inspect package.json/requirements.txt and re-run dependency install inside Orivelo Linux.";
     autoRepairable = true;
   } else if (/missing referenced resources?|cannot find asset|404/i.test(message)) {
     category = "missing_asset";
@@ -144,16 +144,16 @@ export function classifyError(message: string, target = ""): ErrorDiagnosis {
   } else if (/eaddrinuse|address already in use|port\s+\d+\s+(?:is\s+)?already/i.test(lower)) {
     category = "port_in_use";
     rootCause = "A preview server or process is already bound to the requested port.";
-    suggestedAction = "Choose a free port or stop the previous process inside the Daytona sandbox.";
+    suggestedAction = "Choose a free port or stop the previous process inside Orivelo Linux.";
     autoRepairable = true;
   } else if (/command not found|exit(?:ed with)?\s*(?:code\s*)?127|not recognized as/i.test(lower)) {
     category = "command_not_found";
-    rootCause = "Required CLI binary or package script is not installed in the Daytona Linux sandbox.";
-    suggestedAction = "Install the missing package or run dependency installation before retrying.";
+    rootCause = "Required CLI binary or package script is not installed in Orivelo Linux.";
+    suggestedAction = "Install the missing package (e.g. via `alpine add`) before retrying.";
   } else if (/eacces|permission denied/i.test(lower)) {
     category = "permission";
-    rootCause = "File or directory permission denied in the sandbox workspace.";
-    suggestedAction = "Write files inside /home/daytona/workspace and avoid privileged paths.";
+    rootCause = "File or directory permission denied in the Linux workspace.";
+    suggestedAction = "Write files inside /workspace and avoid privileged paths.";
   } else if (/timed out|timeout|etimedout/i.test(lower)) {
     category = "timeout";
     rootCause = "Command exceeded its execution timeout inside the sandbox.";

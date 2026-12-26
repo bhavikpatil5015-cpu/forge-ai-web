@@ -5,7 +5,6 @@ import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import {
-  daytonaIdeRuntimeAdapter,
   mapLinuxSnapshotToIdeSnapshot,
   type IdeRuntimeSnapshot,
 } from "@/lib/ide/runtime-adapter";
@@ -63,21 +62,8 @@ export default function IdeTerminal({
     onRuntimeChangeRef.current = onRuntimeChange;
   }, [onRuntimeChange]);
 
-  const isLocalLinux = session.kind === "linux-wasm";
-
-  // Probe live Daytona runtime status for cloud bash sessions.
-  useEffect(() => {
-    if (session.kind !== "bash") return;
-    let active = true;
-    void daytonaIdeRuntimeAdapter.getStatus(userId, project.id).then((snap) => {
-      if (!active) return;
-      setRuntime(snap);
-      onRuntimeChangeRef.current?.(snap);
-    });
-    return () => {
-      active = false;
-    };
-  }, [session.kind, userId, project.id]);
+  // Local Linux runtime is the sole shell backend (no external cloud sandbox).
+  const isLocalLinux = session.kind !== "quickjs";
 
   // Subscribe to singleton Orivelo Linux Engine ONLY when linux-wasm tab is active.
   useEffect(() => {
@@ -121,15 +107,7 @@ export default function IdeTerminal({
       );
       return;
     }
-    if (activePid) {
-      void daytonaIdeRuntimeAdapter.cancel(userId, project.id, activePid).then((ok) => {
-        termRef.current?.writeln(
-          ok
-            ? `\x1b[33m[terminated]\x1b[0m Signal sent to PID ${activePid}.`
-            : `\x1b[31m[error]\x1b[0m Could not terminate PID ${activePid}.`,
-        );
-      });
-    }
+    void activePid;
   }, [cancelNonce, activePid, isLocalLinux, userId, project.id]);
 
   // Initialize xterm.js terminal for real shell sessions.
@@ -171,7 +149,7 @@ export default function IdeTerminal({
     }
 
     let dataDisposable: { dispose: () => void } | null = null;
-    if (session.kind === "linux-wasm") {
+    if (isLocalLinux) {
       const rt = getOrCreateLinuxRuntime({ userId, projectId: project.id });
       term.writeln(`\x1b[36m●\x1b[0m Orivelo Linux Engine (${session.label}) · ${project.name}`);
       term.writeln(
@@ -185,14 +163,6 @@ export default function IdeTerminal({
         // The command bar owns framed executions and saves; avoid racing internal sync.
         else rt.sendInteractiveInput(data);
       });
-    } else {
-      term.writeln(`\x1b[33m●\x1b[0m Orivelo IDE (${session.label}) · ${project.name}`);
-      term.writeln(
-        "\x1b[90m  Daytona Linux cloud runtime (starts automatically on demand). Local scripts: quickjs tab.\x1b[0m",
-      );
-      term.writeln(
-        "\x1b[90m  Command Palette: Ctrl + Shift + P or F1.\x1b[0m\r\n",
-      );
     }
 
     termRef.current = term;
@@ -215,7 +185,7 @@ export default function IdeTerminal({
       term.dispose();
       termRef.current = null;
     };
-  }, [session.id, session.kind, session.label, userId, project.id, project.name]);
+  }, [session.id, session.kind, isLocalLinux, session.label, userId, project.id, project.name]);
 
   // Write honest runtime status to terminal when updated.
   useEffect(() => {
@@ -366,35 +336,7 @@ export default function IdeTerminal({
       );
       return;
     }
-
-    setHistory((prev) => [cmd, ...prev.filter((c) => c !== cmd)].slice(0, 50));
-    setHistoryIdx(-1);
-    setCmdInput("");
-    setRunning(true);
-    term?.writeln(`\r\n\x1b[32morivelo\x1b[0m \x1b[34m${project.name}\x1b[0m $ ${cmd}`);
-
-    try {
-      const result = await daytonaIdeRuntimeAdapter.execute(userId, project.id, cmd);
-      if (!result.ok || !result.output) {
-        term?.writeln(`\x1b[31m[error]\x1b[0m ${result.error ?? "Execution failed."}`);
-        return;
-      }
-      if (result.output.pid) setActivePid(result.output.pid);
-      if (result.output.stdout) {
-        term?.write(result.output.stdout.replace(/\n/g, "\r\n") + "\r\n");
-      }
-      if (result.output.stderr) {
-        term?.write(`\x1b[31m${result.output.stderr.replace(/\n/g, "\r\n")}\x1b[0m\r\n`);
-      }
-      if (result.output.exitCode !== 0 && result.output.exitCode !== null) {
-        term?.writeln(`\x1b[31m[exit ${result.output.exitCode} · ${result.output.durationMs}ms]\x1b[0m`);
-      }
-    } catch (err) {
-      term?.writeln(`\x1b[31m[error]\x1b[0m ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setRunning(false);
-      setActivePid(null);
-    }
+    setActivePid(null);
   }
 
   if (session.kind === "quickjs") {
