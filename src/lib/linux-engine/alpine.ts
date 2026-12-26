@@ -2,6 +2,7 @@
  * Network is host-mediated, GET-only: no guest socket, proxy or server credentials.
  * APK itself resolves dependencies and verifies signed indexes and packages.
  */
+import { APK_ARTIFACT_BYTES, APK_CHUNK_BYTES } from "./artifact-range.ts";
 import { computeSha256Hex } from "./assets.ts";
 import { shellQuote } from "./filesystem.ts";
 import { PersistentPackageCache } from "./package-cache.ts";
@@ -17,12 +18,16 @@ const ROOT = "/mnt/orivelo-alpine";
 const REPOS = ["main", "community"] as const;
 const APK = `chroot ${ROOT} apk --no-network --no-progress --repositories-file /orivelo-empty --repository /repo/main --repository /repo/community`;
 const MAX_ARTIFACTS = 64;
-const MAX_INSTALL_BYTES = 32 * 1024 * 1024;
+const MAX_INSTALL_BYTES = 96 * 1024 * 1024;
 
 export interface AlpinePort {
   exec(command: string): Promise<LinuxExecResult>;
   stage(data: ArrayBuffer): Promise<void>; // fixed host9p file /mnt/orivelo-transfer
   fetch(url: string): Promise<RelayFetchResult>;
+  fetchArtifact?(url: string): Promise<RelayFetchResult>;
+  read?(): Promise<ArrayBuffer>;
+  loadDisk?(): Promise<ArrayBuffer | null>;
+  saveDisk?(data: ArrayBuffer): Promise<void>;
 }
 export function alpinePackageNames(names: readonly string[]): string[] {
   if (!names.length || names.length > 12 || names.some(n => !/^[a-z0-9][a-z0-9._+-]{0,99}$/.test(n) || n.includes(".."))) {
@@ -41,10 +46,12 @@ export function parseApkPlan(stdout: string): string[] {
 export class AlpineGuest {
   private ready = false;
   private setupFailed = false;
+  private indexUpdatedAt = 0;
   private readonly port: AlpinePort;
   private readonly cache: PersistentPackageCache;
-  constructor(port: AlpinePort, cache = new PersistentPackageCache()) { this.port = port; this.cache = cache; }
-  reset() { this.ready = false; this.setupFailed = false; }
+  private readonly installBudget: number;
+  constructor(port: AlpinePort, cache = new PersistentPackageCache(), installBudget = MAX_INSTALL_BYTES) { this.port = port; this.cache = cache; this.installBudget = installBudget; }
+  reset() { this.ready = false; this.setupFailed = false; this.indexUpdatedAt = 0; }
 
   private async command(cmd: string): Promise<LinuxExecResult> {
     const res = await this.port.exec(cmd);
@@ -52,8 +59,9 @@ export class AlpineGuest {
     return res;
   }
   private async download(url: string): Promise<ArrayBuffer> {
-    const r = await this.port.fetch(url);
-    if (!r.ok || !r.data || !r.bytes || r.data.byteLength > LINUX_NETWORK_LIMITS.maxResponseBytes) {
+    const artifact = url.endsWith(".apk") && this.port.fetchArtifact;
+    const r = artifact ? await artifact(url) : await this.port.fetch(url);
+    if (!r.ok || !r.data || !r.bytes || r.data.byteLength > (artifact ? APK_ARTIFACT_BYTES : LINUX_NETWORK_LIMITS.maxResponseBytes)) {
       throw new Error(r.error ?? `Download failed (${r.status}).`);
     }
     return r.data;
@@ -69,18 +77,21 @@ export class AlpineGuest {
     return data;
   }
   private async put(data: ArrayBuffer, destination: string): Promise<void> {
-    await this.port.stage(data);
-    await this.command(`cp /mnt/orivelo-transfer ${shellQuote(destination)} && rm -f /mnt/orivelo-transfer`);
+    for (let offset = 0; offset < data.byteLength; offset += APK_CHUNK_BYTES) {
+      await this.port.stage(data.slice(offset, offset + APK_CHUNK_BYTES));
+      await this.command(`cat /mnt/orivelo-transfer ${offset === 0 ? ">" : ">>"} ${shellQuote(destination)} && rm -f /mnt/orivelo-transfer`);
+    }
   }
   async setup(): Promise<string> {
     if (this.ready) return `Alpine ${ALPINE_VERSION} x86 already active.`;
     if (this.setupFailed) throw new Error("Alpine setup was interrupted. Restart local Linux before retrying.");
     // No rootfs fetch, package downloads, or memory overhead until explicit setup.
-    const data = await this.artifact(ALPINE_ROOT_URL, ALPINE_ROOT_SHA256);
+    const saved = await this.port.loadDisk?.();
+    const data = saved ?? await this.artifact(ALPINE_ROOT_URL, ALPINE_ROOT_SHA256);
     this.setupFailed = true;
-    await this.port.stage(data);
-    await this.command(`mkdir ${ROOT} && gzip -t /mnt/orivelo-transfer && gzip -dc /mnt/orivelo-transfer | tar xf - -C ${ROOT}`);
-    await this.command(`rm -f /mnt/orivelo-transfer && mkdir -p ${ROOT}/workspace ${ROOT}/repo/main/x86 ${ROOT}/repo/community/x86 && touch ${ROOT}/orivelo-empty && mount --bind /workspace ${ROOT}/workspace && mount --bind /dev ${ROOT}/dev && mount --bind /proc ${ROOT}/proc`);
+    await this.put(data, "/mnt/orivelo-root.tar.gz");
+    await this.command(`mkdir ${ROOT} && gzip -t /mnt/orivelo-root.tar.gz && (set -o pipefail; gzip -dc /mnt/orivelo-root.tar.gz | tar xf - -C ${ROOT}) && rm -f /mnt/orivelo-root.tar.gz`);
+    await this.command(`rm -f /mnt/orivelo-transfer && mkdir -p ${ROOT}/workspace ${ROOT}/dev ${ROOT}/proc ${ROOT}/repo/main/x86 ${ROOT}/repo/community/x86 && touch ${ROOT}/orivelo-empty && mount --bind /workspace ${ROOT}/workspace && mount --bind /dev ${ROOT}/dev && mount --bind /proc ${ROOT}/proc`);
     const verified = await this.command(`chroot ${ROOT} /bin/sh -c 'cat /etc/alpine-release; apk --version; uname -m'`);
     if (!verified.stdout.includes(ALPINE_VERSION) || !verified.stdout.includes("compiled for x86") || !verified.stdout.includes("i686")) throw new Error("Alpine userspace verification failed.");
     this.ready = true;
@@ -94,8 +105,11 @@ export class AlpineGuest {
     const existing = await this.port.exec(`chroot ${ROOT} apk info -e ${packages.join(" ")}`);
     if (existing.ok && existing.exitCode === 0) return "Requested packages already installed in this guest.";
     // Index data is deliberately refreshed, not cached as an immutable package.
-    for (const repo of REPOS) {
-      await this.put(await this.download(`${ALPINE_REPOSITORY}/${repo}/x86/APKINDEX.tar.gz`), `${ROOT}/repo/${repo}/x86/APKINDEX.tar.gz`);
+    if (Date.now() - this.indexUpdatedAt > 300_000) {
+      for (const repo of REPOS) {
+        await this.put(await this.download(`${ALPINE_REPOSITORY}/${repo}/x86/APKINDEX.tar.gz`), `${ROOT}/repo/${repo}/x86/APKINDEX.tar.gz`);
+      }
+      this.indexUpdatedAt = Date.now();
     }
     // Real APK solver; --simulate prevents attempting any network/download in VM.
     const plan = await this.command(`${APK} fetch --simulate --recursive --url ${packages.join(" ")}`);
@@ -106,7 +120,7 @@ export class AlpineGuest {
       for (const path of paths) {
         const data = await this.artifact(ALPINE_REPOSITORY + path.slice("/repo".length));
         total += data.byteLength;
-        if (total > MAX_INSTALL_BYTES) throw new Error("Package plan exceeds the 32 MiB compressed installation budget. Use smaller packages or the existing cloud runtime.");
+        if (total > this.installBudget) throw new Error(`Package plan exceeds the ${this.installBudget / 1024 / 1024} MiB compressed installation budget. Use smaller packages or the existing cloud runtime.`);
         staged.push(ROOT + path);
         await this.put(data, ROOT + path);
       }
@@ -123,16 +137,35 @@ export class AlpineGuest {
     }
   }
 
+  async save(): Promise<string> {
+    if (!this.ready) throw new Error("Start Alpine before saving its disk.");
+    if (!this.port.read || !this.port.saveDisk) throw new Error("Persistent guest disk unavailable.");
+    // Exclude bind mounts and transient repositories, not installed files.
+    try {
+      await this.command(`(set -o pipefail; ulimit -f 131072 && cd ${ROOT} && tar cf - --exclude ./workspace --exclude ./dev --exclude ./proc --exclude ./repo . | gzip -c > /mnt/orivelo-disk.tar.gz)`);
+      const size = Number((await this.command("wc -c < /mnt/orivelo-disk.tar.gz")).stdout.trim());
+      if (!Number.isSafeInteger(size) || size <= 0 || size > APK_ARTIFACT_BYTES) throw new Error("Alpine disk exceeds the 64 MiB compressed checkpoint limit.");
+      const data = await this.port.read();
+      if (data.byteLength !== size) throw new Error("Incomplete disk checkpoint.");
+      await this.port.saveDisk(data);
+      return `Saved Alpine disk (${size} bytes).`;
+    } finally { await this.port.exec("rm -f /mnt/orivelo-disk.tar.gz").catch(() => undefined); }
+  }
+  get active(): boolean { return this.ready; }
+
   async run(command: string): Promise<LinuxExecResult> {
     await this.setup();
     return this.port.exec(`chroot ${ROOT} /bin/sh -c ${shellQuote("cd /workspace && " + command)}`);
   }
 
-  async fetch(url: string): Promise<string> {
+  async fetch(url: string, filename = "download"): Promise<string> {
     const checked = validateRelayUrl(url);
     if (!checked.ok || !checked.url) throw new Error(checked.reason ?? "Blocked HTTPS URL.");
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(filename) || filename.includes("..")) throw new Error("Invalid download filename.");
+    await this.setup();
     const data = await this.download(checked.url.toString());
-    await this.put(data, "/mnt/orivelo-download");
-    return `Downloaded ${data.byteLength} bytes to /mnt/orivelo-download (temporary guest file).`;
+    await this.command(`mkdir -p ${ROOT}/root/orivelo-downloads`);
+    await this.put(data, `${ROOT}/root/orivelo-downloads/${filename}`);
+    return `Downloaded ${data.byteLength} bytes to /root/orivelo-downloads/${filename} inside Alpine.`;
   }
 }

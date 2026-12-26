@@ -20,6 +20,7 @@ interface V86Instance {
   add_listener(event: string, cb: (...args: unknown[]) => void): void;
   serial0_send(data: string): void;
   create_file(path: string, data: Uint8Array): Promise<void>;
+  read_file(path: string): Promise<Uint8Array>;
   stop(): void;
   restart(): void;
   destroy(): void;
@@ -182,6 +183,18 @@ self.onmessage = async (event: MessageEvent<LinuxWorkerRequest>) => {
         break;
       }
 
+      case "read-disk": {
+        try {
+          if (!emulator) throw new Error("Linux is stopped.");
+          const bytes = await emulator.read_file("orivelo-disk.tar.gz");
+          if (!bytes.byteLength || bytes.byteLength > 64 * 1024 * 1024) throw new Error("Disk checkpoint size invalid.");
+          const data = new Uint8Array(bytes).buffer;
+          emit({ type: "disk-read", id: msg.id, data }, [data]);
+        } catch (error) {
+          emit({ type: "disk-read", id: msg.id, error: error instanceof Error ? error.message : "Disk read failed." });
+        }
+        break;
+      }
       case "stage-artifact": {
         try {
           if (!emulator || msg.data.byteLength > 8 * 1024 * 1024) throw new Error("Artifact transfer unavailable or oversized.");

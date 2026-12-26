@@ -27,6 +27,8 @@ class LocalVmTransport {
       });
       this.vm.add_listener("serial0-output-byte", byte => emit({ type: "serial-output", bytes: Uint8Array.of(byte) }));
       this.vm.add_listener("emulator-ready", () => emit({ type: "boot-complete", bootTimeMs: 1 }));
+    } else if (msg.type === "read-disk") {
+      this.vm.read_file("orivelo-disk.tar.gz").then(bytes => emit({ type: "disk-read", id: msg.id, data: new Uint8Array(bytes).buffer }), error => emit({ type: "disk-read", id: msg.id, error: String(error) }));
     } else if (msg.type === "stage-artifact") {
       this.vm.create_file("orivelo-transfer", new Uint8Array(msg.data)).then(() => emit({ type: "artifact-staged", id: msg.id }), error => emit({ type: "artifact-staged", id: msg.id, error: String(error) }));
     } else if (msg.type === "serial-send") this.vm.serial0_send(msg.data);
@@ -49,15 +51,19 @@ test("real v86: initial hydration, guest writes, reload, and IDE conflict", { ti
   const config = { userId: "runtime-test", projectId: "isolated", memoryMb: 64, storageBackend: "indexeddb" };
   let rt = new OriveloLinuxRuntime(config);
   try {
-    const projectFiles = [{ path: "hello.txt", content: "hello ✓\n" }];
+    const projectFiles = [{ path: "hello.txt", content: "hello ✓\n" }, {path: "large.txt", content: "✓".repeat(9000)}];
     const boot = await rt.start({ projectFiles });
     assert.equal(boot.ok, true, boot.error);
     assert.equal((await rt.readFileFromGuest("hello.txt")).content, "hello ✓\n");
+    assert.equal((await rt.readFileFromGuest("large.txt")).content, projectFiles[1].content);
     const write = await rt.exec("printf '%s' saved > /workspace/qa.txt; printf '%s' guest > /workspace/hello.txt");
     assert.equal(write.exitCode, 0);
     assert.equal(write.error, undefined);
     assert.equal(rt.fs.getFile("qa.txt")?.content, "saved");
-    const conflict = await rt.syncFilesToGuest([{ path: "hello.txt", content: "IDE edit" }]);
+    const pulled = await rt.pullWorkspace(projectFiles.map(f=>({...f,updatedAt:0})));
+    assert.deepEqual(pulled.conflicts, []);
+    assert.equal(pulled.files.find(f=>f.path === "qa.txt")?.content,"saved");
+    const conflict = await rt.syncFilesToGuest([{ path: "hello.txt", content: "IDE edit" }, projectFiles[1]]);
     assert.equal(conflict.ok, false);
     assert.deepEqual(conflict.skipped, ["hello.txt"]);
     assert.equal(rt.fs.getFile("hello.txt")?.content, "guest");
@@ -80,7 +86,7 @@ test("real v86: initial hydration, guest writes, reload, and IDE conflict", { ti
 
 // Explicit network opt-in: real official Alpine archives via HTTPS, not a
 // production account or Daytona. Default CI remains fully offline.
-if (process.env.ORIVELO_TEST_ALPINE === "1") test("real v86 Alpine: signed APK installation and persisted workspace/recipe", { timeout: 240_000 }, async () => {
+if (process.env.ORIVELO_TEST_ALPINE === "1") test("real v86 Alpine: signed APK installation and persisted workspace/recipe", { timeout: 900_000 }, async () => {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const download = promisify(execFile);
@@ -90,9 +96,20 @@ if (process.env.ORIVELO_TEST_ALPINE === "1") test("real v86 Alpine: signed APK i
   globalThis.fetch = async (url, init) => {
     if (String(url).startsWith("/api/linux/net?")) {
       assert.equal(init.headers["x-forge-user"], "alpine-test");
-      const target = new URL(String(url), "https://test.invalid").searchParams.get("url");
+      const parsed = new URL(String(url), "https://test.invalid");
+      const target = parsed.searchParams.get("url");
       assert.match(target, /^https:\/\/dl-cdn\.alpinelinux\.org\/alpine\/v3\.25\//);
       upstreamCalls++;
+      const offset = parsed.searchParams.get("offset");
+      if (offset !== null) {
+        const { stdout } = await download("curl", ["-fsSL", "--max-time", "40", "-r", `${offset}-${Number(offset)+8*1024*1024-1}`, "-D", "-", target], { encoding: "buffer", maxBuffer: 9 * 1024 * 1024 });
+        // Follow the terminal response header (curl can include proxy CONNECT headers).
+        let start = 0, end = stdout.indexOf("\r\n\r\n");
+        while (stdout.subarray(end+4, end+9).toString() === "HTTP/") { start = end+4; end = stdout.indexOf("\r\n\r\n", start); }
+        const range = /content-range: ([^\r\n]+)/i.exec(stdout.subarray(start,end).toString())?.[1];
+        assert.ok(range, "Upstream range missing");
+        return new Response(stdout.subarray(end+4), { status: 206, headers: { "content-range": range } });
+      }
       const { stdout } = await download("curl", ["-fsSL", "--max-time", "40", target], { encoding: "buffer", maxBuffer: 8 * 1024 * 1024 });
       return new Response(stdout, { headers: { "content-type": "application/octet-stream" } });
     }
@@ -111,20 +128,44 @@ if (process.env.ORIVELO_TEST_ALPINE === "1") test("real v86 Alpine: signed APK i
   try {
     assert.equal((await rt.start()).ok, true);
     assert.match(await run("alpine setup"), /3\.25\.1/);
-    await run("alpine add bash");
-    assert.match(await run("alpine run bash --version"), /GNU bash/);
+    if (process.env.ORIVELO_TEST_DISK_ONLY !== "1") {
+      await run("alpine add bash");
+      assert.match(await run("alpine run bash --version"), /GNU bash/);
+    }
+    if (process.env.ORIVELO_TEST_TOOLCHAIN === "1") {
+      await run("alpine add nodejs npm");
+      assert.match(await run("alpine run node -e 'console.log(6*7)'"), /42/);
+      assert.match(await run("alpine run npm --version"), /\d+\.\d+/);
+      await run("alpine add python3 py3-pip git");
+      assert.match(await run("alpine run python3 -c 'print(6*7)'"), /42/);
+      assert.match(await run("alpine run pip --version"), /pip /);
+      assert.match(await run("alpine run git --version"), /git version/);
+    }
+    if (process.env.ORIVELO_TEST_GCC === "1") {
+      await run("alpine add gcc");
+      assert.match(await run("alpine run gcc --version"), /gcc/);
+      await run("alpine run printf 'int main(void){return 0;}' > /tmp/phase23.c");
+      await run("alpine run gcc -c /tmp/phase23.c -o /tmp/phase23.o");
+      // Full GCC root is potentially beyond the compressed disk budget; test
+      // execution separately, without pretending its installation is persisted.
+      return;
+    }
     await run("alpine run printf alpine-saved > check.txt");
+    await run("alpine run printf root-saved > /root/phase23.txt");
     assert.equal((await rt.readFileFromGuest("check.txt")).content, "alpine-saved");
     const before = upstreamCalls;
-    await run("alpine add bash");
+    if (process.env.ORIVELO_TEST_DISK_ONLY !== "1") await run("alpine add bash");
     assert.equal(upstreamCalls, before);
     await rt.stop();
     assert.equal(rt.getSnapshot().state, "stopped");
     await rt.dispose();
     rt = new OriveloLinuxRuntime(config);
     assert.equal((await rt.start()).ok, true);
+    const beforeRestore = upstreamCalls;
     await run("alpine restore");
-    assert.match(await run("alpine run bash --version"), /GNU bash/);
+    assert.equal(upstreamCalls, beforeRestore);
+    assert.match(await run("alpine run cat /root/phase23.txt"), /root-saved/);
+    if (process.env.ORIVELO_TEST_DISK_ONLY !== "1") assert.match(await run("alpine run bash --version"), /GNU bash/);
     assert.equal((await rt.readFileFromGuest("check.txt")).content, "alpine-saved");
   } finally {
     await rt.dispose();

@@ -20,9 +20,7 @@ import {
   GUEST_WORKSPACE_ROOT,
   LinuxVirtualFilesystem,
   buildGuestDeleteCommand,
-  buildGuestReadCommand,
   buildGuestWriteCommands,
-  decodeBase64Utf8,
   shellQuote,
   validateVirtualPath,
 } from "./filesystem.ts";
@@ -35,6 +33,8 @@ import {
   unregisterActiveSession,
   type DisposableRuntime,
 } from "./lifecycle.ts";
+import { mergeLinuxFiles } from "./ide-sync.ts";
+import { AlpineDiskStore } from "./disk.ts";
 import { AlpineGuest, alpinePackageNames } from "./alpine.ts";
 import { OriveloRelayNetworkAdapter } from "./network-adapter.ts";
 import { disabledLinuxNetworkAdapter } from "./networking.ts";
@@ -77,6 +77,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
 
   private readonly alpine: AlpineGuest;
   private readonly alpineRecipe: LinuxVirtualFilesystem;
+  private diskWaiters = new Map<number, (data?: ArrayBuffer, error?: string) => void>();
   private artifactId = 0;
   private artifactWaiters = new Map<number, (error?: string) => void>();
   private relayAbort: AbortController | null = null;
@@ -126,11 +127,16 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
       { userId: config.userId, projectId: config.projectId, namespace: "alpine-packages" }, store.backend,
     ));
     const relay = new OriveloRelayNetworkAdapter("/api/linux/net", config.userId);
+    const disk = new AlpineDiskStore(config.userId, config.projectId);
     this.alpine = new AlpineGuest({
       exec: command => this.quietExec(command, 120_000),
       stage: data => this.stageArtifact(data),
       fetch: url => relay.fetchAllowed(url, { signal: this.relayAbort?.signal }),
-    });
+      fetchArtifact: url => relay.fetchArtifact(url, this.relayAbort?.signal),
+      read: () => this.readDisk(),
+      loadDisk: () => disk.load(),
+      saveDisk: data => disk.save(data),
+    }, undefined, this.capabilities.isMobile && (this.capabilities.deviceMemoryGb ?? 4) <= 4 ? 32 * 1024 * 1024 : undefined);
     this.lifecycle = new LinuxLifecycleTracker(
       this.sessionKey,
       this.allocatedMemoryMb,
@@ -424,6 +430,9 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
       case "boot-complete":
         this.resolveBootWaiters({ ok: true, bootTimeMs: event.bootTimeMs });
         break;
+      case "disk-read":
+        this.diskWaiters.get(event.id)?.(event.data, event.error);
+        break;
       case "artifact-staged":
         this.artifactWaiters.get(event.id)?.(event.error);
         break;
@@ -694,12 +703,29 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     return result;
   }
 
+  private async readDisk(): Promise<ArrayBuffer> {
+    const worker = this.worker;
+    if (!worker) throw new Error("Linux is stopped.");
+    const id = ++this.artifactId;
+    return new Promise((resolve, reject) => {
+      const finish = (data?: ArrayBuffer, error?: string) => {
+        clearTimeout(timer);
+        this.diskWaiters.delete(id);
+        if (!data || error) reject(new Error(error ?? "Disk read failed.")); else resolve(data);
+      };
+      const timer = setTimeout(() => finish(undefined, "Disk read timed out."), 30_000);
+      this.diskWaiters.set(id, finish);
+      try { worker.postMessage({ type: "read-disk", id } satisfies LinuxWorkerRequest); }
+      catch { finish(undefined, "Disk read failed."); }
+    });
+  }
+
   private async stageArtifact(data: ArrayBuffer): Promise<void> {
     if (!this.worker || this.relayAbort?.signal.aborted) throw new Error("Artifact transfer cancelled or runtime stopped.");
     const worker = this.worker;
     const id = ++this.artifactId;
-    // Transfer a copy, preserving immutable cache bytes for later reuse.
-    const buffer = data.slice(0);
+    // The caller owns this disposable chunk, so transfer without another copy.
+    const buffer = data;
     await new Promise<void>((resolve, reject) => {
       const finish = (error?: string) => {
         clearTimeout(timer);
@@ -729,6 +755,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
       const [, action, ...args] = command.split(/\s+/);
       let output: string;
       if (action === "setup" && !args.length) output = await this.alpine.setup();
+      else if (action === "save" && !args.length) output = await this.alpine.save();
       else if (action === "add") {
         const names = alpinePackageNames(args);
         await this.alpineRecipe.init();
@@ -744,13 +771,13 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
         const lines = [await this.alpine.setup()];
         for (let i = 0; i < saved.length; i += 12) lines.push(await this.alpine.add(saved.slice(i, i + 12)));
         output = lines.join("\n");
-      } else if (action === "fetch" && args.length === 1) output = await this.alpine.fetch(args[0]);
+      } else if (action === "fetch" && args.length >= 1 && args.length <= 2) output = await this.alpine.fetch(args[0], args[1]);
       else if (action === "run" && args.length) {
         const result = await this.alpine.run(command.replace(/^alpine\s+run\s+/, ""));
         options?.onStdout?.(result.stdout);
         for (const listener of this.rawSerialListeners) listener(result.stdout + "\r\n");
         return result;
-      } else throw new Error("Use alpine setup | alpine add <packages> | alpine restore | alpine run <command> | alpine fetch <HTTPS URL>.");
+      } else throw new Error("Use alpine setup | alpine add <packages> | alpine restore | alpine save | alpine run <command> | alpine fetch <HTTPS URL> [filename].");
       if (controller.signal.aborted) throw new Error("Cancelled.");
       options?.onStdout?.(output);
       for (const listener of this.rawSerialListeners) listener(output + "\r\n");
@@ -775,6 +802,14 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
   }
 
   private async writeGuestFile(path: string, content: string): Promise<void> {
+    if (utf8ByteLength(content) > 4096 && validateVirtualPath(path) === path) {
+      const destination = GUEST_WORKSPACE_ROOT + "/" + path;
+      const data = new TextEncoder().encode(content);
+      await this.stageArtifact(data.buffer);
+      const result = await this.quietExec(`mkdir -p ${shellQuote(destination.slice(0, destination.lastIndexOf("/")))} && cp /mnt/orivelo-transfer ${shellQuote(destination + ".orivelo_tmp")} && mv -f ${shellQuote(destination + ".orivelo_tmp")} ${shellQuote(destination)} && rm -f /mnt/orivelo-transfer`);
+      if (result.exitCode !== 0) throw new Error(`Could not restore ${path}.`);
+      return;
+    }
     const commands = buildGuestWriteCommands(path, content);
     if (!commands) throw new Error("Invalid workspace path.");
     // Keep each physical serial line bounded (BusyBox's TTY line buffer).
@@ -878,6 +913,23 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     return settled;
   }
 
+  async pullWorkspace(files: ReadonlyArray<{ path: string; content: string; updatedAt: number }>) {
+    this.queuedOperations++;
+    const task = this.execQueue.then(async () => {
+      if (!this.worker || this.lifecycle.getSnapshot().state !== "ready") throw new Error("Linux runtime is not ready.");
+      await this.snapshotGuest();
+      const merged = mergeLinuxFiles(
+        this.ideBaseline.listFiles(), files, this.fs.listFiles(),
+      );
+      const { rejected } = computeFileSyncDelta(new Map(), merged.files, validateVirtualPath);
+      if (rejected.length) throw new Error("Merged workspace exceeds file limits.");
+      return merged;
+    });
+    const settled = task.finally(() => { this.queuedOperations--; });
+    this.execQueue = settled.catch(() => undefined);
+    return settled;
+  }
+
   /**
    * Reads a file back from guest Linux `/workspace` into host IDE format.
    */
@@ -886,26 +938,28 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
   ): Promise<{ ok: boolean; content?: string; error?: string }> {
     const clean = validateVirtualPath(relativePath);
     if (!clean) return { ok: false, error: "Invalid or unsafe file path." };
-    const cmd = buildGuestReadCommand(clean);
-    if (!cmd) return { ok: false, error: "Could not build read command." };
-
-    const res = await this.execInternal(cmd, { timeoutMs: 10_000, skipConfirmation: true });
-    if (!res.ok || res.exitCode !== 0) {
-      return { ok: false, error: res.error ?? `Failed to read ${clean} from guest.` };
-    }
-    try {
-      return { ok: true, content: decodeBase64Utf8(res.stdout) };
-    } catch {
-      return { ok: false, error: `Failed to decode guest file ${clean}.` };
-    }
+    this.queuedOperations++;
+    const task = this.execQueue.then(async () => {
+      try {
+        if (!this.worker || this.lifecycle.getSnapshot().state !== "ready") throw new Error("Linux runtime is not ready.");
+        await this.snapshotGuest();
+        const entry = this.fs.getFile(clean);
+        return entry ? { ok: true, content: entry.content } : { ok: false, error: `File not found: ${clean}` };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    const settled = task.finally(() => { this.queuedOperations--; });
+    this.execQueue = settled.catch(() => undefined);
+    return settled;
   }
 
   async stop(): Promise<void> {
     await this.execQueue;
     if (this.worker && this.lifecycle.getSnapshot().state === "ready") {
-      try { await this.snapshotGuest(); }
+      try { await this.snapshotGuest(); if (this.alpine.active) await this.alpine.save(); }
       catch (err) {
-        this.lifecycle.transition("ready", "Workspace save failed; Linux remains running.", { error: err instanceof Error ? err.message : String(err) });
+        this.lifecycle.transition("ready", "Linux disk or workspace save failed; Linux remains running.", { error: err instanceof Error ? err.message : String(err) });
         return;
       }
     }
@@ -958,6 +1012,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
   private terminateWorker(): void {
     this.alpine.reset();
     this.relayAbort?.abort();
+    for (const finish of this.diskWaiters.values()) finish(undefined, "Linux worker stopped.");
     for (const finish of this.artifactWaiters.values()) finish("Linux worker stopped.");
     if (this.worker) {
       try {

@@ -168,6 +168,7 @@ export function IdeWorkspace({
   const [splitFilePath, setSplitFilePath] = useState<string | null>(null);
 
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const linuxPullDirtyRef = useRef(false);
   const [cursors, setCursors] = useState<Record<string, CursorPosition>>({});
   const [revealRequest, setRevealRequest] = useState<{
     line: number;
@@ -233,6 +234,7 @@ export function IdeWorkspace({
   }, [drafts, fileMap]);
 
   const hasUnsaved = unsavedPaths.size > 0;
+  useEffect(() => { linuxPullDirtyRef.current = hasUnsaved; }, [hasUnsaved]);
   const activeDraft =
     activeFile && Object.prototype.hasOwnProperty.call(drafts, activeFile.path)
       ? drafts[activeFile.path]
@@ -449,6 +451,7 @@ export function IdeWorkspace({
 
   const handleDraftChange = useCallback(
     (path: string, value: string) => {
+      linuxPullDirtyRef.current = true;
       setDrafts((prev) => ({ ...prev, [path]: value }));
       if (!settings.autoSave) return;
       const projId = activeProjectIdRef.current ?? undefined;
@@ -1839,6 +1842,16 @@ export function IdeWorkspace({
                               projects.map((p) => (p.id === activeProject.id ? next : p)),
                             )
                           }
+                          onImportLinuxFiles={(expected, files) => {
+                            const latest = projectsRef.current.find(p => p.id === expected.id);
+                            if (latest !== expected || linuxPullDirtyRef.current || activeProjectIdRef.current !== expected.id) return false;
+                            const kept = new Set(files.map(f => f.path));
+                            if (!persistProjects(projectsRef.current.map(p => p === latest ? { ...p, files, updatedAt: Date.now() } : p))) return false;
+                            setOpenTabs(prev => prev.filter(path => kept.has(path)));
+                            setActiveFilePath(prev => prev && kept.has(prev) ? prev : files[0]?.path ?? null);
+                            setSplitFilePath(prev => prev && kept.has(prev) ? prev : null);
+                            return true;
+                          }}
                           onRuntimeChange={setRuntimeSnapshot}
                         />
                       )}

@@ -22,8 +22,8 @@ export const LINUX_NETWORK_LIMITS = {
   maxConcurrentRequests: 4,
   /** Maximum package cache storage in IndexedDB/OPFS (64 MiB). */
   maxPackageCacheBytes: 64 * 1024 * 1024,
-  /** Maximum single cached package artifact (16 MiB). */
-  maxCachedArtifactBytes: 16 * 1024 * 1024,
+  /** Maximum single cached package artifact (32 MiB). */
+  maxCachedArtifactBytes: 32 * 1024 * 1024,
   /** Maximum session bandwidth budget hint (100 MiB/hour). */
   maxHourlyBandwidthBytes: 100 * 1024 * 1024,
 } as const;
