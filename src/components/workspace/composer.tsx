@@ -119,23 +119,23 @@ export function Composer({
             {busy ? (
               <button
                 type="button"
-                className="composer-send-btn active"
+                className="composer-send-btn active is-stop"
                 onClick={chat.stop}
                 aria-label="Stop generation"
-                title="Stop"
+                title="Stop generating"
               >
-                <Square size={10} fill="currentColor" />
+                <Square size={10} fill="currentColor" className="cmp-action-icon" />
               </button>
             ) : (
               <button
                 type="button"
-                className={`composer-send-btn ${draft.trim() ? "active" : ""}`}
+                className={`composer-send-btn is-send ${draft.trim() ? "active" : ""}`}
                 disabled={!draft.trim()}
                 onClick={() => handleSend()}
                 aria-label="Send message"
                 title="Send"
               >
-                <ArrowUp size={14} strokeWidth={2.3} />
+                <ArrowUp size={14} strokeWidth={2.3} className="cmp-action-icon" />
               </button>
             )}
           </div>

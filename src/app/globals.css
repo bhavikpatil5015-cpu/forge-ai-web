@@ -1993,14 +1993,27 @@ kbd {
 .message-stream {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   padding: 4px 0 16px;
   overflow-anchor: auto;
+  position: relative;
 }
 
 .message {
   display: flex;
   min-width: 0;
+  animation: orivelo-msg-in 200ms var(--ease-out) both;
+}
+
+@keyframes orivelo-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .message.user {
@@ -2013,14 +2026,14 @@ kbd {
 }
 
 .user-bubble {
-  max-width: min(82%, 560px);
+  max-width: min(78%, 540px);
   background: var(--color-paper-3);
   border: 1px solid var(--color-rule);
   color: var(--color-ink);
-  border-radius: var(--r-lg);
-  padding: 10px 14px;
+  border-radius: 18px;
+  padding: 9px 14px;
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
@@ -2141,9 +2154,29 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-muted);
   min-height: 22px;
+  animation: orivelo-msg-in 180ms var(--ease-out) both;
+}
+
+.thinking-status-text {
+  background: linear-gradient(
+    90deg,
+    var(--color-muted) 0%,
+    var(--color-ink) 45%,
+    var(--color-muted) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: orivelo-shimmer 1.8s linear infinite, orivelo-msg-in 180ms var(--ease-out) both;
+}
+
+@keyframes orivelo-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
 }
 
 .thinking-dots {
@@ -2163,15 +2196,84 @@ kbd {
 .thinking-dots i:nth-child(3) { animation-delay: 360ms; }
 
 @keyframes orivelo-pulse {
-  0%, 80%, 100% { opacity: 0.28; }
-  40% { opacity: 0.92; }
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+  40% { opacity: 0.92; transform: scale(1); }
+}
+
+.scroll-bottom-anchor {
+  position: sticky;
+  bottom: 8px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 5;
+  margin-top: -40px;
+}
+
+.scroll-bottom-btn {
+  pointer-events: auto;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--color-rule);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+  transition: transform var(--dur-micro) var(--ease-out),
+    background-color var(--dur-micro) var(--ease-out),
+    opacity var(--dur-micro) var(--ease-out);
+  animation: orivelo-msg-in 160ms var(--ease-out) both;
+}
+
+.scroll-bottom-btn:hover {
+  background: var(--color-paper-3);
+}
+
+.scroll-bottom-btn:active {
+  transform: scale(0.92);
+}
+
+.run-log-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--color-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.run-log-summary::-webkit-details-marker {
+  display: none;
+}
+
+.run-log-chevron {
+  transition: transform 160ms var(--ease-out);
+}
+
+details.run-log[open] .run-log-chevron {
+  transform: rotate(90deg);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .message,
   .stream-block-active,
-  .thinking-dots i {
+  .thinking-row,
+  .thinking-status-text,
+  .thinking-dots i,
+  .scroll-bottom-btn,
+  .cmp-action-icon {
     animation: none;
     opacity: 1;
+    transform: none;
+  }
+  .thinking-status-text {
+    background: none;
+    color: var(--color-muted);
   }
 }
 
@@ -2376,7 +2478,27 @@ kbd {
   flex: none;
   transition: background-color var(--dur-micro) var(--ease-out),
     color var(--dur-micro) var(--ease-out),
-    border-color var(--dur-micro) var(--ease-out);
+    border-color var(--dur-micro) var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.composer-send-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.cmp-action-icon {
+  animation: orivelo-icon-pop 150ms var(--ease-out) both;
+}
+
+@keyframes orivelo-icon-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .composer-send-btn.active {

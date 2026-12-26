@@ -8,6 +8,8 @@ import {
   RefreshCw,
   Pencil,
   RotateCcw,
+  ArrowDown,
+  ChevronRight,
 } from "lucide-react";
 import { copyResponse, type Message } from "@/lib/workspace";
 import { tokenizeCode } from "@/lib/code-highlight";
@@ -16,7 +18,6 @@ import {
   splitMarkdownBlocks,
 } from "@/lib/stream-markdown";
 import { OriveloLogo } from "@/components/orivelo-logo";
-import { BRAND } from "@/lib/brand";
 import type { Progress } from "@/lib/orivelo-service";
 import {
   ChatArtifactsPanel,
@@ -31,15 +32,44 @@ const STREAM_HIGHLIGHT_LIMIT = 4000;
 const STATIC_HIGHLIGHT_LIMIT = 24000;
 const AUTO_SCROLL_THRESHOLD_PX = 96;
 
-function formatTime(ts: number) {
-  try {
-    return new Date(ts).toLocaleTimeString([], {
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  } catch {
-    return "";
+/** Internal/technical workflow noise hidden from normal conversation UI. */
+const HIDDEN_STAGE_PATTERNS = [
+  /^starting\b/i,
+  /^task started\b/i,
+  /^context retrieved\b/i,
+  /^assistant$/i,
+  /^validating response\b/i,
+  /^responding\b/i,
+  /^completed$/i,
+  /^cancelled$/i,
+  /^initializing\b/i,
+  /^planned\s+\d+/i,
+  /^route:/i,
+];
+
+function isNoiseStage(stage: string): boolean {
+  const s = stage.trim();
+  if (!s) return true;
+  return HIDDEN_STAGE_PATTERNS.some((re) => re.test(s));
+}
+
+/** Map raw backend stage labels into concise, honest, human-readable status. */
+function humanizeStage(stage?: string): string {
+  const raw = (stage ?? "").trim();
+  if (!raw || /^starting\b/i.test(raw) || /^task started\b/i.test(raw) || /^assistant$/i.test(raw)) {
+    return "Thinking…";
   }
+  if (/^context retrieved\b/i.test(raw)) return "Reviewing the conversation…";
+  if (/^validating response\b/i.test(raw)) return "Checking for errors…";
+  if (/^reading attachment/i.test(raw)) return "Reading files…";
+  if (/^uploading\b/i.test(raw)) return raw;
+  if (/search|tavily|browse|research/i.test(raw)) return "Searching the web…";
+  if (/analyz|codegraph|plan/i.test(raw)) return "Analyzing your project…";
+  if (/writ|edit|patch|build|generat.*file/i.test(raw)) return "Writing code…";
+  if (/test|verify|lint|typecheck/i.test(raw)) return "Running tests…";
+  if (/preview|render|capture/i.test(raw)) return "Preparing your preview…";
+  if (/sandbox|daytona|linux/i.test(raw)) return "Preparing runtime…";
+  return raw;
 }
 
 const CodeBlock = memo(function CodeBlock({
@@ -247,18 +277,10 @@ const MessageRenderer = memo(function MessageRenderer({
     <div className={`message ${isUser ? "user" : "assistant"}`}>
       {!isUser && (
         <span className="assistant-avatar" aria-hidden="true">
-          <OriveloLogo size={20} />
+          <OriveloLogo size={18} />
         </span>
       )}
       <div className={isUser ? "user-bubble" : "assistant-body"}>
-        {!isUser && (
-          <div className="message-meta">
-            <strong style={{ color: "var(--ink)", fontWeight: 500 }}>
-              {BRAND.name} · Generated
-            </strong>
-            <span>{formatTime(m.createdAt)}</span>
-          </div>
-        )}
         {m.attachments && m.attachments.length > 0 && (
           <div className="message-attachments">
             {m.attachments.map((a, i) => (
@@ -342,51 +364,53 @@ const MessageRenderer = memo(function MessageRenderer({
 const StreamingMessage = memo(function StreamingMessage({
   busy,
   progress,
-  onStop,
 }: {
   busy: boolean;
   progress?: Progress;
-  onStop: () => void;
 }) {
   const hasContent = Boolean(progress?.content);
-  const stageText = progress?.stage ?? "Starting…";
+  const stageText = humanizeStage(progress?.stage);
+  const meaningfulSteps = useMemo(
+    () => (progress?.steps ?? []).filter((s) => !isNoiseStage(s)),
+    [progress?.steps],
+  );
+  const hasTimeline = Boolean(progress?.timeline?.length);
+  const showThinking = busy && !hasContent;
 
   return (
     <div className="message assistant stream-card" aria-live="polite">
       <span className="assistant-avatar" aria-hidden="true">
-        <OriveloLogo size={20} />
+        <OriveloLogo size={18} />
       </span>
       <div className="assistant-body">
-        <div className="thinking-row" role="status">
-          {busy && (
+        {showThinking && (
+          <div className="thinking-row" role="status">
             <span className="thinking-dots" aria-hidden="true">
               <i />
               <i />
               <i />
             </span>
-          )}
-          <span>{hasContent && busy ? BRAND.name : stageText}</span>
-          {busy && (
-            <button type="button" className="pill" onClick={onStop}>
-              Cancel
-            </button>
-          )}
-        </div>
-        {progress?.timeline?.length ? (
+            <span key={stageText} className="thinking-status-text">
+              {stageText}
+            </span>
+          </div>
+        )}
+        {hasTimeline ? (
           <ExecutionTimeline
-            steps={progress.timeline}
-            defaultOpen
-            label="Cloud execution"
+            steps={progress!.timeline!}
+            defaultOpen={false}
+            label="Activity"
           />
         ) : (
-          !!progress?.steps?.length && (
+          meaningfulSteps.length > 0 && (
             <details className="run-log">
-              <summary>
-                Activity · {progress.steps.length} stages
+              <summary className="run-log-summary">
+                <ChevronRight size={12} className="run-log-chevron" aria-hidden="true" />
+                <span>Activity</span>
               </summary>
               <ol>
-                {progress.steps.map((stage, i) => (
-                  <li key={i}>{stage}</li>
+                {meaningfulSteps.map((stage, i) => (
+                  <li key={i}>{humanizeStage(stage)}</li>
                 ))}
               </ol>
             </details>
@@ -427,7 +451,6 @@ export const MessageList = memo(function MessageList({
   userId,
   streaming,
   progress,
-  onStop,
   onOpenIde,
   ...actions
 }: Actions & {
@@ -442,6 +465,7 @@ export const MessageList = memo(function MessageList({
   const autoScrollRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const scrollRafRef = useRef<number | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const lastMsgId = messages.at(-1)?.id;
   const streamLen = progress?.content?.length ?? 0;
 
@@ -463,6 +487,7 @@ export const MessageList = memo(function MessageList({
         // User returned to the bottom — smoothly re-engage auto-scroll.
         autoScrollRef.current = true;
       }
+      setShowScrollBottom(distance > 140);
       lastScrollTopRef.current = top;
     };
 
@@ -523,6 +548,21 @@ export const MessageList = memo(function MessageList({
     });
   }, [streaming, progress, streamLen]);
 
+  function scrollToBottom() {
+    const scroller = containerRef.current?.closest<HTMLElement>(".chat-feed");
+    if (!scroller) return;
+    autoScrollRef.current = true;
+    setShowScrollBottom(false);
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scroller.scrollTo({
+      top: scroller.scrollHeight,
+      behavior: reduced ? "auto" : "smooth",
+    });
+  }
+
   return (
     <div ref={containerRef} className="message-stream">
       {messages.map((m) => (
@@ -534,12 +574,21 @@ export const MessageList = memo(function MessageList({
           {...actions}
         />
       ))}
-      {(streaming || progress) && onStop && (
-        <StreamingMessage
-          busy={Boolean(streaming)}
-          progress={progress}
-          onStop={onStop}
-        />
+      {(streaming || progress) && (
+        <StreamingMessage busy={Boolean(streaming)} progress={progress} />
+      )}
+      {showScrollBottom && (
+        <div className="scroll-bottom-anchor">
+          <button
+            type="button"
+            className="scroll-bottom-btn"
+            onClick={scrollToBottom}
+            aria-label="Scroll to latest message"
+            title="Scroll to bottom"
+          >
+            <ArrowDown size={15} strokeWidth={2} />
+          </button>
+        </div>
       )}
     </div>
   );

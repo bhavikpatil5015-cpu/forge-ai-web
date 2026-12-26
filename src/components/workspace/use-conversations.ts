@@ -14,10 +14,7 @@ import { handleBrowserToolRequest } from "@/lib/sandbox/bridge-client";
 import { getLocalProjectFileSummary } from "@/lib/ide/sync-bridge";
 import { runDaytonaChatAgent } from "@/lib/daytona-chat-agent";
 import type { ChatArtifact, ExecutionTimelineStep } from "@/lib/artifacts";
-import {
-  AdaptiveStreamBuffer,
-  prefersReducedMotion,
-} from "@/lib/stream-buffer";
+import { AdaptiveStreamBuffer } from "@/lib/stream-buffer";
 import {
   Pending,
   addPrompt,
@@ -183,7 +180,7 @@ export function useConversations(
       let finalStage = "Failed";
       let delivered = false;
       activeRunRef.current.set(id, { promptId: prompt.id, original });
-      const initialMeta: Progress = { stage: "Starting", content: "" };
+      const initialMeta: Progress = { stage: "Thinking…", content: "" };
       streamMetaRef.current.set(id, initialMeta);
       setStreams((old) => ({
         ...old,
@@ -192,8 +189,9 @@ export function useConversations(
       const prevBuffer = buffersRef.current.get(id);
       if (prevBuffer) prevBuffer.stop();
       let resolveDrain: (() => void) | null = null;
+      // Render tokens immediately as received with zero artificial typing delay.
       const buffer = new AdaptiveStreamBuffer({
-        reducedMotion: prefersReducedMotion(),
+        reducedMotion: true,
         onUpdate: (rendered) => {
           if (!mounted.current || signal.aborted) return;
           const meta = streamMetaRef.current.get(id) ?? {
@@ -453,8 +451,8 @@ export function useConversations(
               id: makeId(),
               role: "assistant",
               content: partial
-                ? `${partial}\n\n*Connection interrupted — partial response preserved.*`
-                : `**Execution failed**\n\n${msg}\n\nCheck the error above and retry once resolved.`,
+                ? `${partial}\n\n*Response paused — connection interrupted.*`
+                : `Couldn’t complete that response.\n\n${msg}`,
               createdAt: Date.now(),
               replyTo: prompt.id,
             };

@@ -252,3 +252,21 @@ test("chat workspace and messages eliminate raw pre-wrap swap and yield scroll u
   assert.ok(css.includes("@media (prefers-reduced-motion: reduce)"));
   assert.equal(css.includes("--color-surface"), false);
 });
+
+test("response experience hides inline cancel, repetitive meta labels, and noise stages", () => {
+  const messagesSrc = readFileSync("src/components/workspace/messages.tsx", "utf8");
+  const composerSrc = readFileSync("src/components/workspace/composer.tsx", "utf8");
+  const css = readFileSync("src/app/globals.css", "utf8");
+
+  assert.equal(messagesSrc.includes("· Generated"), false);
+  assert.equal(messagesSrc.includes(">Cancel<"), false);
+  assert.ok(messagesSrc.includes("const showThinking = busy && !hasContent;"));
+  assert.ok(messagesSrc.includes("isNoiseStage"));
+  assert.ok(messagesSrc.includes("humanizeStage"));
+  assert.ok(messagesSrc.includes("scroll-bottom-btn"));
+  assert.ok(composerSrc.includes("is-stop"));
+  assert.ok(composerSrc.includes("is-send"));
+  assert.ok(css.includes("orivelo-shimmer"));
+  assert.ok(css.includes("orivelo-msg-in"));
+  assert.ok(css.includes(".scroll-bottom-btn"));
+});
