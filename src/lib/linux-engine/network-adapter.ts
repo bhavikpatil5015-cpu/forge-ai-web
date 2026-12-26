@@ -12,6 +12,7 @@
  *   Cloudflare Workers free tier; supports HTTPS package & repo fetches.
  */
 
+import { APK_CHUNK_BYTES, isRangedApk, parseApkRange, parseApkOffset } from "./artifact-range.ts";
 import {
   ALLOWED_NETWORK_HOSTS,
   LINUX_NETWORK_LIMITS,
@@ -30,6 +31,7 @@ export interface RelayFetchResult {
   data?: ArrayBuffer;
   bytes: number;
   error?: string;
+  contentRange?: string | null;
 }
 
 export interface NetworkUsageStats {
@@ -100,13 +102,33 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
     };
   }
 
+  /** Assemble only bounded signed APK artifacts; APK verifies final signature. */
+  async fetchArtifact(url: string, signal?: AbortSignal): Promise<RelayFetchResult> {
+    let merged: Uint8Array<ArrayBuffer> | null = null;
+    let total = 0;
+    for (let offset = 0; ; offset += APK_CHUNK_BYTES) {
+      const result = await this.fetchAllowed(url, { signal, offset });
+      if (!result.ok || !result.data) return result;
+      const range = parseApkRange(result.contentRange ?? null, offset);
+      if (result.status !== 206 || !range || result.data.byteLength !== range.length || (total && total !== range.total)) {
+        return { ok: false, status: 502, bytes: 0, contentType: null, error: "Invalid or incomplete APK range." };
+      }
+      total = range.total;
+      merged ??= new Uint8Array(total);
+      merged.set(new Uint8Array(result.data), offset);
+      if (offset + range.length === total) {
+        return { ok: true, status: 200, data: merged.buffer, bytes: total, contentType: "application/octet-stream" };
+      }
+    }
+  }
+
   /**
    * Fetches an allowlisted HTTPS package or public repository resource via
    * `/api/linux/net` with strict SSRF, timeout, concurrency, and quota guards.
    */
   async fetchAllowed(
     targetUrl: string,
-    options?: { signal?: AbortSignal; timeoutMs?: number },
+    options?: { signal?: AbortSignal; timeoutMs?: number; offset?: number },
   ): Promise<RelayFetchResult> {
     if (options?.signal?.aborted) return { ok: false, status: 499, contentType: null, bytes: 0, error: "Relay request cancelled." };
     const check = validateRelayUrl(targetUrl, ALLOWED_NETWORK_HOSTS);
@@ -121,6 +143,9 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
       };
     }
 
+    if (options?.offset !== undefined && (!isRangedApk(check.url) || parseApkOffset(String(options.offset)) === null)) {
+      return { ok: false, status: 400, contentType: null, bytes: 0, error: "Invalid artifact range." };
+    }
     if (!this.userId) {
       return { ok: false, status: 401, contentType: null, bytes: 0, error: "An authenticated account is required for relay requests." };
     }
@@ -165,7 +190,7 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
 
     try {
       const res = await fetch(
-        `${this.relayEndpoint}?url=${encodeURIComponent(check.url.toString())}`,
+        `${this.relayEndpoint}?url=${encodeURIComponent(check.url.toString())}${options?.offset === undefined ? "" : "&offset=" + options.offset}`,
         {
           method: "GET",
           credentials: "same-origin",
@@ -227,6 +252,7 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
         status: res.status,
         contentType: res.headers.get("content-type"),
         data,
+        contentRange: res.headers.get("content-range"),
         bytes: data.byteLength,
       };
     } catch (err) {

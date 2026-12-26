@@ -232,6 +232,7 @@ export type LinuxWorkerRequest =
       };
       cmdline: string;
     }
+  | { type: "read-disk"; id: number }
   | { type: "stage-artifact"; id: number; data: ArrayBuffer }
   | { type: "serial-send"; data: string }
   | { type: "interrupt" }
@@ -241,6 +242,7 @@ export type LinuxWorkerRequest =
 
 export type LinuxWorkerEvent =
   | { type: "state"; state: "booting" | "ready" | "stopped" | "error"; detail: string }
+  | { type: "disk-read"; id: number; data?: ArrayBuffer; error?: string }
   | { type: "artifact-staged"; id: number; error?: string }
   | { type: "serial-output"; bytes: Uint8Array }
   | { type: "boot-complete"; bootTimeMs: number }

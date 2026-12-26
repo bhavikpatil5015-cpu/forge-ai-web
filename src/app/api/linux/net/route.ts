@@ -1,3 +1,4 @@
+import { APK_CHUNK_BYTES, isRangedApk, parseApkOffset, parseApkRange } from "@/lib/linux-engine/artifact-range";
 import { identity } from "@/server/auth";
 import { bytes, Problem, route } from "@/server/security";
 import {
@@ -52,6 +53,11 @@ export const GET = route(async (req) => {
     throw new Problem(403, initial.reason ?? "Destination blocked.");
   }
   let currentUrl: URL = initial.url;
+  const offsetRaw = reqUrl.searchParams.get("offset");
+  const offset = offsetRaw === null ? null : parseApkOffset(offsetRaw);
+  if (offsetRaw !== null && (offset === null || !isRangedApk(currentUrl))) {
+    throw new Problem(400, "Invalid Alpine artifact range.");
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(
@@ -73,6 +79,7 @@ export const GET = route(async (req) => {
         headers: {
           "User-Agent": "Orivelo-Linux-Relay/1.0",
           Accept: "*/*",
+          ...(offset !== null ? { Range: `bytes=${offset}-${offset + APK_CHUNK_BYTES - 1}`, "Accept-Encoding": "identity" } : {}),
         },
       });
 
@@ -93,6 +100,7 @@ export const GET = route(async (req) => {
         if (!next.ok || !next.url) {
           throw new Problem(403, next.reason ?? "Redirect target blocked.");
         }
+        if (offset !== null && !isRangedApk(next.url)) throw new Problem(403, "Artifact redirect blocked.");
         currentUrl = next.url;
         redirects += 1;
         continue;
@@ -107,14 +115,22 @@ export const GET = route(async (req) => {
       throw new Problem(upstream.status, `Upstream returned HTTP ${upstream.status}.`);
     }
 
+    const contentRange = upstream.headers.get("content-range");
+    const range = offset !== null ? parseApkRange(contentRange, offset) : null;
+    if (offset !== null && (upstream.status !== 206 || !range)) {
+      await upstream.body?.cancel().catch(() => undefined);
+      throw new Problem(502, "Upstream did not return a valid bounded artifact range.");
+    }
     const payload = await bytes(upstream, LINUX_NETWORK_LIMITS.maxResponseBytes);
+    if (range && payload.byteLength !== range.length) throw new Problem(502, "Incomplete artifact range.");
     const contentType =
       upstream.headers.get("content-type") ?? "application/octet-stream";
 
     return new Response(payload, {
-      status: 200,
+      status: range ? 206 : 200,
       headers: {
         "Content-Type": "application/octet-stream",
+        ...(range ? { "Content-Range": contentRange! } : {}),
         "Content-Disposition": "attachment",
         "X-Orivelo-Upstream-Content-Type": contentType,
         "Content-Length": String(payload.byteLength),

@@ -31,6 +31,7 @@ export default function IdeTerminal({
   clearNonce,
   cancelNonce,
   onUpdateProject,
+  onImportLinuxFiles,
   onRuntimeChange,
 }: {
   userId: string;
@@ -41,6 +42,7 @@ export default function IdeTerminal({
   clearNonce: number;
   cancelNonce: number;
   onUpdateProject: (next: DevProject) => boolean;
+  onImportLinuxFiles: (expected: DevProject, files: ProjectFile[]) => boolean;
   onRuntimeChange?: (snapshot: IdeRuntimeSnapshot) => void;
 }) {
   const [runtime, setRuntime] = useState<IdeRuntimeSnapshot | null>(null);
@@ -173,7 +175,7 @@ export default function IdeTerminal({
         "\x1b[90m  Browser-native v86 WebAssembly Linux (Web Worker isolated, OPFS/IDB persistence).\x1b[0m",
       );
       term.writeln(
-        "\x1b[90m  Start loads local Linux. Command bar: alpine setup, alpine add bash, alpine run bash --version, alpine restore. HTTPS downloads: alpine fetch <URL>. No native sockets.\x1b[0m\r\n",
+        "\x1b[90m  Start loads local Linux. Command bar: alpine setup, alpine add bash, alpine run bash --version, alpine restore, alpine save. HTTPS downloads: alpine fetch <URL> [filename]. No native sockets.\x1b[0m\r\n",
       );
       dataDisposable = term.onData((data) => {
         if (data === "\x03") rt.interrupt();
@@ -286,6 +288,29 @@ export default function IdeTerminal({
           ".",
       );
       if (!res.ok) termRef.current?.writeln(`[sync error] ${res.error}`);
+    } finally { setRunning(false); }
+  }
+
+  async function pullLinuxToProject() {
+    if (!isLocalLinux || running) return;
+    setRunning(true);
+    try {
+      const rt = getOrCreateLinuxRuntime({ userId, projectId: project.id });
+      const result = await rt.pullWorkspace(project.files);
+      if (result.conflicts.length) {
+        termRef.current?.writeln(`[pull] Conflicting edits: ${result.conflicts.join(", ")}. No changes imported.`);
+        return;
+      }
+      if (!onImportLinuxFiles(project, result.files)) {
+        termRef.current?.writeln("[pull] IDE changed or has unsaved edits. Save/reconcile and retry.");
+        return;
+      }
+      // Update the common ancestor using the same conflict-aware push,
+      // so independently edited IDE files synchronize without losing data.
+      const next = await rt.syncFilesToGuest(result.files);
+      termRef.current?.writeln(next.ok ? "[pull] IDE and Linux synchronized." : `[pull] Imported; sync pending: ${next.error}`);
+    } catch (err) {
+      termRef.current?.writeln(`[pull] ${err instanceof Error ? err.message : String(err)}`);
     } finally { setRunning(false); }
   }
 
@@ -433,6 +458,9 @@ export default function IdeTerminal({
                   onClick={() => void syncProjectToLinux()}
                 >
                   Sync
+                </button>
+                <button type="button" className="ide-tiny-icon" style={{ width: "auto", padding: "0 6px", fontSize: 10 }} disabled={running} onClick={() => void pullLinuxToProject()}>
+                  Pull
                 </button>
                 <button
                   type="button"
