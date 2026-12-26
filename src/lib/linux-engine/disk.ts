@@ -98,7 +98,7 @@ export class AlpineDiskStore {
     const previous = await this.record();
     if (this.revision === undefined) this.revision = previous?.sha ?? null;
     if ((previous?.sha ?? null) !== this.revision) throw new Error("Another tab changed the saved Alpine disk. Restart to reconcile.");
-    const estimate = await globalThis.navigator?.storage?.estimate?.();
+    const estimate = await globalThis.navigator?.storage?.estimate?.().catch(() => undefined);
     if (estimate?.quota !== undefined && estimate.usage !== undefined && estimate.quota-estimate.usage < bytes) throw new Error("Not enough browser storage for an atomic checkpoint. Previous checkpoint retained.");
     const generation=crypto.randomUUID();
     let dir: FileSystemDirectoryHandle | undefined;

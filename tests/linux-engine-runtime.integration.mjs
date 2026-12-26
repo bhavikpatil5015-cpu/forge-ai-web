@@ -177,7 +177,9 @@ if (process.env.ORIVELO_TEST_ALPINE === "1") test("real v86 Alpine: signed APK i
     assert.equal((await rt.readFileFromGuest("check.txt")).content, "alpine-saved");
     if (process.env.ORIVELO_TEST_TOOLCHAIN === "1") {
       assert.match(await run("alpine run node -e 'console.log(6*7)'"), /42/);
+      assert.match(await run("alpine run npm --version"), /\d+\.\d+/);
       assert.match(await run("alpine run python3 -c 'print(6*7)'"), /42/);
+      assert.match(await run("alpine run pip --version"), /pip /);
       assert.match(await run("alpine run git --version"), /git version/);
     }
   } finally {

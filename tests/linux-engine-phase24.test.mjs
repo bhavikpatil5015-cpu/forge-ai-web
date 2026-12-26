@@ -64,3 +64,17 @@ test("Drive resumable upload follows 308 offsets, resumes after interrupted tran
     await assert.rejects(new DriveAppData("qa").upload(name,data));
   }finally{globalThis.fetch=old;}
 });
+test("AlpineDiskStore tolerates navigator.storage.estimate() rejection",async()=>{
+  const desc=Object.getOwnPropertyDescriptor(globalThis,"navigator");
+  const fakeNav={storage:{estimate:async()=>{throw new Error("estimate blocked");}}};
+  Object.defineProperty(globalThis,"navigator",{value:fakeNav,configurable:true,writable:true});
+  try{
+    const store=new AlpineDiskStore("phase24","estimate-reject");
+    const payload=new Uint8Array([1,2,3,4]).buffer;
+    await store.save(payload);
+    assert.deepEqual(new Uint8Array(await store.load()),new Uint8Array([1,2,3,4]));
+  }finally{
+    if(desc)Object.defineProperty(globalThis,"navigator",desc);
+    else delete globalThis.navigator;
+  }
+});
