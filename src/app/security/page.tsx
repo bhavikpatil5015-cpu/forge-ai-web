@@ -50,12 +50,20 @@ export default function SecurityPage() {
         </section>
 
         <section>
-          <h2>3. Execution Isolation &amp; Approval Guards</h2>
+          <h2>3. Execution Isolation, Relay &amp; Approval Guards</h2>
           <ul>
             <li>
               <strong>Local QuickJS:</strong> Synchronous JavaScript executes in an
               isolated WebAssembly worker with no filesystem, Node APIs, or network
               access.
+            </li>
+            <li>
+              <strong>Orivelo Linux Engine (v86 WASM):</strong> Runs in-browser
+              with an opt-in Alpine x86 userspace verified via SHA-256 and signed
+              APK indexes. The authenticated same-origin HTTPS relay enforces an
+              explicit host allowlist, HTTPS port 443, manual redirect
+              re-validation, SSRF/IP-literal blocking, 8 MiB response ceiling, and
+              per-user rate limiting.
             </li>
             <li>
               <strong>Destructive command protection:</strong> File deletions and
@@ -68,7 +76,13 @@ export default function SecurityPage() {
         </section>
 
         <section>
-          <h2>4. Certifications Disclaimer</h2>
+          <h2>4. Responsible Disclosure &amp; Certifications</h2>
+          <p>
+            If you discover a security vulnerability, please avoid accessing other
+            users&apos; data or disrupting service and report it privately to the
+            repository maintainers via GitHub Security Advisories (a dedicated
+            security contact mailbox is <em>pending legal/ops setup</em>).
+          </p>
           <p>
             Orivelo AI does <strong>not</strong> hold SOC 2, ISO 27001, HIPAA, or
             other formal third-party compliance certifications.

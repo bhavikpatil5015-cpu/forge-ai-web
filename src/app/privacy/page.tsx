@@ -67,20 +67,43 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2>3. Retention, Export &amp; Deletion</h2>
+          <h2>3. Browser-Native Linux &amp; Optional Cloud Execution</h2>
+          <ul>
+            <li>
+              <strong>Orivelo Linux Engine (local):</strong> Runs inside your
+              browser using v86 WebAssembly and an offline Buildroot kernel. Opt-in
+              Alpine x86 userspace and signed APK packages are fetched only on
+              explicit command through our authenticated, allowlisted HTTPS relay
+              with no cookies, account headers, or server secrets forwarded upstream.
+            </li>
+            <li>
+              <strong>Daytona cloud fallback (optional):</strong> Only used when{" "}
+              <code>DAYTONA_API_KEY</code> is configured on the server; sandboxes
+              are scoped to your account and project ID.
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>4. Retention, Export &amp; Deletion</h2>
           <p>
             Cloud workspace data persists until you delete individual
             conversations, projects, or your entire account inside Settings.
-            Browser-local IDE projects remain on your device until deleted in the
-            IDE or by clearing browser site data.
+            Browser-local IDE projects and Linux workspace snapshots remain on your
+            device until deleted in the IDE or by clearing browser site data. See
+            our Data Retention &amp; Deletion Policy for details.
           </p>
         </section>
 
         <section>
-          <h2>4. What We Do Not Do</h2>
+          <h2>5. Regional Privacy &amp; What We Do Not Do</h2>
           <p>
             Orivelo AI does not sell personal data, run third-party advertising
             trackers, or silently route prompts to unauthorized AI providers.
+            Applicability of India&apos;s Digital Personal Data Protection (DPDP)
+            Act, 2023, EU/UK GDPR, grievance officer contacts, and formal DPA
+            documentation are flagged as <em>pending legal review</em> prior to
+            commercial launch.
           </p>
         </section>
       </div>

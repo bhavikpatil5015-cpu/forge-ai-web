@@ -160,8 +160,12 @@ export const SITE_ROUTES = [
   { href: "/contact", label: "Contact" },
   { href: "/privacy", label: "Privacy Policy" },
   { href: "/terms", label: "Terms of Service" },
+  { href: "/acceptable-use", label: "Acceptable Use" },
+  { href: "/ai-policy", label: "AI Policy" },
+  { href: "/data-retention", label: "Data Retention" },
   { href: "/cookies", label: "Cookie Policy" },
   { href: "/security", label: "Security" },
+  { href: "/licenses", label: "Licenses" },
 ] as const;
 
 export const FOOTER_COLUMNS = [
@@ -188,8 +192,12 @@ export const FOOTER_COLUMNS = [
     links: [
       { href: "/privacy", label: "Privacy Policy" },
       { href: "/terms", label: "Terms of Service" },
+      { href: "/acceptable-use", label: "Acceptable Use" },
+      { href: "/ai-policy", label: "AI Usage Policy" },
+      { href: "/data-retention", label: "Data Retention" },
       { href: "/cookies", label: "Cookie Policy" },
       { href: "/security", label: "Security & Data" },
+      { href: "/licenses", label: "Open-Source Licenses" },
     ],
   },
 ] as const;
@@ -314,5 +322,5 @@ export const DOCS_SECTIONS = [
   },
 ];
 
-export const LAST_UPDATED = "December 25, 2026";
+export const LAST_UPDATED = "December 26, 2026";
 export const BRAND_PRODUCTION_URL = BRAND.productionUrl;
