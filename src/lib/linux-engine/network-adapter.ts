@@ -108,6 +108,7 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
     targetUrl: string,
     options?: { signal?: AbortSignal; timeoutMs?: number },
   ): Promise<RelayFetchResult> {
+    if (options?.signal?.aborted) return { ok: false, status: 499, contentType: null, bytes: 0, error: "Relay request cancelled." };
     const check = validateRelayUrl(targetUrl, ALLOWED_NETWORK_HOSTS);
     if (!check.ok || !check.url) {
       this.errors += 1;
@@ -183,7 +184,33 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
           error: msg.slice(0, 200) || `Relay returned HTTP ${res.status}`,
         };
       }
-      const data = await res.arrayBuffer();
+      // Bound downloads before buffering, even if the upstream omits Content-Length.
+      const limit = Math.min(LINUX_NETWORK_LIMITS.maxResponseBytes,
+        LINUX_NETWORK_LIMITS.maxHourlyBandwidthBytes - this.bytesTransferred);
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      if (Number(res.headers.get("content-length")) > limit || !res.body) {
+        await res.body?.cancel();
+        return { ok: false, status: 413, contentType: null, bytes: 0, error: "Relay response exceeded byte budget or was empty." };
+      }
+      const reader = res.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          this.bytesTransferred += value.byteLength;
+          if (size > limit || this.bytesTransferred > LINUX_NETWORK_LIMITS.maxHourlyBandwidthBytes) {
+            await reader.cancel();
+            return { ok: false, status: 413, contentType: null, bytes: 0, error: "Relay response exceeded byte budget." };
+          }
+          chunks.push(value);
+        }
+      } finally { reader.releaseLock(); }
+      const merged = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.length; }
+      const data = merged.buffer;
       if (data.byteLength > LINUX_NETWORK_LIMITS.maxResponseBytes) {
         this.errors += 1;
         return {
@@ -194,7 +221,7 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
           error: "Relay response exceeded max byte limit.",
         };
       }
-      this.bytesTransferred += data.byteLength;
+
       return {
         ok: true,
         status: res.status,

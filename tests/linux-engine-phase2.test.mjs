@@ -87,7 +87,7 @@ test("Phase 2 security: blocks SSRF, loopback, private IPs, metadata, non-HTTPS,
 test("Phase 2 distribution audit: preserves Buildroot default and targets 32-bit Alpine x86", () => {
   assert.equal(ACTIVE_LINUX_DISTRIBUTION.id, "buildroot-5.6-i686");
   assert.equal(ACTIVE_LINUX_DISTRIBUTION.packageManager, "none");
-  assert.equal(TARGET_PHASE2_DISTRIBUTION.id, "alpine-3.20-x86");
+  assert.equal(TARGET_PHASE2_DISTRIBUTION.id, "alpine-3.25-x86");
   assert.equal(TARGET_PHASE2_DISTRIBUTION.packageManager, "apk");
   assert.equal(TARGET_PHASE2_DISTRIBUTION.architecture, "i686 (32-bit x86)");
   assert.equal(TARGET_PHASE2_DISTRIBUTION.supportsPackages.nodejs, true);

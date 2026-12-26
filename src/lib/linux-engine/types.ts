@@ -232,6 +232,7 @@ export type LinuxWorkerRequest =
       };
       cmdline: string;
     }
+  | { type: "stage-artifact"; id: number; data: ArrayBuffer }
   | { type: "serial-send"; data: string }
   | { type: "interrupt" }
   | { type: "memory-check" }
@@ -240,6 +241,7 @@ export type LinuxWorkerRequest =
 
 export type LinuxWorkerEvent =
   | { type: "state"; state: "booting" | "ready" | "stopped" | "error"; detail: string }
+  | { type: "artifact-staged"; id: number; error?: string }
   | { type: "serial-output"; bytes: Uint8Array }
   | { type: "boot-complete"; bootTimeMs: number }
   | { type: "memory"; heapUsedMb: number | null; heapLimitMb: number | null; allocatedMemoryMb: number }

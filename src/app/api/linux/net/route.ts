@@ -91,7 +91,9 @@ export const GET = route(async (req) => {
     return new Response(payload, {
       status: 200,
       headers: {
-        "Content-Type": contentType,
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": "attachment",
+        "X-Orivelo-Upstream-Content-Type": contentType,
         "Content-Length": String(payload.byteLength),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, max-age=300",

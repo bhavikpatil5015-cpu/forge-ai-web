@@ -245,10 +245,17 @@ export class PersistentPackageCache {
 
     try {
       const db = await this.openDb();
-      const entries = await new Promise<CachedPackageEntry[]>((resolve, reject) => {
+      const entries = await new Promise<Array<Pick<CachedPackageEntry, "key" | "lastUsedAt" | "byteLength">>>((resolve, reject) => {
         const tx = db.transaction(CACHE_STORE_NAME, "readonly");
-        const req = tx.objectStore(CACHE_STORE_NAME).getAll();
-        req.onsuccess = () => resolve((req.result as CachedPackageEntry[]) ?? []);
+        const req = tx.objectStore(CACHE_STORE_NAME).openCursor();
+        const rows: Array<Pick<CachedPackageEntry, "key" | "lastUsedAt" | "byteLength">> = [];
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) { resolve(rows); return; }
+          const { key, lastUsedAt, byteLength } = cursor.value as CachedPackageEntry;
+          rows.push({ key, lastUsedAt, byteLength });
+          cursor.continue();
+        };
         req.onerror = () => reject(req.error);
       });
       entries.sort((a, b) => a.lastUsedAt - b.lastUsedAt);
@@ -288,10 +295,17 @@ export class PersistentPackageCache {
 
     try {
       const db = await this.openDb();
-      const entries = await new Promise<CachedPackageEntry[]>((resolve, reject) => {
+      const entries = await new Promise<Array<Pick<CachedPackageEntry, "key" | "lastUsedAt" | "byteLength">>>((resolve, reject) => {
         const tx = db.transaction(CACHE_STORE_NAME, "readonly");
-        const req = tx.objectStore(CACHE_STORE_NAME).getAll();
-        req.onsuccess = () => resolve((req.result as CachedPackageEntry[]) ?? []);
+        const req = tx.objectStore(CACHE_STORE_NAME).openCursor();
+        const rows: Array<Pick<CachedPackageEntry, "key" | "lastUsedAt" | "byteLength">> = [];
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) { resolve(rows); return; }
+          const { key, lastUsedAt, byteLength } = cursor.value as CachedPackageEntry;
+          rows.push({ key, lastUsedAt, byteLength });
+          cursor.continue();
+        };
         req.onerror = () => reject(req.error);
       });
       return {

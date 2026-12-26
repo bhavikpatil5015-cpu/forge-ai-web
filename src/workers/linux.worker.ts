@@ -19,6 +19,7 @@ import type {
 interface V86Instance {
   add_listener(event: string, cb: (...args: unknown[]) => void): void;
   serial0_send(data: string): void;
+  create_file(path: string, data: Uint8Array): Promise<void>;
   stop(): void;
   restart(): void;
   destroy(): void;
@@ -157,6 +158,7 @@ self.onmessage = async (event: MessageEvent<LinuxWorkerRequest>) => {
           vga_bios: { buffer: msg.assets.vgabios },
           bzimage: { buffer: msg.assets.kernel },
           cmdline: msg.cmdline,
+          filesystem: {}, // Private in-memory host9p mount, no browser/host filesystem access.
           autostart: true,
           disable_speaker: true,
           disable_mouse: true,
@@ -180,6 +182,16 @@ self.onmessage = async (event: MessageEvent<LinuxWorkerRequest>) => {
         break;
       }
 
+      case "stage-artifact": {
+        try {
+          if (!emulator || msg.data.byteLength > 8 * 1024 * 1024) throw new Error("Artifact transfer unavailable or oversized.");
+          await emulator.create_file("orivelo-transfer", new Uint8Array(msg.data));
+          emit({ type: "artifact-staged", id: msg.id });
+        } catch (error) {
+          emit({ type: "artifact-staged", id: msg.id, error: error instanceof Error ? error.message : "Artifact transfer failed." });
+        }
+        break;
+      }
       case "serial-send":
         emulator?.serial0_send(msg.data);
         break;

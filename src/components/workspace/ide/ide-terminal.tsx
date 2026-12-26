@@ -173,7 +173,7 @@ export default function IdeTerminal({
         "\x1b[90m  Browser-native v86 WebAssembly Linux (Web Worker isolated, OPFS/IDB persistence).\x1b[0m",
       );
       term.writeln(
-        "\x1b[90m  Assets load lazily only when you click Start. Networking is disabled in Phase 1.\x1b[0m\r\n",
+        "\x1b[90m  Start loads local Linux. Command bar: alpine setup, alpine add bash, alpine run bash --version, alpine restore. HTTPS downloads: alpine fetch <URL>. No native sockets.\x1b[0m\r\n",
       );
       dataDisposable = term.onData((data) => {
         if (data === "\x03") rt.interrupt();

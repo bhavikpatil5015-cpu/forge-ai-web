@@ -12,7 +12,7 @@
  */
 
 export interface LinuxDistributionSpec {
-  id: "buildroot-5.6-i686" | "alpine-3.20-x86" | "debian-i386";
+  id: "buildroot-5.6-i686" | "alpine-3.25-x86" | "debian-i386";
   name: string;
   architecture: "i686 (32-bit x86)";
   libc: "uclibc/busybox" | "musl" | "glibc";
@@ -83,18 +83,18 @@ export const LINUX_DISTRIBUTIONS: ReadonlyArray<LinuxDistributionSpec> = [
     },
   },
   {
-    id: "alpine-3.20-x86",
+    id: "alpine-3.25-x86",
     name: "Alpine Linux (32-bit x86 / musl)",
     architecture: "i686 (32-bit x86)",
     libc: "musl",
-    kernelVersion: "6.6 LTS (x86 virt)",
+    kernelVersion: "Existing Buildroot 5.6.15 kernel (Alpine 3.25.1 userspace chroot)",
     packageManager: "apk",
     tlsCertificates: true,
-    estimatedAssetMb: 42,
+    estimatedAssetMb: 3.4,
     cloudflareAssetCompatible: true, // When chunked into <= 8 MiB 9p/ext2 assets
     license: "MIT / GPL-2.0 (Alpine Linux packages)",
     securityNotes:
-      "Actively maintained 32-bit x86 repository with modern TLS CA certificates and musl libc. Requires chunked 9p/ext2 rootfs to stay under Cloudflare's 25 MiB per-file limit.",
+      "Pinned official Alpine x86 minirootfs; opt-in userspace on the existing offline kernel. No native sockets; package downloads use authenticated HTTPS relay. Package availability depends on repository and resource limits.",
     status: "recommended-phase2-target",
     supportsPackages: {
       bash: true,

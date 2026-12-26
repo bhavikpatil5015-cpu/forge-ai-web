@@ -35,6 +35,8 @@ import {
   unregisterActiveSession,
   type DisposableRuntime,
 } from "./lifecycle.ts";
+import { AlpineGuest, alpinePackageNames } from "./alpine.ts";
+import { OriveloRelayNetworkAdapter } from "./network-adapter.ts";
 import { disabledLinuxNetworkAdapter } from "./networking.ts";
 import { computeFileSyncDelta, createLinuxPersistenceStore, utf8ByteLength } from "./persistence.ts";
 import {
@@ -73,6 +75,11 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
   readonly fs: LinuxVirtualFilesystem;
   readonly network: LinuxNetworkAdapter;
 
+  private readonly alpine: AlpineGuest;
+  private readonly alpineRecipe: LinuxVirtualFilesystem;
+  private artifactId = 0;
+  private artifactWaiters = new Map<number, (error?: string) => void>();
+  private relayAbort: AbortController | null = null;
   private readonly ideBaseline: LinuxVirtualFilesystem;
   private guestHashes = new Map<string, string>();
   private internalOutput = false;
@@ -115,6 +122,15 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     this.ideBaseline = new LinuxVirtualFilesystem(createLinuxPersistenceStore(
       { userId: config.userId, projectId: config.projectId, namespace: "ide-baseline" }, store.backend,
     ));
+    this.alpineRecipe = new LinuxVirtualFilesystem(createLinuxPersistenceStore(
+      { userId: config.userId, projectId: config.projectId, namespace: "alpine-packages" }, store.backend,
+    ));
+    const relay = new OriveloRelayNetworkAdapter("/api/linux/net", config.userId);
+    this.alpine = new AlpineGuest({
+      exec: command => this.quietExec(command, 120_000),
+      stage: data => this.stageArtifact(data),
+      fetch: url => relay.fetchAllowed(url, { signal: this.relayAbort?.signal }),
+    });
     this.lifecycle = new LinuxLifecycleTracker(
       this.sessionKey,
       this.allocatedMemoryMb,
@@ -408,6 +424,9 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
       case "boot-complete":
         this.resolveBootWaiters({ ok: true, bootTimeMs: event.bootTimeMs });
         break;
+      case "artifact-staged":
+        this.artifactWaiters.get(event.id)?.(event.error);
+        break;
       case "serial-output": {
         const text = this.textDecoder.decode(event.bytes, { stream: true });
         if (text) this.outputBatcher.push(text);
@@ -481,6 +500,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
    */
   interrupt(): boolean {
     if (!this.worker) return false;
+    this.relayAbort?.abort();
     const msg: LinuxWorkerRequest = { type: "interrupt" };
     this.worker.postMessage(msg);
     if (this.activeExecAbort) {
@@ -499,7 +519,9 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
   exec(command: string, options?: LinuxExecOptions): Promise<LinuxExecResult> {
     this.queuedOperations++;
     const task = this.execQueue.then(async () => {
-      const result = await this.execInternal(command, options);
+      const result = /^alpine(?:\s|$)/.test(command.trim())
+        ? await this.execAlpine(command.trim(), options)
+        : await this.execInternal(command, options);
       if (result.exitCode !== null && !result.interrupted && !result.timedOut) {
         try {
           await this.snapshotGuest();
@@ -672,10 +694,81 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     return result;
   }
 
-  private async quietExec(command: string): Promise<LinuxExecResult> {
+  private async stageArtifact(data: ArrayBuffer): Promise<void> {
+    if (!this.worker || this.relayAbort?.signal.aborted) throw new Error("Artifact transfer cancelled or runtime stopped.");
+    const worker = this.worker;
+    const id = ++this.artifactId;
+    // Transfer a copy, preserving immutable cache bytes for later reuse.
+    const buffer = data.slice(0);
+    await new Promise<void>((resolve, reject) => {
+      const finish = (error?: string) => {
+        clearTimeout(timer);
+        this.artifactWaiters.delete(id);
+        if (error) reject(new Error(error)); else resolve();
+      };
+      const timer = setTimeout(() => finish("Guest artifact transfer timed out."), 20_000);
+      this.artifactWaiters.set(id, finish);
+      try { worker.postMessage({ type: "stage-artifact", id, data: buffer } satisfies LinuxWorkerRequest, [buffer]); }
+      catch { finish("Guest artifact transfer failed."); }
+    });
+  }
+
+  private async execAlpine(command: string, options?: LinuxExecOptions): Promise<LinuxExecResult> {
+    const start = performance.now();
+    const base = { stdout: "", stderr: "", cwd: this.getSnapshot().cwd, interrupted: false, timedOut: false, truncated: false };
+    if (!this.worker || this.getSnapshot().state !== "ready") return { ...base, ok: false, exitCode: null, durationMs: 0, error: "Start local Linux first." };
+    if (requiresExecutionConfirmation(command) && !options?.approved) return { ...base, ok: false, exitCode: null, durationMs: 0, error: "Confirmation required." };
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    this.relayAbort = controller;
+    options?.signal?.addEventListener("abort", abort, { once: true });
+    if (options?.signal?.aborted) abort();
+    this.lifecycle.transition("running", "Working in Alpine userspace…");
+    try {
+      if (controller.signal.aborted) throw new Error("Cancelled.");
+      const [, action, ...args] = command.split(/\s+/);
+      let output: string;
+      if (action === "setup" && !args.length) output = await this.alpine.setup();
+      else if (action === "add") {
+        const names = alpinePackageNames(args);
+        await this.alpineRecipe.init();
+        const saved = JSON.parse(this.alpineRecipe.getFile("packages.json")?.content ?? "[]") as string[];
+        const merged = [...new Set([...saved, ...names])];
+        if (merged.length > 36) throw new Error("Package recipe limit (36 names) reached.");
+        output = await this.alpine.add(names);
+        const persisted = await this.alpineRecipe.syncFromProject([{ path: "packages.json", content: JSON.stringify(merged) }]);
+        if (persisted.rejected.length) throw new Error("Packages installed; recipe save failed.");
+      } else if (action === "restore" && !args.length) {
+        await this.alpineRecipe.init();
+        const saved = JSON.parse(this.alpineRecipe.getFile("packages.json")?.content ?? "[]") as string[];
+        const lines = [await this.alpine.setup()];
+        for (let i = 0; i < saved.length; i += 12) lines.push(await this.alpine.add(saved.slice(i, i + 12)));
+        output = lines.join("\n");
+      } else if (action === "fetch" && args.length === 1) output = await this.alpine.fetch(args[0]);
+      else if (action === "run" && args.length) {
+        const result = await this.alpine.run(command.replace(/^alpine\s+run\s+/, ""));
+        options?.onStdout?.(result.stdout);
+        for (const listener of this.rawSerialListeners) listener(result.stdout + "\r\n");
+        return result;
+      } else throw new Error("Use alpine setup | alpine add <packages> | alpine restore | alpine run <command> | alpine fetch <HTTPS URL>.");
+      if (controller.signal.aborted) throw new Error("Cancelled.");
+      options?.onStdout?.(output);
+      for (const listener of this.rawSerialListeners) listener(output + "\r\n");
+      return { ...base, stdout: output, ok: true, exitCode: 0, durationMs: Math.round(performance.now() - start) };
+    } catch (error) {
+      return { ...base, ok: false, exitCode: controller.signal.aborted ? 130 : 1, interrupted: controller.signal.aborted, durationMs: Math.round(performance.now() - start), error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      options?.signal?.removeEventListener("abort", abort);
+      this.relayAbort = null;
+      if (this.worker && !this.disposed) this.lifecycle.transition("ready", "Orivelo Linux ready.");
+    }
+  }
+
+  private async quietExec(command: string, timeoutMs = 15_000): Promise<LinuxExecResult> {
     this.internalOutput = true;
     try {
-      return await this.execInternal(command, { timeoutMs: 15_000, skipConfirmation: true });
+      if (this.relayAbort?.signal.aborted) throw new Error("Alpine operation cancelled.");
+      return await this.execInternal(command, { timeoutMs, skipConfirmation: true, signal: this.relayAbort?.signal });
     } finally {
       this.internalOutput = false;
     }
@@ -856,12 +949,16 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     this.outputBatcher.dispose();
     this.fs.dispose();
     this.ideBaseline.dispose();
+    this.alpineRecipe.dispose();
     this.lifecycle.clearListeners();
     this.rawSerialListeners.clear();
     unregisterActiveSession(this.sessionKey);
   }
 
   private terminateWorker(): void {
+    this.alpine.reset();
+    this.relayAbort?.abort();
+    for (const finish of this.artifactWaiters.values()) finish("Linux worker stopped.");
     if (this.worker) {
       try {
         this.worker.terminate();
