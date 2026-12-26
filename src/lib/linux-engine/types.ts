@@ -232,7 +232,7 @@ export type LinuxWorkerRequest =
       };
       cmdline: string;
     }
-  | { type: "read-disk"; id: number }
+  | { type: "read-disk"; id: number; offset: number; length: number }
   | { type: "stage-artifact"; id: number; data: ArrayBuffer }
   | { type: "serial-send"; data: string }
   | { type: "interrupt" }

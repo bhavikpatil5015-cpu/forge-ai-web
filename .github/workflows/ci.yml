@@ -50,11 +50,18 @@ jobs:
       - name: Regression & database security tests
         run: pnpm test
 
+      - name: Browser OPFS checkpoint and recovery
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          node tests/linux-engine-opfs.browser.mjs
+
       - name: Standard Next.js production build
         run: pnpm build
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://xmcbdyslpsnjkkqphpvx.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
+          NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID }}
           APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://orivelo-ai-web.forgeai08.workers.dev' }}
           ORIVELO_COMMIT_SHA: ${{ github.sha }}
           ORIVELO_BRANCH: ${{ github.ref_name }}
@@ -65,6 +72,7 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://xmcbdyslpsnjkkqphpvx.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
+          NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID }}
           APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://orivelo-ai-web.forgeai08.workers.dev' }}
           ORIVELO_COMMIT_SHA: ${{ github.sha }}
           ORIVELO_BRANCH: ${{ github.ref_name }}
@@ -88,3 +96,38 @@ jobs:
 
       - name: Wrangler dry-run bundle check
         run: pnpm exec wrangler deploy --dry-run --outdir .open-next/dry-run
+
+  linux-toolchain:
+    name: Real v86 Alpine Toolchain Persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.22.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Combined toolchain persistence (bash, node, npm, python3, pip, git)
+        env:
+          ORIVELO_TEST_ALPINE: "1"
+          ORIVELO_TEST_TOOLCHAIN: "1"
+        run: node --test tests/linux-engine-runtime.integration.mjs
+
+      - name: GCC compile verification (separate)
+        env:
+          ORIVELO_TEST_ALPINE: "1"
+          ORIVELO_TEST_GCC: "1"
+        run: node --test tests/linux-engine-runtime.integration.mjs

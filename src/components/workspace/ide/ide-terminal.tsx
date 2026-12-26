@@ -12,6 +12,7 @@ import {
 import { getOrCreateLinuxRuntime } from "@/lib/linux-engine/runtime";
 import { requiresExecutionConfirmation } from "@/lib/linux-engine/terminal";
 import type { LinuxRuntimeSnapshot } from "@/lib/linux-engine/types";
+import LinuxDriveBackup from "./linux-drive-backup";
 import { TaskPanel } from "../studio-task";
 import type { DevProject, ProjectFile } from "@/lib/dev-workspace";
 import type { projectMemory } from "@/lib/project-memory";
@@ -49,6 +50,8 @@ export default function IdeTerminal({
   const [linuxSnap, setLinuxSnap] = useState<LinuxRuntimeSnapshot | null>(null);
   const [cmdInput, setCmdInput] = useState("");
   const [running, setRunning] = useState(false);
+  const [backupScope, setBackupScope] = useState("");
+  const backupOpen = backupScope === JSON.stringify([userId,project.id]);
   const [activePid, setActivePid] = useState<number | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [historyIdx, setHistoryIdx] = useState(-1);
@@ -438,12 +441,13 @@ export default function IdeTerminal({
             </span>
           )}
           <div style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
+            {!isConnected && (linuxSnap?.state === "stopped" || linuxSnap?.state === "uninitialized" || !linuxSnap) && <button type="button" disabled={running || backupOpen} onClick={()=>setBackupScope(JSON.stringify([userId,project.id]))}>Backup</button>}
             {!isConnected ? (
               <button
                 type="button"
                 className="ide-tiny-icon"
                 style={{ width: "auto", padding: "0 6px", fontSize: 10 }}
-                disabled={running}
+                disabled={running || backupOpen}
                 onClick={() => void startLocalLinux()}
               >
                 Start
@@ -485,6 +489,7 @@ export default function IdeTerminal({
           </div>
         </div>
       )}
+      {isLocalLinux && backupOpen && !isConnected && <LinuxDriveBackup key={backupScope} userId={userId} projectId={project.id} onClose={()=>setBackupScope("")}/>}
       <div className="ide-xterm-view" ref={termContainerRef} />
       <div className="ide-xterm-cmdbar">
         <span className="ide-cmd-prompt">

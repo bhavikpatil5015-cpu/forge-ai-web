@@ -129,13 +129,13 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     const relay = new OriveloRelayNetworkAdapter("/api/linux/net", config.userId);
     const disk = new AlpineDiskStore(config.userId, config.projectId);
     this.alpine = new AlpineGuest({
-      exec: command => this.quietExec(command, 120_000),
+      exec: command => this.quietExec(command, 180_000),
       stage: data => this.stageArtifact(data),
       fetch: url => relay.fetchAllowed(url, { signal: this.relayAbort?.signal }),
       fetchArtifact: url => relay.fetchArtifact(url, this.relayAbort?.signal),
-      read: () => this.readDisk(),
-      loadDisk: () => disk.load(),
-      saveDisk: data => disk.save(data),
+      read: (offset, length) => this.readDisk(offset, length),
+      loadDisk: () => disk.snapshot(),
+      saveDisk: (bytes, read) => disk.saveChunks(bytes, read, this.relayAbort?.signal),
     }, undefined, this.capabilities.isMobile && (this.capabilities.deviceMemoryGb ?? 4) <= 4 ? 32 * 1024 * 1024 : undefined);
     this.lifecycle = new LinuxLifecycleTracker(
       this.sessionKey,
@@ -703,7 +703,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     return result;
   }
 
-  private async readDisk(): Promise<ArrayBuffer> {
+  private async readDisk(offset: number, length: number): Promise<ArrayBuffer> {
     const worker = this.worker;
     if (!worker) throw new Error("Linux is stopped.");
     const id = ++this.artifactId;
@@ -715,7 +715,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
       };
       const timer = setTimeout(() => finish(undefined, "Disk read timed out."), 30_000);
       this.diskWaiters.set(id, finish);
-      try { worker.postMessage({ type: "read-disk", id } satisfies LinuxWorkerRequest); }
+      try { worker.postMessage({ type: "read-disk", id, offset, length } satisfies LinuxWorkerRequest); }
       catch { finish(undefined, "Disk read failed."); }
     });
   }
@@ -955,7 +955,14 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
   }
 
   async stop(): Promise<void> {
-    await this.execQueue;
+    this.queuedOperations++;
+    const task = this.execQueue.then(() => this.stopQueued());
+    const settled = task.finally(() => { this.queuedOperations--; });
+    this.execQueue = settled.catch(() => undefined);
+    return settled;
+  }
+
+  private async stopQueued(): Promise<void> {
     if (this.worker && this.lifecycle.getSnapshot().state === "ready") {
       try { await this.snapshotGuest(); if (this.alpine.active) await this.alpine.save(); }
       catch (err) {
