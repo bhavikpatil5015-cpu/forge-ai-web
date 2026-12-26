@@ -237,3 +237,21 @@ test("Phase 2 relay adapter & route enforce auth, origin checks, and forbid open
   assert.equal(routeSource.includes('redirect: "manual"'), true);
   assert.equal(routeSource.includes("validateRedirectTarget"), true);
 });
+
+test("Linux relay supplies the account guard without forwarding credentials upstream", async () => {
+  const anonymous = new OriveloRelayNetworkAdapter();
+  assert.equal((await anonymous.fetchAllowed("https://registry.npmjs.org/is-number/latest")).status, 401);
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    assert.match(url, /^\/api\/linux\/net\?url=/);
+    assert.equal(init.headers["x-forge-user"], "qa-account");
+    assert.equal(init.credentials, "same-origin");
+    return new Response("{}", { status: 200 });
+  };
+  try {
+    const adapter = new OriveloRelayNetworkAdapter("/api/linux/net", "qa-account");
+    await adapter.connect({ mode: "wss-relay" });
+    assert.equal((await adapter.fetchAllowed("https://registry.npmjs.org/is-number/latest")).ok, true);
+    assert.throws(() => new OriveloRelayNetworkAdapter("https://evil.example", "qa-account"));
+  } finally { globalThis.fetch = original; }
+});

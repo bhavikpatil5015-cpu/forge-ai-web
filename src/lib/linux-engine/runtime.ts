@@ -23,6 +23,7 @@ import {
   buildGuestReadCommand,
   buildGuestWriteCommands,
   decodeBase64Utf8,
+  shellQuote,
   validateVirtualPath,
 } from "./filesystem.ts";
 import {
@@ -35,7 +36,7 @@ import {
   type DisposableRuntime,
 } from "./lifecycle.ts";
 import { disabledLinuxNetworkAdapter } from "./networking.ts";
-import { createLinuxPersistenceStore } from "./persistence.ts";
+import { computeFileSyncDelta, createLinuxPersistenceStore, utf8ByteLength } from "./persistence.ts";
 import {
   CommandFrameParser,
   TerminalOutputBatcher,
@@ -54,6 +55,7 @@ import {
   type LinuxRuntimeSnapshot,
   type LinuxWorkerEvent,
   type LinuxWorkerRequest,
+  type VirtualFileEntry,
 } from "./types.ts";
 
 const DEFAULT_KERNEL_CMDLINE =
@@ -71,6 +73,11 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
   readonly fs: LinuxVirtualFilesystem;
   readonly network: LinuxNetworkAdapter;
 
+  private readonly ideBaseline: LinuxVirtualFilesystem;
+  private guestHashes = new Map<string, string>();
+  private internalOutput = false;
+  private queuedOperations = 0;
+  private commandListeners = new Set<(chunk: string) => void>();
   private readonly lifecycle: LinuxLifecycleTracker;
   private readonly manifestOverride?: LinuxAssetManifest;
   private readonly allocatedMemoryMb: number;
@@ -105,6 +112,9 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
       config.storageBackend ?? this.capabilities.storageBackend,
     );
     this.fs = new LinuxVirtualFilesystem(store);
+    this.ideBaseline = new LinuxVirtualFilesystem(createLinuxPersistenceStore(
+      { userId: config.userId, projectId: config.projectId, namespace: "ide-baseline" }, store.backend,
+    ));
     this.lifecycle = new LinuxLifecycleTracker(
       this.sessionKey,
       this.allocatedMemoryMb,
@@ -112,6 +122,8 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     );
     this.outputBatcher = new TerminalOutputBatcher({
       onFlush: (chunk) => {
+        for (const listener of this.commandListeners) listener(chunk);
+        if (this.internalOutput) return;
         for (const listener of this.rawSerialListeners) {
           try {
             listener(chunk);
@@ -220,9 +232,8 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
 
     // Initialize persistent store before booting so workspace is ready immediately.
     await this.fs.init();
-    if (options?.projectFiles) {
-      await this.fs.syncFromProject(options.projectFiles);
-    }
+    await this.ideBaseline.init();
+    this.guestHashes.clear();
 
     const manifest =
       this.manifestOverride ??
@@ -327,7 +338,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
       await this.waitForInitialPrompt();
       const totalBootMs = Math.round(performance.now() - startWall);
       this.lifecycle.recordBootMetrics({
-        bootTimeMs: bootResult.bootTimeMs ?? totalBootMs,
+        bootTimeMs: totalBootMs,
         assetDownloadBytes: binaryAssets.downloadBytes,
         assetCacheHits: binaryAssets.cacheHits,
         allocatedMemoryMb: this.allocatedMemoryMb,
@@ -340,16 +351,17 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
 
       this.startMemoryMonitor();
 
-      // Prepare /workspace and incrementally sync persisted files into guest.
-      await this.execInternal(`mkdir -p ${GUEST_WORKSPACE_ROOT} && cd ${GUEST_WORKSPACE_ROOT}`, {
-        timeoutMs: 10_000,
-        skipConfirmation: true,
-      });
-      const files = this.fs.listFiles();
-      if (files.length > 0) {
-        await this.syncFilesToGuest(
-          files.map((f) => ({ path: f.path, content: f.content })),
-        );
+      // A new VM has no files, regardless of the persisted storage delta.
+      const prepared = await this.quietExec(`mkdir -p ${GUEST_WORKSPACE_ROOT} && cd ${GUEST_WORKSPACE_ROOT}`);
+      if (prepared.exitCode !== 0) throw new Error("Linux shell is not ready.");
+      for (const file of this.fs.listFiles()) {
+        await this.writeGuestFile(file.path, file.content);
+      }
+      if (options?.projectFiles) {
+        const sync = await this.syncFilesToGuest(options.projectFiles);
+        if (!sync.ok) {
+          this.lifecycle.transition("ready", sync.error ?? "Some IDE files could not be synchronized.");
+        }
       }
 
       return { ok: true };
@@ -422,23 +434,28 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
   }
 
   private async waitForInitialPrompt(): Promise<void> {
-    // Nudge BusyBox / Linux serial console with a newline to surface prompt.
-    this.sendInput("\n");
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
+    // emulator-ready means WASM initialization, not a usable Linux shell.
+    // Accumulate split serial chunks and wait for an actual BusyBox prompt.
+    await new Promise<void>((resolve, reject) => {
+      let tail = "";
+      const cleanup = () => {
         unsub();
         clearTimeout(timer);
-        resolve();
+        clearInterval(nudge);
       };
       const unsub = this.onOutput((chunk) => {
-        if (/[#$%]\s*$|login:\s*$/m.test(chunk)) {
-          done();
+        tail = (tail + chunk).slice(-512);
+        if (/(?:^|\r?\n)[^\r\n]*[#$%] $/.test(tail)) {
+          cleanup();
+          resolve();
         }
       });
-      const timer = setTimeout(done, 4_000);
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error("Timed out waiting for Linux shell prompt."));
+      }, LINUX_LIMITS.bootTimeoutMs);
+      const nudge = setInterval(() => this.sendInput("\n"), 2_000);
+      this.sendInput("\n");
     });
   }
 
@@ -450,6 +467,11 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     const msg: LinuxWorkerRequest = { type: "serial-send", data };
     this.worker.postMessage(msg);
     return true;
+  }
+
+  sendInteractiveInput(data: string): boolean {
+    if (this.bootPromise || this.internalOutput || this.queuedOperations || this.lifecycle.getSnapshot().state !== "ready") return false;
+    return this.sendInput(data);
   }
 
   /**
@@ -475,9 +497,21 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
    * timeout guard, and destructive command confirmation check.
    */
   exec(command: string, options?: LinuxExecOptions): Promise<LinuxExecResult> {
-    const task = this.execQueue.then(() => this.execInternal(command, options));
-    this.execQueue = task.catch(() => undefined);
-    return task;
+    this.queuedOperations++;
+    const task = this.execQueue.then(async () => {
+      const result = await this.execInternal(command, options);
+      if (result.exitCode !== null && !result.interrupted && !result.timedOut) {
+        try {
+          await this.snapshotGuest();
+        } catch (error) {
+          return { ...result, ok: false, error: `Command completed; workspace save failed: ${error instanceof Error ? error.message : String(error)}` };
+        }
+      }
+      return result;
+    });
+    const settled = task.finally(() => { this.queuedOperations--; });
+    this.execQueue = settled.catch(() => undefined);
+    return settled;
   }
 
   private async execInternal(
@@ -533,7 +567,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     }
 
     const effectiveCommand = options?.cwd
-      ? `cd ${options.cwd.replace(/'/g, "'\\''")} && ${command}`
+      ? `cd ${shellQuote(options.cwd)} && ${command}`
       : command;
     const timeoutMs = Math.max(
       1_000,
@@ -548,7 +582,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     let interrupted = false;
     let timedOut = false;
 
-    this.lifecycle.transition("running", `Executing: ${command.slice(0, 60)}`);
+    if (!this.internalOutput) this.lifecycle.transition("running", `Executing: ${command.slice(0, 60)}`);
 
     const result = await new Promise<LinuxExecResult>((resolve) => {
       let settled = false;
@@ -587,7 +621,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
 
       const timer = setTimeout(() => {
         timedOut = true;
-        this.interrupt();
+        this.worker?.postMessage({ type: "interrupt" } satisfies LinuxWorkerRequest);
         finish({
           ok: false,
           exitCode: 124,
@@ -604,7 +638,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
 
       options?.signal?.addEventListener("abort", onAbort, { once: true });
 
-      const unsub = this.onOutput((chunk) => {
+      const listener = (chunk: string) => {
         const parsed = parser.feed(chunk);
         if (parsed.delta) {
           capturedStdout += parsed.delta;
@@ -624,63 +658,131 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
             truncated: parsed.finished.truncated,
           });
         }
-      });
+      };
+      this.commandListeners.add(listener);
+      const unsub = () => { this.commandListeners.delete(listener); };
 
       this.sendInput(tokens.wrappedCommand);
     });
 
-    this.lifecycle.recordCommandLatency(result.durationMs);
-    if (!this.disposed && this.worker) {
+    if (!this.internalOutput) this.lifecycle.recordCommandLatency(result.durationMs);
+    if (!this.internalOutput && !this.disposed && this.worker) {
       this.lifecycle.transition("ready", "Orivelo Linux ready.");
     }
     return result;
   }
 
-  /**
-   * Incrementally synchronizes project files into persistent storage AND the
-   * live guest Linux `/workspace` directory.
-   */
+  private async quietExec(command: string): Promise<LinuxExecResult> {
+    this.internalOutput = true;
+    try {
+      return await this.execInternal(command, { timeoutMs: 15_000, skipConfirmation: true });
+    } finally {
+      this.internalOutput = false;
+    }
+  }
+
+  private async writeGuestFile(path: string, content: string): Promise<void> {
+    const commands = buildGuestWriteCommands(path, content);
+    if (!commands) throw new Error("Invalid workspace path.");
+    // Keep each physical serial line bounded (BusyBox's TTY line buffer).
+    const result = await this.quietExec(commands.join(" &&\n"));
+    if (result.exitCode !== 0) throw new Error(`Could not restore ${path}.`);
+  }
+
+  private async snapshotGuest(): Promise<void> {
+    const listing = await this.quietExec("find /workspace -type f -exec sha256sum {} +");
+    if (listing.exitCode !== 0 || listing.truncated) throw new Error("Could not enumerate workspace.");
+    const nextHashes = new Map<string, string>();
+    const files: Array<{ path: string; content: string }> = [];
+    let bytes = 0;
+    for (const line of listing.stdout.trim().split(/\r?\n/).filter(Boolean)) {
+      const match = /^([a-f0-9]{64})  \/workspace\/(.+)$/.exec(line);
+      const path = match && validateVirtualPath(match[2]);
+      if (!match || !path || path !== match[2] || nextHashes.has(path)) throw new Error("Unsupported workspace filename.");
+      if (files.length >= LINUX_LIMITS.maxFiles) throw new Error("Workspace file limit reached.");
+      const prior = this.fs.getFile(path);
+      let content = prior?.content;
+      if (content === undefined || this.guestHashes.get(path) !== match[1]) {
+        const sizeResult = await this.quietExec(`wc -c < ${shellQuote("/workspace/" + path)}`);
+        const size = Number(sizeResult.stdout.trim());
+        if (sizeResult.exitCode !== 0 || !Number.isSafeInteger(size) || size < 0 || size > LINUX_LIMITS.maxFileBytes) {
+          throw new Error(`Unsupported workspace file size: ${path}.`);
+        }
+        const raw = new Uint8Array(size);
+        let offset = 0;
+        for (let part = 0; offset < size; part++) {
+          const result = await this.quietExec(`dd if=${shellQuote("/workspace/" + path)} bs=49152 count=1 skip=${part} 2>/dev/null | base64`);
+          if (result.exitCode !== 0 || result.truncated) throw new Error(`Could not read ${path}.`);
+          const chunk = Uint8Array.from(atob(result.stdout.replace(/\s+/g, "")), c => c.charCodeAt(0));
+          if (!chunk.length || chunk.length > size - offset) throw new Error(`Incomplete read: ${path}.`);
+          raw.set(chunk, offset);
+          offset += chunk.length;
+        }
+        const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", raw)), b => b.toString(16).padStart(2, "0")).join("");
+        if (digest !== match[1]) throw new Error(`File changed during snapshot: ${path}.`);
+        content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
+        if (content.includes("\0")) throw new Error(`Binary file not supported: ${path}.`);
+      }
+      bytes += utf8ByteLength(content);
+      if (bytes > LINUX_LIMITS.maxWorkspaceBytes) throw new Error("Workspace storage quota exceeded.");
+      files.push({ path, content });
+      nextHashes.set(path, match[1]);
+    }
+    const saved = await this.fs.syncFromProject(files);
+    if (saved.rejected.length) throw new Error("Workspace snapshot rejected.");
+    this.guestHashes = nextHashes;
+  }
+
+  /** Reconcile IDE changes against the last imported IDE revision, without
+   * overwriting independently edited or newly created guest files. */
   async syncFilesToGuest(
     files: ReadonlyArray<{ path: string; content: string; updatedAt?: number }>,
   ): Promise<{ ok: boolean; synced: string[]; skipped: string[]; error?: string }> {
-    const { delta, rejected } = await this.fs.syncFromProject(files);
-    const synced: string[] = [];
-    const skipped: string[] = rejected.map((r) => r.path);
-
-    const state = this.lifecycle.getSnapshot().state;
-    if (!this.worker || (state !== "ready" && state !== "running")) {
-      return {
-        ok: true,
-        synced: delta.upserted.map((u) => u.path),
-        skipped,
-      };
-    }
-
-    for (const delPath of delta.deleted) {
-      const cmd = buildGuestDeleteCommand(delPath);
-      if (cmd) {
-        await this.execInternal(cmd, { timeoutMs: 10_000, skipConfirmation: true });
+    this.queuedOperations++;
+    const task = this.execQueue.then(async () => {
+      const synced: string[] = [];
+      const skipped: string[] = [];
+      try {
+        if (!this.worker || this.lifecycle.getSnapshot().state !== "ready") throw new Error("Linux runtime is not ready.");
+        await this.snapshotGuest();
+        const { delta, rejected } = computeFileSyncDelta(this.ideBaseline.listMap(), files, validateVirtualPath);
+        if (rejected.length) return { ok: false, synced, skipped: rejected.map(r => r.path), error: "Invalid or oversized IDE files." };
+        const updates: Array<{ path: string; entry?: VirtualFileEntry }> = [
+          ...delta.upserted.map(entry => ({ path: entry.path, entry })),
+          ...delta.deleted.map(path => ({ path })),
+        ];
+        for (const { path, entry } of updates) {
+          const previous = this.ideBaseline.getFile(path)?.content;
+          const current = this.fs.getFile(path)?.content;
+          if (current !== previous && current !== entry?.content) {
+            skipped.push(path);
+            continue;
+          }
+          if (entry) {
+            if (current !== entry.content) await this.writeGuestFile(path, entry.content);
+          } else if (current !== undefined) {
+            const command = buildGuestDeleteCommand(path);
+            if (!command || (await this.quietExec(command)).exitCode !== 0) throw new Error(`Could not delete ${path}.`);
+          }
+          synced.push(path);
+        }
+        await this.snapshotGuest();
+        // Advance baseline only for successful paths, so conflicts remain visible.
+        for (const { path, entry } of updates) {
+          if (!synced.includes(path)) continue;
+          if (entry) {
+            const saved = await this.ideBaseline.writeFile(path, entry.content);
+            if (!saved.ok) throw new Error(saved.error ?? "Could not save IDE baseline.");
+          } else await this.ideBaseline.deleteFile(path);
+        }
+        return { ok: !skipped.length, synced, skipped, error: skipped.length ? `IDE/Linux edit conflict: ${skipped.join(", ")}` : undefined };
+      } catch (err) {
+        return { ok: false, synced: [], skipped, error: err instanceof Error ? err.message : String(err) };
       }
-    }
-
-    for (const entry of delta.upserted) {
-      const cmds = buildGuestWriteCommands(entry.path, entry.content);
-      if (!cmds) {
-        skipped.push(entry.path);
-        continue;
-      }
-      const res = await this.execInternal(cmds.join(" && "), {
-        timeoutMs: 15_000,
-        skipConfirmation: true,
-      });
-      if (res.ok && (res.exitCode === 0 || res.exitCode === null)) {
-        synced.push(entry.path);
-      } else {
-        skipped.push(entry.path);
-      }
-    }
-
-    return { ok: true, synced, skipped };
+    });
+    const settled = task.finally(() => { this.queuedOperations--; });
+    this.execQueue = settled.catch(() => undefined);
+    return settled;
   }
 
   /**
@@ -706,6 +808,14 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
   }
 
   async stop(): Promise<void> {
+    await this.execQueue;
+    if (this.worker && this.lifecycle.getSnapshot().state === "ready") {
+      try { await this.snapshotGuest(); }
+      catch (err) {
+        this.lifecycle.transition("ready", "Workspace save failed; Linux remains running.", { error: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+    }
     this.stopMemoryMonitor();
     this.lifecycle.transition("stopping", "Stopping Orivelo Linux runtime…");
     if (this.worker) {
@@ -721,6 +831,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
 
   async restart(): Promise<{ ok: boolean; error?: string }> {
     await this.stop();
+    if (this.worker) return { ok: false, error: "Restart blocked because workspace could not be saved." };
     this.lifecycle.resetRecovery();
     return this.start();
   }
@@ -744,6 +855,7 @@ export class OriveloLinuxRuntime implements DisposableRuntime {
     this.terminateWorker();
     this.outputBatcher.dispose();
     this.fs.dispose();
+    this.ideBaseline.dispose();
     this.lifecycle.clearListeners();
     this.rawSerialListeners.clear();
     unregisterActiveSession(this.sessionKey);
