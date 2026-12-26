@@ -21,8 +21,29 @@ import {
  * - Never forwards cookies, authorization headers, or server secrets upstream.
  * - Enforces response size (`8 MiB`) and timeout (`20s`) ceilings.
  */
+const RELAY_WINDOW_MS = 60_000;
+const RELAY_MAX_PER_WINDOW = 30;
+const relayHits = new Map<string, number[]>();
+
+function checkRelayRateLimit(userId: string): void {
+  const now = Date.now();
+  const cutoff = now - RELAY_WINDOW_MS;
+  const recent = (relayHits.get(userId) ?? []).filter((ts) => ts > cutoff);
+  if (recent.length >= RELAY_MAX_PER_WINDOW) {
+    throw new Problem(429, "Linux relay rate limit reached. Wait a moment before retrying.");
+  }
+  recent.push(now);
+  relayHits.set(userId, recent);
+  if (relayHits.size > 500) {
+    for (const [key, stamps] of relayHits) {
+      if (!stamps.some((ts) => ts > cutoff)) relayHits.delete(key);
+    }
+  }
+}
+
 export const GET = route(async (req) => {
-  await identity(req);
+  const { id } = await identity(req);
+  checkRelayRateLimit(id);
 
   const reqUrl = new URL(req.url);
   const targetRaw = reqUrl.searchParams.get("url") ?? "";
@@ -61,12 +82,14 @@ export const GET = route(async (req) => {
         upstream.headers.has("location")
       ) {
         if (redirects >= LINUX_NETWORK_LIMITS.maxRedirects) {
+          await upstream.body?.cancel().catch(() => undefined);
           throw new Problem(502, "Too many redirects from upstream repository.");
         }
         const next = validateRedirectTarget(
           currentUrl,
           upstream.headers.get("location"),
         );
+        await upstream.body?.cancel().catch(() => undefined);
         if (!next.ok || !next.url) {
           throw new Problem(403, next.reason ?? "Redirect target blocked.");
         }
