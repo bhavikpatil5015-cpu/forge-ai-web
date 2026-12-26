@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { Menu, RefreshCw } from "lucide-react";
 import {
@@ -14,8 +15,26 @@ import { useConversations } from "./use-conversations";
 import { AgentWorkspace, AssistantWorkspace } from "./chat-workspace";
 import { projectMemory } from "@/lib/project-memory";
 import { setPendingIdeOpen } from "@/lib/ide/sync-bridge";
-import { IdeWorkspace } from "./ide/ide-workspace";
-import { Modules } from "./modules";
+
+const IdeWorkspace = dynamic(
+  () => import("./ide/ide-workspace").then((m) => m.IdeWorkspace),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="ide-loading" role="status" aria-busy="true">
+        Loading Orivelo IDE…
+      </div>
+    ),
+  },
+);
+
+const Modules = dynamic(() => import("./modules").then((m) => m.Modules), {
+  loading: () => (
+    <div className="ide-loading" role="status" aria-busy="true">
+      Loading view…
+    </div>
+  ),
+});
 
 export function Workspace({
   userId,

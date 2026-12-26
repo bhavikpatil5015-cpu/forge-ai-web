@@ -196,7 +196,16 @@ export function IdeWorkspace({
   const shellBodyRef = useRef<HTMLDivElement | null>(null);
   const centerColRef = useRef<HTMLDivElement | null>(null);
   const editorHandleRef = useRef<IdeMonacoHandle | null>(null);
-  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoSaveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const projectsRef = useRef<DevProject[]>(projects);
+  const activeProjectIdRef = useRef<string | null>(activeProjectId);
+
+  useEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
+  useEffect(() => {
+    activeProjectIdRef.current = activeProjectId;
+  }, [activeProjectId]);
 
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) ?? null,
@@ -368,9 +377,10 @@ export function IdeWorkspace({
 
   const persistProjects = useCallback(
     (next: DevProject[]) => {
+      const currentProjects = projectsRef.current;
       if (
         baselineRef.current &&
-        !projects.length &&
+        !currentProjects.length &&
         baselineRef.current.trim() !== "[]"
       ) {
         setErrorMessage("Unreadable workspace. Original storage preserved.");
@@ -385,24 +395,34 @@ export function IdeWorkspace({
         return false;
       }
       baselineRef.current = JSON.stringify(next);
+      projectsRef.current = next;
       setErrorMessage("");
       setProjects(next);
       return true;
     },
-    [storageKey, projects.length],
+    [storageKey],
   );
 
   const saveFile = useCallback(
-    (path: string, content: string) => {
-      if (!activeProject) return false;
+    (path: string, content: string, targetProjectId?: string) => {
+      const projId = targetProjectId ?? activeProjectIdRef.current;
+      if (!projId) return false;
+      const currentProjects = projectsRef.current;
+      const project = currentProjects.find((p) => p.id === projId);
+      if (!project || !project.files.some((f) => f.path === path)) return false;
       const byteSize = new TextEncoder().encode(content).length;
       if (byteSize > MAX_FILE_BYTES) {
         setErrorMessage(`File exceeds ${MAX_FILE_BYTES / 1024} KiB limit.`);
         return false;
       }
+      const existingTimer = autoSaveTimersRef.current.get(path);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        autoSaveTimersRef.current.delete(path);
+      }
       const now = Date.now();
-      const next = projects.map((p) =>
-        p.id === activeProject.id
+      const next = currentProjects.map((p) =>
+        p.id === projId
           ? {
               ...p,
               updatedAt: now,
@@ -415,6 +435,7 @@ export function IdeWorkspace({
       if (!persistProjects(next)) return false;
       setDrafts((prev) => {
         if (!Object.prototype.hasOwnProperty.call(prev, path)) return prev;
+        if (prev[path] !== content) return prev;
         const copy = { ...prev };
         delete copy[path];
         return copy;
@@ -423,24 +444,30 @@ export function IdeWorkspace({
       logEvent("editing", `Saved ${path}`, `${byteSize}B`);
       return true;
     },
-    [activeProject, projects, persistProjects, logEvent],
+    [persistProjects, logEvent],
   );
 
   const handleDraftChange = useCallback(
     (path: string, value: string) => {
       setDrafts((prev) => ({ ...prev, [path]: value }));
       if (!settings.autoSave) return;
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = setTimeout(() => {
-        saveFile(path, value);
+      const projId = activeProjectIdRef.current ?? undefined;
+      const prevTimer = autoSaveTimersRef.current.get(path);
+      if (prevTimer) clearTimeout(prevTimer);
+      const timer = setTimeout(() => {
+        autoSaveTimersRef.current.delete(path);
+        saveFile(path, value, projId);
       }, settings.autoSaveDelayMs);
+      autoSaveTimersRef.current.set(path, timer);
     },
     [settings.autoSave, settings.autoSaveDelayMs, saveFile],
   );
 
   useEffect(() => {
+    const timers = autoSaveTimersRef.current;
     return () => {
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
     };
   }, []);
 
@@ -607,16 +634,32 @@ export function IdeWorkspace({
     ) {
       return;
     }
-    setOpenTabs((prev) =>
-      prev.map((t) =>
-        isFolder && t.startsWith(`${path}/`)
-          ? `${target}${t.slice(path.length)}`
-          : !isFolder && t === path
-            ? target
-            : t,
-      ),
-    );
-    if (!isFolder && activeFilePath === path) setActiveFilePath(target);
+    const remapPath = (p: string) =>
+      isFolder && p.startsWith(`${path}/`)
+        ? `${target}${p.slice(path.length)}`
+        : !isFolder && p === path
+          ? target
+          : p;
+    const remapRecord = <T,>(rec: Record<string, T>): Record<string, T> => {
+      const nextRec: Record<string, T> = {};
+      for (const [k, v] of Object.entries(rec)) {
+        nextRec[remapPath(k)] = v;
+      }
+      return nextRec;
+    };
+    for (const key of Array.from(autoSaveTimersRef.current.keys())) {
+      if ((isFolder && key.startsWith(`${path}/`)) || (!isFolder && key === path)) {
+        clearTimeout(autoSaveTimersRef.current.get(key)!);
+        autoSaveTimersRef.current.delete(key);
+      }
+    }
+    setOpenTabs((prev) => prev.map(remapPath));
+    setActiveFilePath((prev) => (prev ? remapPath(prev) : prev));
+    setSplitFilePath((prev) => (prev ? remapPath(prev) : prev));
+    setDrafts(remapRecord);
+    setCursors(remapRecord);
+    setDiagnosticsByPath(remapRecord);
+    setMdPreviewPaths(remapRecord);
     logEvent("editing", `Moved ${path} → ${target}`);
   }
 
@@ -624,15 +667,28 @@ export function IdeWorkspace({
     if (!activeProject) return;
     const orig = fileMap.get(path);
     if (!orig) return;
+    const slash = path.lastIndexOf("/");
     const dot = path.lastIndexOf(".");
-    const candidate =
-      dot > path.lastIndexOf("/")
-        ? `${path.slice(0, dot)}.copy${path.slice(dot)}`
-        : `${path}.copy`;
+    const hasExt = dot > slash;
+    const base = hasExt ? path.slice(0, dot) : path;
+    const ext = hasExt ? path.slice(dot) : "";
+    let candidate = `${base}.copy${ext}`;
+    let counter = 2;
+    while (fileMap.has(candidate) && counter < 200) {
+      candidate = `${base}.copy-${counter}${ext}`;
+      counter++;
+    }
     if (fileMap.has(candidate)) {
-      setErrorMessage(`"${candidate}" already exists.`);
+      setErrorMessage(`Could not find a unique copy name for "${path}".`);
       return;
     }
+    if (activeProject.files.length >= MAX_PROJECT_FILES) {
+      setErrorMessage(`Max ${MAX_PROJECT_FILES} files per project.`);
+      return;
+    }
+    const content = Object.prototype.hasOwnProperty.call(drafts, path)
+      ? drafts[path]
+      : orig.content;
     const now = Date.now();
     if (
       !persistProjects(
@@ -641,7 +697,7 @@ export function IdeWorkspace({
             ? {
                 ...p,
                 updatedAt: now,
-                files: [...p.files, { path: candidate, content: orig.content, updatedAt: now }],
+                files: [...p.files, { path: candidate, content, updatedAt: now }],
               }
             : p,
         ),
@@ -669,11 +725,32 @@ export function IdeWorkspace({
     ) {
       return;
     }
+    const pruneRecord = <T,>(rec: Record<string, T>): Record<string, T> => {
+      const nextRec: Record<string, T> = {};
+      for (const [k, v] of Object.entries(rec)) {
+        if (keep(k)) nextRec[k] = v;
+      }
+      return nextRec;
+    };
+    for (const key of Array.from(autoSaveTimersRef.current.keys())) {
+      if (!keep(key)) {
+        clearTimeout(autoSaveTimersRef.current.get(key)!);
+        autoSaveTimersRef.current.delete(key);
+      }
+    }
     const nextTabs = openTabs.filter(keep);
     setOpenTabs(nextTabs);
     if (activeFilePath && !keep(activeFilePath)) {
       setActiveFilePath(nextTabs.at(-1) ?? null);
     }
+    if (splitFilePath && !keep(splitFilePath)) {
+      setSplitFilePath(null);
+      setSplitEnabled(false);
+    }
+    setDrafts(pruneRecord);
+    setCursors(pruneRecord);
+    setDiagnosticsByPath(pruneRecord);
+    setMdPreviewPaths(pruneRecord);
     logEvent("editing", `Deleted ${path}`);
   }
 
