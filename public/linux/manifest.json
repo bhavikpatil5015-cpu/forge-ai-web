@@ -1,0 +1,53 @@
+{
+  "version": "1.0.0",
+  "engine": "v86",
+  "distribution": "Buildroot Linux (BusyBox ash)",
+  "totalExpectedBytes": 7105694,
+  "assets": [
+    {
+      "id": "loader",
+      "file": "libv86.js",
+      "url": "/linux/libv86.js",
+      "expectedBytes": 353762,
+      "sha256": "b80fba71dacb7977e5b46800b3ba194bba7fe13e52fa3d22f80cc060ff015a4e",
+      "license": "BSD-2-Clause",
+      "required": true
+    },
+    {
+      "id": "wasm",
+      "file": "v86.wasm",
+      "url": "/linux/v86.wasm",
+      "expectedBytes": 1418156,
+      "sha256": "abd512988f39f5c81d4930f564bafa1a6e1e0d5210de9b20e2bdec13fbc318d9",
+      "license": "BSD-2-Clause",
+      "required": true
+    },
+    {
+      "id": "bios",
+      "file": "seabios.bin",
+      "url": "/linux/seabios.bin",
+      "expectedBytes": 131072,
+      "sha256": "73e3f359102e3a9982c35fce98eb7cd08f18303ac7f1ba6ebfbe6cdc1c244d98",
+      "license": "LGPL-3.0",
+      "required": true
+    },
+    {
+      "id": "vgabios",
+      "file": "vgabios.bin",
+      "url": "/linux/vgabios.bin",
+      "expectedBytes": 36352,
+      "sha256": "a4bc0d80cc3ca028c73dafa8fee396b8d054ce87ebd8abfbd31b06b437607880",
+      "license": "LGPL-2.1",
+      "required": true
+    },
+    {
+      "id": "kernel",
+      "file": "buildroot-bzimage.bin",
+      "url": "/linux/buildroot-bzimage.bin",
+      "expectedBytes": 5166352,
+      "sha256": "7befbaea31e249d9a518c4b95fa42b2a193d0e3de46250d617cbdeb866ee28b0",
+      "license": "GPL-2.0",
+      "required": true
+    }
+  ]
+}

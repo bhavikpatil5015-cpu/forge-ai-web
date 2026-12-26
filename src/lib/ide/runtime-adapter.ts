@@ -10,7 +10,10 @@
  * and points users to the browser-local QuickJS runner.
  */
 
-export type IdeRuntimeProviderId = "daytona" | "local-disabled";
+import { getOrCreateLinuxRuntime } from "../linux-engine/runtime.ts";
+import type { LinuxRuntimeSnapshot } from "../linux-engine/types.ts";
+
+export type IdeRuntimeProviderId = "daytona" | "orivelo-linux" | "local-disabled";
 
 export type IdeRuntimeConnectionStatus =
   | "connected"
@@ -339,6 +342,126 @@ export const daytonaIdeRuntimeAdapter: IdeRuntimeAdapter = {
     } catch {
       return false;
     }
+  },
+
+  async getLogs() {
+    return "";
+  },
+};
+
+/**
+ * Browser-native Orivelo Linux (v86 WASM) adapter conforming to IdeRuntimeAdapter.
+ * Lazily boots only when `execute()` or explicit Start is invoked.
+ */
+export function mapLinuxSnapshotToIdeSnapshot(
+  snap: LinuxRuntimeSnapshot,
+): IdeRuntimeSnapshot {
+  const statusMap: Record<LinuxRuntimeSnapshot["state"], IdeRuntimeConnectionStatus> = {
+    uninitialized: "disconnected",
+    checking: "starting",
+    "loading-assets": "starting",
+    booting: "starting",
+    ready: "connected",
+    running: "connected",
+    recovering: "starting",
+    stopping: "disconnected",
+    stopped: "disconnected",
+    error: "error",
+    unavailable: "unconfigured",
+  };
+  return {
+    provider: "orivelo-linux",
+    status: statusMap[snap.state],
+    label:
+      snap.state === "ready" || snap.state === "running"
+        ? `Orivelo Linux (${snap.metrics.allocatedMemoryMb} MB)`
+        : snap.state === "booting" || snap.state === "loading-assets"
+          ? "Linux Booting…"
+          : snap.state === "unavailable"
+            ? "Linux Assets Missing"
+            : snap.state === "error"
+              ? "Linux Error"
+              : "Orivelo Linux (Idle)",
+    detail: snap.detail,
+    sandboxId: snap.sessionKey,
+    previewUrl: null,
+    previewPort: null,
+    error: snap.error ?? undefined,
+  };
+}
+
+export const browserLinuxIdeRuntimeAdapter: IdeRuntimeAdapter = {
+  provider: "orivelo-linux",
+
+  async getStatus(userId, projectId) {
+    const rt = getOrCreateLinuxRuntime({ userId, projectId });
+    return mapLinuxSnapshotToIdeSnapshot(rt.getSnapshot());
+  },
+
+  async execute(userId, projectId, command, cwd, timeoutMs, options) {
+    const rt = getOrCreateLinuxRuntime({ userId, projectId });
+    const state = rt.getSnapshot().state;
+    if (state !== "ready" && state !== "running") {
+      const booted = await rt.start();
+      if (!booted.ok) {
+        return {
+          ok: false,
+          category: "unavailable",
+          error: booted.error ?? "Orivelo Linux could not start.",
+        };
+      }
+    }
+    const res = await rt.exec(command, {
+      cwd,
+      timeoutMs,
+      approved: options?.approved,
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        category: res.interrupted ? "interrupted" : "runtime_error",
+        error: res.error ?? "Command failed.",
+        output: {
+          exitCode: res.exitCode,
+          stdout: res.stdout,
+          stderr: res.stderr,
+          durationMs: res.durationMs,
+        },
+      };
+    }
+    return {
+      ok: true,
+      sandboxId: rt.sessionKey,
+      output: {
+        exitCode: res.exitCode,
+        stdout: res.stdout,
+        stderr: res.stderr,
+        durationMs: res.durationMs,
+      },
+    };
+  },
+
+  async syncFiles(projectId, files) {
+    const rt = getOrCreateLinuxRuntime({ userId: "anon", projectId });
+    return rt.syncFilesToGuest(files);
+  },
+
+  async getPreviewUrl() {
+    return {
+      ok: false,
+      error: "Browser-native Linux preview networking is planned for Phase 2.",
+    };
+  },
+
+  async cancel(userId, projectId) {
+    const rt = getOrCreateLinuxRuntime({ userId, projectId });
+    return rt.interrupt();
+  },
+
+  async stop(projectId) {
+    const rt = getOrCreateLinuxRuntime({ userId: "anon", projectId });
+    await rt.stop();
+    return true;
   },
 
   async getLogs() {

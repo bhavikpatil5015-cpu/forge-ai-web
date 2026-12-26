@@ -153,6 +153,7 @@ export function IdeWorkspace({
 
   const [sessions, setSessions] = useState<TerminalSession[]>([
     { id: "bash-1", label: "bash", kind: "bash" },
+    { id: "linux-1", label: "linux (local)", kind: "linux-wasm" },
     { id: "quickjs-1", label: "quickjs", kind: "quickjs" },
   ]);
   const [activeSessionId, setActiveSessionId] = useState("bash-1");
