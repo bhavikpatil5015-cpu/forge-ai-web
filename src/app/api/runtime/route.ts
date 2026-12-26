@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { identity } from "@/server/auth";
+import { database } from "@/server/database";
+import { finish, reserve } from "@/server/usage";
 import { body, Problem, route } from "@/server/security";
 import {
   globalRuntimeSessions,
@@ -214,19 +216,46 @@ export const POST = route(async (req) => {
           ...baseMessages,
         ];
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(90_000)]);
-    const { result, modelUsed, fallbacksUsed } = await executeWithRouteFallback({
-      initialModel,
-      classification: {
-        ...routePlan.decision.classification,
-        requiresTools: false,
-      },
-      catalog: activeCatalog.models,
-      signal,
-      freeOnly,
-      maxFallbacks: 2,
-      toolCallAttempted: false,
-      run: (model) => complete(messages, signal, () => {}, false, id, model.id),
-    });
+    const turnRequestId = crypto.randomUUID();
+    await reserve(id, turnRequestId, "agent");
+    let turnOutcome: {
+      result: Awaited<ReturnType<typeof complete>>;
+      modelUsed: { id: string };
+      fallbacksUsed: number;
+    };
+    try {
+      turnOutcome = await executeWithRouteFallback({
+        initialModel,
+        classification: {
+          ...routePlan.decision.classification,
+          requiresTools: false,
+        },
+        catalog: activeCatalog.models,
+        signal,
+        freeOnly,
+        maxFallbacks: 2,
+        toolCallAttempted: false,
+        run: (model) => complete(messages, signal, () => {}, false, id, model.id),
+      });
+    } catch (err) {
+      await finish(id, turnRequestId, signal.aborted ? "cancelled" : "failed").catch(
+        () => undefined,
+      );
+      throw err;
+    }
+    const { result, modelUsed, fallbacksUsed } = turnOutcome;
+    await finish(id, turnRequestId, "done").catch(() => undefined);
+    try {
+      await database().from("usage_records").insert({
+        user_id: id,
+        task_id: turnRequestId,
+        step: 0,
+        input_tokens: typeof result.input === "number" ? result.input : null,
+        output_tokens: typeof result.output === "number" ? result.output : null,
+      });
+    } catch {
+      console.warn("[orivelo:runtime] usage_record_insert_failed");
+    }
     const parsed = useDaytona
       ? parseDaytonaStructuredActions(result.text ?? "", messages.length)
       : parseStructuredActions(result.text ?? "", messages.length);
