@@ -70,11 +70,13 @@ test("domain migration: orivelo-ai-web origin accepted, old forge-ai-web and spo
   const missingBoth = new Request(expected + "/api/auth", { method: "POST" });
   assert.throws(() => sameOrigin(missingBoth, expected), /Untrusted request origin/);
 
-  // Wrangler config uses renamed Worker name
+  // Wrangler config uses renamed Worker name and preserves preview browser binding
   const wrangler = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), "wrangler.jsonc"), "utf8"),
   );
   assert.equal(wrangler.name, "orivelo-ai-web");
+  assert.equal(wrangler.browser?.binding, "ORIVELO_BROWSER");
+  assert.equal(wrangler.previews?.browser?.binding, wrangler.browser?.binding);
 });
 
 test("isView allows only known workspace views", () => {
