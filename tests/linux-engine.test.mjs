@@ -321,7 +321,7 @@ test("Linux Engine: Phase 2 networking adapter stays honestly disabled with no o
   assert.ok(PHASE2_NETWORK_EVALUATION.length >= 4);
 });
 
-test("Linux Engine: IDE integration preserves Daytona default and adds lazy linux-wasm session", () => {
+test("Linux Engine: IDE integration uses Orivelo Linux (linux-wasm) as default shell without Daytona", () => {
   const ide = fs.readFileSync(
     path.join(root, "src/components/workspace/ide/ide-workspace.tsx"),
     "utf8",
@@ -332,9 +332,9 @@ test("Linux Engine: IDE integration preserves Daytona default and adds lazy linu
   );
   const nextCfg = fs.readFileSync(path.join(root, "next.config.ts"), "utf8");
 
-  assert.match(ide, /id:\s*"bash-1",\s*label:\s*"bash",\s*kind:\s*"bash"/);
-  assert.match(ide, /id:\s*"linux-1",\s*label:\s*"linux \(local\)",\s*kind:\s*"linux-wasm"/);
-  assert.equal(ide.includes('useState("bash-1")'), true);
+  assert.match(ide, /id:\s*"linux-1",\s*label:\s*"bash",\s*kind:\s*"linux-wasm"/);
+  assert.equal(ide.includes('useState("linux-1")'), true);
+  assert.equal(ide.includes("daytona"), false);
   assert.equal(term.includes("Orivelo Linux Engine"), true);
   assert.equal(term.includes("requiresExecutionConfirmation"), true);
   assert.equal(nextCfg.includes('source: "/linux/:path*"'), true);

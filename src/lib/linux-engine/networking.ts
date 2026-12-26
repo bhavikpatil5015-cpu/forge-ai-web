@@ -44,9 +44,9 @@ export const PHASE2_NETWORK_EVALUATION: ReadonlyArray<Phase2NetworkEvaluationIte
   {
     target: "npm / pip / git",
     phase1Status: "not-verified",
-    phase2Approach: "Phase 2 relay or existing Daytona cloud sandbox for full builds",
+    phase2Approach: "Phase 2 HTTPS relay + Alpine userspace inside browser-native Orivelo Linux",
     notes:
-      "For heavy npm/pip builds today, users can use the existing Daytona Cloud Linux runtime session.",
+      "Install signed Alpine packages via `alpine add` inside Orivelo Linux.",
   },
 ];
 

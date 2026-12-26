@@ -32,7 +32,6 @@ import {
   sanitizeRouteEventPayload,
 } from "@/server/route-engine";
 import { isFreeOnlyMode } from "@/server/providers";
-import { isDaytonaConfigured } from "@/server/daytona";
 import { type VerifiedToolStatus } from "@/lib/system-context";
 import { buildKadoClineModel } from "@/server/cline-bridge";
 import {
@@ -101,7 +100,6 @@ export const POST = route(async (req) => {
       structuredOutput: input.structured,
       freeOnly,
       clineAvailable: Boolean(input.sandboxCapable),
-      daytonaAvailable: isDaytonaConfigured(),
     },
     { catalog: activeCatalog.models, signal: req.signal },
   );
@@ -120,7 +118,6 @@ export const POST = route(async (req) => {
   const toolStatus: VerifiedToolStatus = {
     tavilyConfigured: Boolean(process.env.TAVILY_API_KEY?.trim()),
     browserEnabled: process.env.ORIVELO_BROWSER_FREE === "1",
-    daytonaConfigured: isDaytonaConfigured(),
     supabaseConfigured: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()),
     codeGraphAvailable: true,
     selfHealAvailable: true,

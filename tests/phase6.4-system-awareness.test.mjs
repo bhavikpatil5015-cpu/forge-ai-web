@@ -112,7 +112,8 @@ test("buildOriveloSystemPrompt injects accurate identity, temporal context, lang
   assert.match(prompt, /Friday, December 25, 2026/);
   assert.match(prompt, /Asia\/Kolkata/);
   assert.match(prompt, /Hinglish/);
-  assert.match(prompt, /Daytona Linux cloud runtime awaiting DAYTONA_API_KEY/);
+  assert.match(prompt, /Orivelo Linux Engine/);
+  assert.doesNotMatch(prompt, /daytona/i);
   assert.match(prompt, /web_search=unavailable/);
   assert.match(prompt, /Orivelo Demo \(5 files\)/);
   assert.doesNotMatch(prompt, /E2B/i);
@@ -153,7 +154,8 @@ test("agent.execute injects unified system context consistently without claiming
   assert.match(capturedSystem, /Orivelo AI/);
   assert.match(capturedSystem, /Asia\/Kolkata/);
   assert.match(capturedSystem, /Hinglish/);
-  assert.match(capturedSystem, /Daytona Linux cloud runtime awaiting DAYTONA_API_KEY/);
+  assert.match(capturedSystem, /Orivelo Linux Engine/);
+  assert.doesNotMatch(capturedSystem, /daytona/i);
   assert.match(capturedSystem, /web_search=available/);
   assert.doesNotMatch(capturedSystem, /E2B/i);
   assert.doesNotMatch(capturedSystem, /You have no tools/i);

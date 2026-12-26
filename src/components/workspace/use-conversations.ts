@@ -12,7 +12,7 @@ import {
 import { UnifiedRuntimeController } from "@/lib/engine/unified-runtime";
 import { handleBrowserToolRequest } from "@/lib/sandbox/bridge-client";
 import { getLocalProjectFileSummary } from "@/lib/ide/sync-bridge";
-import { runDaytonaChatAgent } from "@/lib/daytona-chat-agent";
+import { runLinuxChatAgent } from "@/lib/linux-chat-agent";
 import type { ChatArtifact, ExecutionTimelineStep } from "@/lib/artifacts";
 import { AdaptiveStreamBuffer } from "@/lib/stream-buffer";
 import {
@@ -304,10 +304,10 @@ export function useConversations(
 
         let cloudArtifacts: ChatArtifact[] | undefined;
         let cloudTimeline: ExecutionTimelineStep[] | undefined;
-        const ranDaytonaAgent = isActionableDev && !structured;
+        const ranLinuxAgent = isActionableDev && !structured;
 
-        const generated = ranDaytonaAgent
-          ? await runDaytonaChatAgent({
+        const generated = ranLinuxAgent
+          ? await runLinuxChatAgent({
               userId,
               conversationId: id,
               sessionId: requestId,
@@ -408,7 +408,7 @@ export function useConversations(
         );
         if (signal.aborted) return;
         const content =
-          structured || ranDaytonaAgent
+          structured || ranLinuxAgent
             ? generated
             : generated + (await syntaxWarning(generated));
         if (signal.aborted) return;
@@ -433,7 +433,7 @@ export function useConversations(
         delivered = true;
         await update((state) => {
           const next = deliver(state, id, answer, original);
-          if (!ranDaytonaAgent) return next;
+          if (!ranLinuxAgent) return next;
           return {
             ...next,
             conversations: next.conversations.map((c) =>

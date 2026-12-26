@@ -24,12 +24,11 @@ import {
   type Turn,
 } from "@/server/intelligence";
 import { isFreeOnlyMode } from "@/server/providers";
-import { isDaytonaConfigured } from "@/server/daytona";
 import { parseStructuredActions } from "@/lib/sandbox/structured-actions";
 import {
-  DAYTONA_ACTION_INSTRUCTIONS,
-  parseDaytonaStructuredActions,
-} from "@/lib/daytona-actions";
+  LINUX_ACTION_INSTRUCTIONS,
+  parseLinuxStructuredActions,
+} from "@/lib/linux-actions";
 import { buildOriveloSystemPrompt } from "@/lib/system-context";
 
 const turnMessageSchema = z.object({
@@ -62,7 +61,7 @@ const toolDefSchema = z.object({
 
 const actionSchema = z.object({
   action: z.enum(["cancel", "checkpoint", "resume", "tool_result", "sandbox_model_turn"]),
-  runtimeTarget: z.enum(["cloud", "daytona", "browser"]).optional(),
+  runtimeTarget: z.enum(["linux", "browser"]).optional(),
   sessionId: z.uuid(),
   label: z.string().trim().min(1).max(200).optional(),
   reason: z.string().trim().min(1).max(300).optional(),
@@ -90,9 +89,10 @@ export const GET = route(async (req) => {
     return {
       ok: true,
       health: globalRuntimeSessions.health(),
-      daytona: {
-        provider: "daytona",
-        configured: isDaytonaConfigured(),
+      linux: {
+        provider: "orivelo-linux",
+        mode: "browser-wasm",
+        persistence: "opfs-chunked",
       },
       route: getRouteDiagnostics(),
       toolBridge: globalToolBridge.stats(),
@@ -189,7 +189,6 @@ export const POST = route(async (req) => {
       tools: {
         tavilyConfigured: Boolean(process.env.TAVILY_API_KEY?.trim()),
         browserEnabled: process.env.ORIVELO_BROWSER_FREE === "1",
-        daytonaConfigured: isDaytonaConfigured(),
         supabaseConfigured: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()),
         codeGraphAvailable: true,
         selfHealAvailable: true,
@@ -197,10 +196,7 @@ export const POST = route(async (req) => {
       },
       textOnlyTurn: false,
     });
-    const useDaytona =
-      input.runtimeTarget === "daytona" ||
-      input.runtimeTarget === "cloud" ||
-      (input.runtimeTarget !== "browser" && isDaytonaConfigured());
+    const useLinux = input.runtimeTarget !== "browser";
     const hasAwareness = baseMessages.some(
       (m) => m.role === "system" && m.content.includes("Verified platform status:"),
     );
@@ -209,8 +205,8 @@ export const POST = route(async (req) => {
       : [
           {
             role: "system",
-            content: useDaytona
-              ? `${awarenessPrompt}\n\n${DAYTONA_ACTION_INSTRUCTIONS}`
+            content: useLinux
+              ? `${awarenessPrompt}\n\n${LINUX_ACTION_INSTRUCTIONS}`
               : awarenessPrompt,
           },
           ...baseMessages,
@@ -256,8 +252,8 @@ export const POST = route(async (req) => {
     } catch {
       console.warn("[orivelo:runtime] usage_record_insert_failed");
     }
-    const parsed = useDaytona
-      ? parseDaytonaStructuredActions(result.text ?? "", messages.length)
+    const parsed = useLinux
+      ? parseLinuxStructuredActions(result.text ?? "", messages.length)
       : parseStructuredActions(result.text ?? "", messages.length);
     const structuredToolCalls = parsed.actions.map((a) => ({
       id: a.id,
@@ -274,7 +270,7 @@ export const POST = route(async (req) => {
     console.info("[orivelo:runtime] sandbox_model_turn", {
       sessionId: input.sessionId,
       provider: "kado",
-      runtimeTarget: useDaytona ? "daytona" : "browser",
+      runtimeTarget: useLinux ? "linux" : "browser",
       modelUsed: modelUsed.id,
       catalogSource: activeCatalog.source,
       toolCount: tools.length,

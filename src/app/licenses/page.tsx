@@ -37,10 +37,6 @@ export default function LicensesPage() {
               search when <code>TAVILY_API_KEY</code> is configured.
             </li>
             <li>
-              <strong>Daytona (optional, server-configured):</strong> Cloud Linux
-              sandbox fallback when <code>DAYTONA_API_KEY</code> is configured.
-            </li>
-            <li>
               <strong>Alpine Linux CDN (opt-in):</strong> Public signed{" "}
               <code>x86</code> minirootfs and APK packages fetched only on
               explicit user command through the authenticated allowlisted relay.

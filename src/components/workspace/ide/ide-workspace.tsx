@@ -152,11 +152,10 @@ export function IdeWorkspace({
   const [menuOpen, setMenuOpen] = useState(false);
 
   const [sessions, setSessions] = useState<TerminalSession[]>([
-    { id: "bash-1", label: "bash", kind: "bash" },
-    { id: "linux-1", label: "linux (local)", kind: "linux-wasm" },
+    { id: "linux-1", label: "bash", kind: "linux-wasm" },
     { id: "quickjs-1", label: "quickjs", kind: "quickjs" },
   ]);
-  const [activeSessionId, setActiveSessionId] = useState("bash-1");
+  const [activeSessionId, setActiveSessionId] = useState("linux-1");
   const [clearNonce, setClearNonce] = useState(0);
   const [cancelNonce, setCancelNonce] = useState(0);
 

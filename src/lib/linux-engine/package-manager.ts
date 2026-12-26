@@ -192,7 +192,7 @@ export class OriveloPackageManager {
         command: null,
         reason:
           `Active guest (${this.distribution.name}) has no package manager (apk/apt). ` +
-          `Use the Daytona "bash" tab for networked npm/pip/git/gcc builds today, or switch to the Alpine x86 rootfs target when enabled.`,
+          `Use \`alpine add\` to install signed Alpine x86 packages inside Orivelo Linux.`,
       };
     }
 
