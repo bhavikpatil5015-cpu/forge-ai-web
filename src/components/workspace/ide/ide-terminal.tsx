@@ -176,7 +176,9 @@ export default function IdeTerminal({
         "\x1b[90m  Assets load lazily only when you click Start. Networking is disabled in Phase 1.\x1b[0m\r\n",
       );
       dataDisposable = term.onData((data) => {
-        rt.sendInput(data);
+        if (data === "\x03") rt.interrupt();
+        // The command bar owns framed executions and saves; avoid racing internal sync.
+        else rt.sendInteractiveInput(data);
       });
     } else {
       term.writeln(`\x1b[33m●\x1b[0m Orivelo IDE (${session.label}) · ${project.name}`);
@@ -246,7 +248,12 @@ export default function IdeTerminal({
   async function stopLocalLinux() {
     if (!isLocalLinux) return;
     const rt = getOrCreateLinuxRuntime({ userId, projectId: project.id });
-    await rt.stop();
+    setRunning(true);
+    try {
+      await rt.stop();
+      const snap = rt.getSnapshot();
+      if (snap.error) termRef.current?.writeln(`[save] ${snap.error}`);
+    } finally { setRunning(false); }
   }
 
   async function restartLocalLinux() {
@@ -254,27 +261,32 @@ export default function IdeTerminal({
     setRunning(true);
     try {
       const rt = getOrCreateLinuxRuntime({ userId, projectId: project.id });
-      await rt.restart();
+      const res = await rt.restart();
+      if (!res.ok) termRef.current?.writeln(`[restart] ${res.error}`);
     } finally {
       setRunning(false);
     }
   }
 
   async function syncProjectToLinux() {
-    if (!isLocalLinux) return;
-    const rt = getOrCreateLinuxRuntime({ userId, projectId: project.id });
-    const res = await rt.syncFilesToGuest(
-      project.files.map((f) => ({
-        path: f.path,
-        content: f.content,
-        updatedAt: f.updatedAt,
-      })),
-    );
-    termRef.current?.writeln(
-      `\x1b[36m[sync]\x1b[0m Synced ${res.synced.length} file(s) to /workspace` +
-        (res.skipped.length ? ` (${res.skipped.length} skipped)` : "") +
-        ".",
-    );
+    if (!isLocalLinux || running) return;
+    setRunning(true);
+    try {
+      const rt = getOrCreateLinuxRuntime({ userId, projectId: project.id });
+      const res = await rt.syncFilesToGuest(
+        project.files.map((f) => ({
+          path: f.path,
+          content: f.content,
+          updatedAt: f.updatedAt,
+        })),
+      );
+      termRef.current?.writeln(
+        `\x1b[36m[sync]\x1b[0m Synced ${res.synced.length} file(s) to /workspace` +
+          (res.skipped.length ? ` (${res.skipped.length} skipped)` : "") +
+          ".",
+      );
+      if (!res.ok) termRef.current?.writeln(`[sync error] ${res.error}`);
+    } finally { setRunning(false); }
   }
 
   async function runCommand() {
@@ -307,7 +319,7 @@ export default function IdeTerminal({
       setRunning(true);
       try {
         const result = await rt.exec(cmd, { approved });
-        if (!result.ok && result.error) {
+        if (result.error) {
           term?.writeln(`\r\n\x1b[31m[error]\x1b[0m ${result.error}`);
         } else if (result.exitCode !== 0 && result.exitCode !== null) {
           term?.writeln(
@@ -417,6 +429,7 @@ export default function IdeTerminal({
                   type="button"
                   className="ide-tiny-icon"
                   style={{ width: "auto", padding: "0 6px", fontSize: 10 }}
+                  disabled={running}
                   onClick={() => void syncProjectToLinux()}
                 >
                   Sync
@@ -425,6 +438,7 @@ export default function IdeTerminal({
                   type="button"
                   className="ide-tiny-icon"
                   style={{ width: "auto", padding: "0 6px", fontSize: 10 }}
+                  disabled={running}
                   onClick={() => void restartLocalLinux()}
                 >
                   Restart
@@ -433,6 +447,7 @@ export default function IdeTerminal({
                   type="button"
                   className="ide-tiny-icon"
                   style={{ width: "auto", padding: "0 6px", fontSize: 10 }}
+                  disabled={running}
                   onClick={() => void stopLocalLinux()}
                 >
                   Stop

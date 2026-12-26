@@ -43,6 +43,7 @@ export interface NetworkUsageStats {
 export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
   readonly mode = "wss-relay" as const;
   private readonly relayEndpoint: string;
+  private readonly userId?: string;
   private activeRequests = 0;
   private requestCount = 0;
   private bytesTransferred = 0;
@@ -50,8 +51,10 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
   private windowStartedAt = Date.now();
   private connected = false;
 
-  constructor(relayEndpoint = "/api/linux/net") {
+  constructor(relayEndpoint = "/api/linux/net", userId?: string) {
+    if (relayEndpoint !== "/api/linux/net") throw new Error("Linux relay must use the same-origin endpoint.");
     this.relayEndpoint = relayEndpoint;
+    this.userId = userId;
   }
 
   getCapabilities(): LinuxNetworkCapabilities {
@@ -117,6 +120,10 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
       };
     }
 
+    if (!this.userId) {
+      return { ok: false, status: 401, contentType: null, bytes: 0, error: "An authenticated account is required for relay requests." };
+    }
+
     // Reset hourly bandwidth window
     if (Date.now() - this.windowStartedAt > 3_600_000) {
       this.windowStartedAt = Date.now();
@@ -161,6 +168,7 @@ export class OriveloRelayNetworkAdapter implements LinuxNetworkAdapter {
         {
           method: "GET",
           credentials: "same-origin",
+          headers: { "x-forge-user": this.userId },
           signal: controller.signal,
         },
       );

@@ -24,6 +24,7 @@ const IDB_VERSION = 1;
 export interface PersistenceScope {
   userId: string;
   projectId: string;
+  namespace?: "ide-baseline";
 }
 
 export interface StoredFileRecord extends VirtualFileEntry {
@@ -68,7 +69,7 @@ export function utf8ByteLength(text: string): number {
 export function makeScopeKey(scope: PersistenceScope): string {
   const safeUser = scope.userId.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "anon";
   const safeProj = scope.projectId.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "default";
-  return `${safeUser}__${safeProj}`;
+  return `${scope.namespace ? "ide-baseline!" : ""}${safeUser}__${safeProj}`;
 }
 
 function makeRecordKey(scopeKey: string, path: string): string {
