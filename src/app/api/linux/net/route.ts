@@ -1,0 +1,110 @@
+import { identity } from "@/server/auth";
+import { bytes, Problem, route } from "@/server/security";
+import {
+  LINUX_NETWORK_LIMITS,
+  validateRedirectTarget,
+  validateRelayUrl,
+} from "@/lib/linux-engine/security";
+
+/**
+ * GET /api/linux/net?url=<encoded-https-url>
+ *
+ * Phase 2 authenticated, strictly allowlisted HTTPS relay for browser-native
+ * Linux package/repository fetches on Cloudflare Workers free tier.
+ *
+ * Security guarantees:
+ * - Authenticated via existing `identity(req)` (no anonymous proxy).
+ * - Origin-checked via existing `route()` wrapper.
+ * - Strictly GET/HEAD only to `ALLOWED_NETWORK_HOSTS` on HTTPS port 443.
+ * - Blocks localhost, loopback, RFC1918, metadata IPs, and IP literals.
+ * - Manually follows redirects up to `maxRedirects` re-validating every hop.
+ * - Never forwards cookies, authorization headers, or server secrets upstream.
+ * - Enforces response size (`8 MiB`) and timeout (`20s`) ceilings.
+ */
+export const GET = route(async (req) => {
+  await identity(req);
+
+  const reqUrl = new URL(req.url);
+  const targetRaw = reqUrl.searchParams.get("url") ?? "";
+  const initial = validateRelayUrl(targetRaw);
+  if (!initial.ok || !initial.url) {
+    throw new Problem(403, initial.reason ?? "Destination blocked.");
+  }
+  let currentUrl: URL = initial.url;
+
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    LINUX_NETWORK_LIMITS.requestTimeoutMs,
+  );
+  const onClientAbort = () => controller.abort();
+  req.signal.addEventListener("abort", onClientAbort, { once: true });
+
+  try {
+    let redirects = 0;
+    let upstream: Response | null = null;
+
+    while (redirects <= LINUX_NETWORK_LIMITS.maxRedirects) {
+      upstream = await fetch(currentUrl.toString(), {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "Orivelo-Linux-Relay/1.0",
+          Accept: "*/*",
+        },
+      });
+
+      if (
+        upstream.status >= 300 &&
+        upstream.status < 400 &&
+        upstream.headers.has("location")
+      ) {
+        if (redirects >= LINUX_NETWORK_LIMITS.maxRedirects) {
+          throw new Problem(502, "Too many redirects from upstream repository.");
+        }
+        const next = validateRedirectTarget(
+          currentUrl,
+          upstream.headers.get("location"),
+        );
+        if (!next.ok || !next.url) {
+          throw new Problem(403, next.reason ?? "Redirect target blocked.");
+        }
+        currentUrl = next.url;
+        redirects += 1;
+        continue;
+      }
+      break;
+    }
+
+    if (!upstream) {
+      throw new Problem(502, "Upstream request failed.");
+    }
+    if (!upstream.ok) {
+      throw new Problem(upstream.status, `Upstream returned HTTP ${upstream.status}.`);
+    }
+
+    const payload = await bytes(upstream, LINUX_NETWORK_LIMITS.maxResponseBytes);
+    const contentType =
+      upstream.headers.get("content-type") ?? "application/octet-stream";
+
+    return new Response(payload, {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Length": String(payload.byteLength),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=300",
+      },
+    });
+  } catch (err) {
+    if (err instanceof Problem) throw err;
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Problem(504, "Upstream repository request timed out.");
+    }
+    throw new Problem(502, "Failed to reach authorized repository.");
+  } finally {
+    clearTimeout(timer);
+    req.signal.removeEventListener("abort", onClientAbort);
+  }
+});
